@@ -63,6 +63,8 @@ tasks.jar {
 }
 
 def regressionTests = [
+        metricsFeedRegressionTest:
+                'crabcraft.net.crabUtilities.velocity.MetricsFeedRegressionTest',
         eatingAwardScoreRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.awards.EatingAwardScoreRegressionTest',
         loginStreakCacheSeedRegressionTest:

@@ -29,6 +29,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.regex.Pattern;
 
 public class WebServer {
@@ -828,8 +829,34 @@ public class WebServer {
         return null;
     }
 
-    private void registerRateLimitedGet(String path, HttpHandler handler) {
+    private final LongAdder requests = new LongAdder();
+    private final LongAdder errors = new LongAdder();
+    private final LongAdder requestNanos = new LongAdder();
+
+    public long requestCount() { return requests.sum(); }
+    public long errorCount() { return errors.sum(); }
+    public double requestSeconds() { return requestNanos.sum() / 1e9; }
+
+    private void registerContext(String path, HttpHandler handler) {
+        if (plugin.getConfig().getMetricsPort() == 0) {
+            httpServer.createContext(path, handler);
+            return;
+        }
         httpServer.createContext(path, exchange -> {
+            long start = System.nanoTime();
+            try {
+                handler.handle(exchange);
+            } finally {
+                requestNanos.add(System.nanoTime() - start);
+                requests.increment();
+                int status = exchange.getResponseCode();
+                if (status < 0 || status >= 500) errors.increment();
+            }
+        });
+    }
+
+    private void registerRateLimitedGet(String path, HttpHandler handler) {
+        registerContext(path, exchange -> {
             if (!"GET".equals(exchange.getRequestMethod())) {
                 sendError(exchange, 405, "method not allowed");
                 return;
@@ -855,7 +882,7 @@ public class WebServer {
             httpExecutor = createHttpExecutor(publicChatConnections);
             httpServer.setExecutor(httpExecutor);
 
-            httpServer.createContext("/", exchange -> {
+            registerContext("/", exchange -> {
                 if (!"GET".equals(exchange.getRequestMethod())) {
                     sendError(exchange, 405, "method not allowed");
                     return;
@@ -873,7 +900,7 @@ public class WebServer {
                 }
             });
 
-            httpServer.createContext("/openapi.json", exchange -> {
+            registerContext("/openapi.json", exchange -> {
                 if (!"GET".equals(exchange.getRequestMethod())) {
                     sendError(exchange, 405, "method not allowed");
                     return;
@@ -933,7 +960,7 @@ public class WebServer {
                 sendJson(exchange, GSON.toJson(response));
             });
 
-            httpServer.createContext("/punishments/active", exchange -> {
+            registerContext("/punishments/active", exchange -> {
                 if (!"POST".equals(exchange.getRequestMethod())) {
                     sendError(exchange, 405, "method not allowed");
                     return;

@@ -74,6 +74,7 @@ public class CrabUtilitiesVelocity {
     private MessageManager messageManager;
     private VelocityChatBridge chatBridge;
     private WebServer webServer;
+    private VelocityMetrics metrics;
     private NicknameCache nicknameCache;
     private NicknameListener nicknameListener;
     private RegisteredPlayerDirectory registeredPlayerDirectory;
@@ -265,6 +266,13 @@ public class CrabUtilitiesVelocity {
 
         this.webServer = new WebServer(this, config.getApiPort());
         this.webServer.start();
+        if (config.getMetricsPort() != 0) {
+            try {
+                metrics = new VelocityMetrics(this, config);
+            } catch (java.io.IOException | IllegalArgumentException e) {
+                logger.warn("Could not start Prometheus endpoint", e);
+            }
+        }
 
         this.redisStaffChat = new RedisStaffChat(this, config);
         this.staffChatManager = new StaffChatManager(this, redisStaffChat,
@@ -339,6 +347,10 @@ public class CrabUtilitiesVelocity {
     }
 
     private void stopRuntimeConsumers() {
+        if (metrics != null) {
+            metrics.close();
+            metrics = null;
+        }
         if (registeredPlayerDirectory != null) {
             registeredPlayerDirectory.shutdown();
             registeredPlayerDirectory = null;

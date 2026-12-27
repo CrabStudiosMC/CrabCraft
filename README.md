@@ -263,6 +263,38 @@ Active members are rechecked every second and removed if their permission is rev
 The group icon beside player name tags remains visible; selectively hiding it
 requires a client-side mod.
 
+### Prometheus monitoring
+
+Metrics are opt-in. Set `metrics.server` in each Paper `config.yml` to its
+Velocity registration name (e.g. `smp`). Use the same Redis instance and
+synchronised clocks. On Velocity set `port` to `9105` under `metrics` and
+reload both plugins. Only Velocity listens for scrapes. Keep the unauthenticated endpoint private
+because counts include vanished players.
+
+For Prometheus on the same host and network namespace, keep the default
+loopback bind and add one job under `scrape_configs`:
+
+```yaml
+- job_name: crabcraft
+  scrape_interval: 10s
+  static_configs:
+    - targets: ["127.0.0.1:9105"]
+```
+
+For a remote scraper, set `metrics.bind` to a private interface, restrict
+access to the scraper and update the target. In Grafana use a label-values
+variable `server` on `crabcraft_backend_up` and filter with
+`crabcraft_mspt{server=~"$server",stat="p95"}`. Use `role="proxy"` for
+network totals and `role="backend"` for individual servers.
+
+Paper publishes every 100 ticks. MSPT covers the latest 1,200 ticks and
+TPS covers one minute. Velocity polls registered servers every five seconds.
+After 20 seconds without a fresh sample, only backend availability and last
+seen remain. Check `crabcraft_redis_up` before treating this as a server
+outage. Redis timings measure the snapshot read and PostgreSQL timings
+measure a pooled `SELECT 1` every 30 seconds. API timings exclude chat streams.
+Use `rate(crabcraft_chat_messages_total[1m])` for accepted messages per second.
+
 ### Network vanish
 
 `/vanish` (or `/v`) toggles your own vanish across the network; `/vanish on`
