@@ -5,7 +5,9 @@ import com.destroystokyo.paper.network.StatusClient;
 import crabcraft.net.crabUtilities.vanish.VanishBridgeProtocol;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Server;
+import org.bukkit.advancement.Advancement;
 import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerAdvancementDoneEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.metadata.FixedMetadataValue;
@@ -34,6 +36,28 @@ public final class PaperVanishRegressionTest {
         joiningViewersAndMetadataOwnership();
         staleAndInvalidMessages();
         pingCountAndPlayerPreview();
+        advancementAnnouncements();
+    }
+
+    private static void advancementAnnouncements() {
+        Fixture fixture = new Fixture();
+        FakePlayer target = fixture.player("Target");
+        Advancement advancement = proxy(Advancement.class,
+                (instance, method, args) -> defaultValue(method.getReturnType()));
+        Component message = Component.text("Target has made the advancement [What Goes Around Comes Around]");
+        var pending = new PlayerAdvancementDoneEvent(target.player, advancement, message);
+        fixture.manager.onAdvancement(pending);
+        check(pending.message() == null, "advancement revealed a pending player");
+
+        fixture.receive(target, VanishBridgeProtocol.status(1, true));
+        var hidden = new PlayerAdvancementDoneEvent(target.player, advancement, message);
+        fixture.manager.onAdvancement(hidden);
+        check(hidden.message() == null, "advancement revealed a vanished player");
+
+        fixture.receive(target, VanishBridgeProtocol.status(2, false));
+        var visible = new PlayerAdvancementDoneEvent(target.player, advancement, message);
+        fixture.manager.onAdvancement(visible);
+        check(visible.message() == message, "visible player's advancement message was changed");
     }
 
     private static void pendingUntilAcknowledged() {
@@ -190,6 +214,7 @@ public final class PaperVanishRegressionTest {
         }
         ping.getListedPlayers().add(new PaperServerListPingEvent.ListedPlayerInfo("Unknown", UUID.randomUUID()));
         fixture.manager.onPing(ping);
+        check("support.example.org".equals(ping.getContact()), "vanish filtering changed server contact details");
         check(ping.getNumPlayers() == 1, "ping player count included vanished or pending players");
         check(ping.getListedPlayers().equals(List.of(new PaperServerListPingEvent.ListedPlayerInfo(
                         visible.name, visible.id))),
@@ -295,9 +320,9 @@ public final class PaperVanishRegressionTest {
     private static final class TestPing extends PaperServerListPingEvent {
         TestPing(List<Player> players) {
             super(proxy(StatusClient.class, (instance, method, args) ->
-                            method.getName().equals("getAddress") ? new InetSocketAddress("127.0.0.1", 25565)
+                            method.getName().equals("getSocketAddress") ? new InetSocketAddress("127.0.0.1", 25565)
                                     : defaultValue(method.getReturnType())),
-                    Component.empty(), players.size(), 100, "Test", 0, null);
+                    Component.empty(), players.size(), 100, "26.4.1", 779, null, "support.example.org");
         }
     }
 

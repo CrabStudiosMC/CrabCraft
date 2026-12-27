@@ -91,7 +91,8 @@ public final class AdvancementQueryService {
                 entry.addProperty("description", meta.get("description").getAsString());
                 entry.addProperty("category", meta.get("category").getAsString());
                 entry.addProperty("completed", done);
-                Integer ts = timestamps.get(advId);
+                // Older writes also recorded the first criterion on unfinished advancements.
+                Integer ts = done ? timestamps.get(advId) : null;
                 if (ts != null) {
                     entry.addProperty("completed_at", ts);
                 } else {

@@ -6,6 +6,7 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.concurrent.CompletableFuture;
 
 /** Stores the voice-chat API and registers CrabCraft's audio volume controls. */
 public final class VoiceMediaRegistry {
@@ -15,6 +16,7 @@ public final class VoiceMediaRegistry {
   public static final String CALL_CATEGORY = "crabcraft_calls";
 
   private static final VoiceMediaRegistry INSTANCE = new VoiceMediaRegistry();
+  private final CompletableFuture<Void> firstAttachment = new CompletableFuture<>();
   private volatile VoicechatServerApi serverApi;
 
   private VoiceMediaRegistry() {}
@@ -29,6 +31,14 @@ public final class VoiceMediaRegistry {
     return api;
   }
 
+  public boolean isAttached() {
+    return serverApi != null;
+  }
+
+  void whenAttached(Runnable action) {
+    firstAttachment.thenRun(action);
+  }
+
   public void attach(VoicechatServerApi api, boolean includeLofi) {
     serverApi = api;
     addVolumeControl(api, MUSIC_DISC_CATEGORY, "Music Discs", "media/music_disc_category.png");
@@ -37,6 +47,7 @@ public final class VoiceMediaRegistry {
     if (includeLofi) {
       addVolumeControl(api, LOFI_CATEGORY, "Lofi 24/7 CrabFM", "media/music_disc_category.png");
     }
+    firstAttachment.complete(null);
   }
 
   public void detach() {

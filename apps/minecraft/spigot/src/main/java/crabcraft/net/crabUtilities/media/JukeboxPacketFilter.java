@@ -8,7 +8,9 @@ import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.util.Vector3i;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerBlockEntityData;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEffect;
+import crabcraft.net.crabUtilities.PacketEventsCompatibility;
 import crabcraft.net.crabUtilities.media.audio.AudioEngine;
+import net.minecraft.SharedConstants;
 import org.bukkit.entity.Player;
 import org.jspecify.annotations.NonNull;
 
@@ -18,6 +20,7 @@ import org.jspecify.annotations.NonNull;
  */
 final class JukeboxPacketFilter implements PacketListener {
   static AutoCloseable install() {
+    PacketEventsCompatibility.requireServerProtocol(SharedConstants.getProtocolVersion());
     var manager = PacketEvents.getAPI().getEventManager();
     var registration = manager.registerListener(
       new JukeboxPacketFilter(),

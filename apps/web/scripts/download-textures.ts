@@ -11,7 +11,11 @@ import { readFileSync, mkdirSync, existsSync, writeFileSync } from "fs";
 import { resolve, dirname } from "path";
 import { fileURLToPath } from "url";
 import sharp from "sharp";
+import blockCatalogue from "../src/data/block-hunt-blocks.json";
+import itemCatalogue from "../src/data/item-hunt-items.json";
+import mobCatalogue from "../src/data/mob-hunt-mobs.json";
 import { REQUIRED_MC_TEXTURES, POPULAR_TOP_BLOCKS } from "../src/lib/minecraftTextures";
+import { localHuntPreview } from "./hunt-previews";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -137,8 +141,9 @@ async function main() {
   const outDir = resolve(__dirname, "..", "public", "textures", "blocks");
   const blocks: Block[] = JSON.parse(readFileSync(blocksPath, "utf-8"));
 
-  // Collect unique texture paths (some blocks may share textures)
-  const textures = [...new Set(blocks.map((b) => b.texture))];
+  // CrabCraft's own block faces ship with the site and have no upstream texture.
+  const textures = [...new Set(blocks.map((b) => b.texture))]
+    .filter((texture) => !texture.startsWith("crabcraft/"));
 
   let downloaded = 0;
   let skipped = 0;
@@ -186,12 +191,24 @@ async function main() {
   await downloadWrappedTextures();
 }
 
-/**
- * Download textures needed by the Wrapped story flow into public/minecraft/.
- * Fetches each image from an immutable upstream commit.
- */
+// The pinned legacy textures predate Deep Freeze. Reuse the local icons for
+// new top-mined blocks, crafted items and defeated mobs in Wrapped.
+export async function writeLocalWrappedTextures(outRoot: string) {
+  const catalogues = { block: blockCatalogue, item: itemCatalogue, entity: mobCatalogue };
+  for (const [folder, catalogue] of Object.entries(catalogues)) {
+    for (const { id } of catalogue.entries) {
+      const source = localHuntPreview(id);
+      if (!source) continue;
+      const path = resolve(outRoot, folder, `${id.replaceAll("-", "_")}.png`);
+      mkdirSync(dirname(path), { recursive: true });
+      await sharp(source).png().toFile(path);
+    }
+  }
+}
+
 async function downloadWrappedTextures() {
   const outRoot = resolve(__dirname, "..", "public", "minecraft");
+  await writeLocalWrappedTextures(outRoot);
   const paths = [
     ...REQUIRED_MC_TEXTURES,
     ...POPULAR_TOP_BLOCKS.flatMap((b) => [`block/${b}.png`]),
@@ -231,4 +248,4 @@ async function downloadWrappedTextures() {
   );
 }
 
-main();
+if (import.meta.main) await main();

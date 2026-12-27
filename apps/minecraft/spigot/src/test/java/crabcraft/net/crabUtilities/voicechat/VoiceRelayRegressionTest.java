@@ -94,18 +94,16 @@ final class VoiceRelayRegressionTest {
 
     private static void verifySequenceResetUsesNextSequence() {
         UUID channelId = UUID.randomUUID();
-        try {
-            StaticSoundPacket reset = AudioRelay.nextSequenceStop(
-                    staticPacket(channelId, 41L, new byte[]{1, 2, 3}));
-            check(reset.getSequenceNumber() == 42L,
-                    "native stop did not use the next sequence");
-            check(reset.getOpusEncodedData().length == 0,
-                    "native stop retained audio data");
-            check(channelId.equals(reset.getChannelId()),
-                    "native stop changed the speaker channel");
-        } catch (ReflectiveOperationException e) {
-            throw new AssertionError("native stop packet could not be built", e);
-        }
+        UUID sender = UUID.randomUUID();
+        StaticSoundPacket reset = AudioRelay.nextSequenceStop(
+                staticPacket(channelId, sender, 41L, new byte[]{1, 2, 3}));
+        check(sender.equals(reset.getSender()), "native stop changed the sender");
+        check(reset.getSequenceNumber() == 42L,
+                "native stop did not use the next sequence");
+        check(reset.getOpusEncodedData().length == 0,
+                "native stop retained audio data");
+        check(channelId.equals(reset.getChannelId()),
+                "native stop changed the speaker channel");
     }
 
     private static void verifyPrivateCallProtocol() {
@@ -255,15 +253,16 @@ final class VoiceRelayRegressionTest {
     }
 
     private static StaticSoundPacket staticPacket(
-            UUID channelId, long sequenceNumber, byte[] opus) {
+            UUID channelId, UUID sender, long sequenceNumber, byte[] opus) {
         return proxy(StaticSoundPacket.class, (proxy, method, args) ->
                 switch (method.getName()) {
-                    case "getChannelId", "getSender" -> channelId;
+                    case "getChannelId" -> channelId;
+                    case "getSender" -> sender;
                     case "getSequenceNumber" -> sequenceNumber;
                     case "getOpusEncodedData" -> opus;
                     case "getCategory" -> null;
                     case "staticSoundPacketBuilder" ->
-                            new TestStaticBuilder(channelId, sequenceNumber, opus);
+                            new TestStaticBuilder(channelId, sender, sequenceNumber, opus);
                     case "toStaticSoundPacket" -> proxy;
                     default -> throw new AssertionError(
                             "unexpected static packet call: " + method.getName());
@@ -338,12 +337,13 @@ final class VoiceRelayRegressionTest {
     private static final class TestStaticBuilder
             implements StaticSoundPacket.Builder<TestStaticBuilder> {
         private UUID channelId;
+        private UUID sender;
         private byte[] opus;
-        @SuppressWarnings("unused")
         private long sequenceNumber;
 
-        private TestStaticBuilder(UUID channelId, long sequenceNumber, byte[] opus) {
+        private TestStaticBuilder(UUID channelId, UUID sender, long sequenceNumber, byte[] opus) {
             this.channelId = channelId;
+            this.sender = sender;
             this.sequenceNumber = sequenceNumber;
             this.opus = opus;
         }
@@ -351,6 +351,18 @@ final class VoiceRelayRegressionTest {
         @Override
         public TestStaticBuilder channelId(UUID channelId) {
             this.channelId = channelId;
+            return this;
+        }
+
+        @Override
+        public TestStaticBuilder sender(UUID sender) {
+            this.sender = sender;
+            return this;
+        }
+
+        @Override
+        public TestStaticBuilder sequenceNumber(long sequenceNumber) {
+            this.sequenceNumber = sequenceNumber;
             return this;
         }
 
@@ -367,7 +379,7 @@ final class VoiceRelayRegressionTest {
 
         @Override
         public StaticSoundPacket build() {
-            return staticPacket(channelId, sequenceNumber, opus);
+            return staticPacket(channelId, sender, sequenceNumber, opus);
         }
     }
 }

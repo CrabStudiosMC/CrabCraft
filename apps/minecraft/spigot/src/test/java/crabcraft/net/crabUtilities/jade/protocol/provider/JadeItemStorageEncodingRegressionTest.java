@@ -13,13 +13,16 @@ import com.github.retrooper.packetevents.protocol.item.ItemStack;
 import com.github.retrooper.packetevents.protocol.item.type.ItemTypes;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.wrapper.PacketWrapper;
+import crabcraft.net.crabUtilities.PacketEventsCompatibility;
 import io.github.retrooper.packetevents.impl.netty.NettyManagerImpl;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
-import net.minecraft.core.RegistryAccess;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.SharedConstants;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.component.DataComponentMap;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.Bootstrap;
 
 import java.util.HexFormat;
@@ -41,26 +44,64 @@ final class JadeItemStorageEncodingRegressionTest {
                 "26.3 clients on a 26.3 server should use the native item codec");
         check(ItemStorageProvider.selectEncoding(776, 777, true) == ItemStorageProvider.Encoding.UNAVAILABLE,
                 "26.2 clients must not receive 26.3 registry entries");
+        check(ItemStorageProvider.selectEncoding(779, 779, false) == ItemStorageProvider.Encoding.NATIVE,
+                "26.4.1 clients on Paper 26.4.1 should not need PacketEvents");
+        check(ItemStorageProvider.selectEncoding(779, 779, true) == ItemStorageProvider.Encoding.NATIVE,
+                "installing PacketEvents must not replace the native 26.4.1 codec");
+        check(ItemStorageProvider.selectEncoding(778, 779, true) == ItemStorageProvider.Encoding.UNAVAILABLE,
+                "26.4 clients must not receive unchecked 26.4.1 item data");
+        check(ItemStorageProvider.selectEncoding(777, 779, true) == ItemStorageProvider.Encoding.UNAVAILABLE,
+                "26.3 clients must not receive 26.4.1 registry entries");
 
-        PacketEvents.setAPI(new ProbeApi());
+        verifyPacketEventsCompatibility();
+        PacketEvents.setAPI(new ProbeApi(ServerVersion.V_26_1, true));
         verifyDiamondEncoding(ClientVersion.V_26_1, "2a83070000");
         verifyDiamondEncoding(ClientVersion.V_26_2, "2a9e070000");
-        verify26_3DiamondEncoding();
+        verifyDiamondEncoding(ClientVersion.V_26_3, "2af4070000");
+        verifyNativeDiamondEncoding();
         verifyComponentEncoding(ClientVersion.V_26_2);
         verifyComponentEncoding(ClientVersion.V_26_3);
+        verifyComponentEncoding(ClientVersion.V_26_4);
     }
 
-    private static void verify26_3DiamondEncoding() {
+    private static void verifyPacketEventsCompatibility() {
+        PacketEvents.setAPI(null);
+        expectUnavailable(779, "startup");
+        PacketEvents.setAPI(new ProbeApi(ServerVersion.V_26_4, false));
+        expectUnavailable(778, "startup");
+        PacketEvents.setAPI(new ProbeApi(ServerVersion.V_26_4, true));
+        PacketEventsCompatibility.requireServerProtocol(778);
+        // PacketEvents 2.15.1 falls back to 26.4 even on Paper 26.4.1.
+        expectUnavailable(779, "778", "779");
+    }
+
+    private static void expectUnavailable(int protocol, String... details) {
+        try {
+            PacketEventsCompatibility.requireServerProtocol(protocol);
+            throw new AssertionError("accepted an unavailable PacketEvents API for protocol " + protocol);
+        } catch (PacketEventsCompatibility.UnavailableException expected) {
+            for (String detail : details) {
+                check(expected.getMessage().contains(detail), "PacketEvents warning omitted " + detail);
+            }
+        }
+    }
+
+    private static void verifyNativeDiamondEncoding() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
-        RegistryFriendlyByteBuf buffer = buffer();
+        var registries = RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), registries);
         try {
-            // Compare PacketEvents with the real 26.3 registry, without a running server's item sanitiser.
-            buffer.writeVarInt(42);
-            buffer.writeVarInt(BuiltInRegistries.ITEM.getId(net.minecraft.world.item.Items.DIAMOND));
-            buffer.writeVarInt(0); // Added components.
-            buffer.writeVarInt(0); // Removed components.
-            verifyDiamondEncoding(ClientVersion.V_26_3, HexFormat.of().formatHex(bytes(buffer)));
+            // Standalone tests do not load item components from data packs.
+            var diamond = BuiltInRegistries.ITEM.get(Identifier.withDefaultNamespace("diamond")).orElseThrow();
+            diamond.bindComponents(DataComponentMap.EMPTY);
+            var stack = new net.minecraft.world.item.ItemStack(diamond, 42);
+            net.minecraft.world.item.ItemStack.OPTIONAL_STREAM_CODEC.encode(buffer, stack);
+            // The 26.4 and 26.4.1 diamond wire formats agree despite distinct protocol IDs.
+            verifyDiamondEncoding(ClientVersion.V_26_4, HexFormat.of().formatHex(bytes(buffer)));
+            var decoded = net.minecraft.world.item.ItemStack.OPTIONAL_STREAM_CODEC.decode(buffer);
+            check(decoded.getItem() == diamond.value() && decoded.getCount() == 42 && !buffer.isReadable(),
+                    "the 26.4.1 native codec did not round-trip the diamond stack");
         } finally {
             buffer.release();
         }
@@ -128,11 +169,17 @@ final class JadeItemStorageEncodingRegressionTest {
 
     private static final class ProbeApi extends PacketEventsAPI<Void> {
         private final NettyManager nettyManager = new NettyManagerImpl();
-        private final ServerManager serverManager = () -> ServerVersion.V_26_1;
+        private final ServerManager serverManager;
+        private final boolean initialized;
+
+        private ProbeApi(ServerVersion version, boolean initialized) {
+            this.serverManager = () -> version;
+            this.initialized = initialized;
+        }
 
         @Override public boolean isLoaded() { return true; }
         @Override public void init() { }
-        @Override public boolean isInitialized() { return true; }
+        @Override public boolean isInitialized() { return initialized; }
         @Override public boolean isTerminated() { return false; }
         @Override public Void getPlugin() { return null; }
         @Override public ServerManager getServerManager() { return serverManager; }

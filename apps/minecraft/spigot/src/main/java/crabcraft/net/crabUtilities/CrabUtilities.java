@@ -185,8 +185,6 @@ public final class CrabUtilities extends JavaPlugin {
         Bukkit.getPluginManager().registerEvents(new HarvestAwardTracker(), this);
         Bukkit.getPluginManager().registerEvents(new SlimeMapListener(), this);
 
-        startAccurateBlockPlacement();
-
         // Unlock-all-recipes: unlock every recipe on join (and for anyone
         // already online). Caches the recipe key set; the cache is rebuilt and
         // re-applied on /crabutilities reload.

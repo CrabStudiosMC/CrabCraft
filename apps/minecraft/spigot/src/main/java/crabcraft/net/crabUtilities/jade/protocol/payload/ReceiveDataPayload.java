@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public record ReceiveDataPayload(CompoundTag tag) implements LeavesCustomPayload {
 
     public static final int MAX_SIZE = 16 * 1024;
+    private static final String DATA_TOO_LARGE = "JadeDataTooLarge";
     private static final AtomicBoolean OVERSIZE_WARNING_LOGGED = new AtomicBoolean();
 
     @ID
@@ -46,6 +47,8 @@ public record ReceiveDataPayload(CompoundTag tag) implements LeavesCustomPayload
         }
 
         CompoundTag trimmed = tag.copy();
+        // Jade 26.4.3 displays a warning for partial data. Include the flag in the size budget.
+        trimmed.putBoolean(DATA_TOO_LARGE, true);
         Set<String> protectedKeys = identity.keySet();
         for (int attempts = 0; attempts < 10 && trimmed.sizeInBytes() > MAX_SIZE; attempts++) {
             if (!removeLargest(trimmed, protectedKeys, 0, 1)) {
@@ -54,7 +57,8 @@ public record ReceiveDataPayload(CompoundTag tag) implements LeavesCustomPayload
         }
 
         if (trimmed.sizeInBytes() > MAX_SIZE) {
-            return identity.copy();
+            trimmed = identity.copy();
+            trimmed.putBoolean(DATA_TOO_LARGE, true);
         }
         return trimmed;
     }
@@ -69,7 +73,7 @@ public record ReceiveDataPayload(CompoundTag tag) implements LeavesCustomPayload
         String largestKey = null;
         Tag largestValue = null;
         for (String key : tag.keySet()) {
-            if (depth == 0 && protectedKeys.contains(key)) {
+            if (depth == 0 && (protectedKeys.contains(key) || DATA_TOO_LARGE.equals(key))) {
                 continue;
             }
             Tag childTag = Objects.requireNonNull(tag.get(key));

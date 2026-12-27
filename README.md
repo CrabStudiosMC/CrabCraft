@@ -135,38 +135,23 @@ web and bot, while the shared packages keep identity and data contracts aligned.
 - Docker with Docker Compose
 - PostgreSQL 18 and Redis 8, or the supplied development containers
 
-### Minecraft 26.3 deployment
+### Minecraft 26.4.1 deployment
 
-The Minecraft build targets Paper **26.3 build 176** and Velocity **4.2.0** on
-Java 25. Deploy both rebuilt CrabUtilities JARs with those server versions. The
-Paper plugin declares `api-version: '26.3'` because its Minecraft internals are
-version-specific.
+CrabUtilities targets **Paper 26.4.1 build 93 (beta)** and **Velocity 4.4.1**
+on Java 25. Build both plugins with `cd apps/minecraft && ./gradlew build`.
+Deploy `jars/CrabUtilities.jar` on Paper and `jars/CrabUtilities-Velocity.jar`
+on the proxy. The Paper plugin uses version-specific Minecraft internals.
+The production build and both test servers share the
+[Paper version settings](apps/minecraft/gradle.properties).
 
-Update the optional integrations you use alongside the server:
-
-| Integration | Version for 26.3 | Upstream reference |
-| --- | --- | --- |
-| PacketEvents | 2.14.0 | [26.3 support](https://github.com/retrooper/packetevents/releases/tag/v2.14.0) |
-| Nexo | 1.29.1 (26.3 requires 1.29 or newer) | [Version support](https://docs.nexomc.com/version-support) |
-| Simple Voice Chat | Bukkit 2.6.24 | [26.3 release](https://modrinth.com/plugin/simple-voice-chat/version/bukkit-2.6.24) |
-
-These plugins are not bundled in CrabUtilities. Their API dependencies do not
-update the installed server plugins. The Velocity rebuild also targets
-[Adventure 5's changed click-event API](https://docs.papermc.io/adventure/migration/adventure-4.x/).
-
-[Minecraft 26.3](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-3)
-changes explorer maps into distinct items and restructures loot predicates and
-nested tables; CrabUtilities adapts its Bingo trade detector and Jade harvest
-tooltips accordingly. End-portal restrictions also cover spectator interactions,
-and unverified-player protection handles the new cushion destruction event.
-Resource packs now use format 97.1 and data packs 121.0;
-update separately managed packs too.
-
-Before deployment, back up the world and verify a copy with the server's full
-plugin set and a 26.3 client, including Jade tooltips, accurate block placement,
-custom models, voice chat and proxy messaging. Paper's
-[26.3 announcement](https://papermc.io/news/26-3/) explains that upgraded worlds
-cannot be downgraded.
+**Before publishing a stable release or opening an existing world**, pause
+automatic updates, back up the network and follow the
+[26.4.1 upgrade guide](docs/minecraft-26.4.1.md). Minecraft removed the sound
+event stored on older custom goat horns. The guide covers the offline horn
+migration, Paper's configuration merge, the three updated award definitions
+and the plugin versions to check on a restored copy. PacketEvents must
+recognize protocol **779** for accurate placement, cross-version Jade item
+encoding and custom disc and horn interactions.
 
 ### Set up the workspace
 
@@ -276,7 +261,8 @@ tab for ordinary players. Moderators with `crabutilities.staffchat` or
 `crabutilities.vanish.see` can still see them. Grant these permissions on the
 Paper servers as well as the proxy; permission changes are applied within one
 second. Public ping counts and hover previews, API/website player lists, public
-chat, mentions and join/leave announcements exclude vanished players.
+chat, mentions, advancement announcements and join/leave announcements exclude
+vanished players. Hidden players still earn advancements.
 
 Deploy the Paper and Velocity jars together: the backend keeps new arrivals
 hidden until it has applied the proxy's state. The configured silent-join

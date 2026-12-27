@@ -606,7 +606,7 @@ export const ADDITIONAL_BLOCK_HUNT_PUZZLES =
       {
         "kind": "behaviour",
         "label": "Behaviour",
-        "text": "It plays music discs and lets a comparator identify the inserted disc."
+        "text": "A single chest directly above it can supply a looping playlist of music discs in slot order."
       },
       {
         "kind": "world",
@@ -3564,6 +3564,258 @@ export const ADDITIONAL_BLOCK_HUNT_PUZZLES =
         "kind": "world",
         "label": "Identity",
         "text": "This half-height concrete piece offers colourful floors and ceilings."
+      }
+    ]
+  },
+  {
+    "answer": "Brittle Ice",
+    "texture": "ice",
+    "clues": [
+      {
+        "kind": "shape",
+        "label": "Profile",
+        "text": "This translucent block fills a whole block space."
+      },
+      {
+        "kind": "destruction",
+        "label": "Harvesting",
+        "text": "A pickaxe works quickly, but collecting this block requires Silk Touch."
+      },
+      {
+        "kind": "world",
+        "label": "Formation",
+        "text": "Water flowing against the side of blue ice can produce it."
+      },
+      {
+        "kind": "behaviour",
+        "label": "Footsteps",
+        "text": "Strays and frostbites can cross it safely, even when other mobs cannot."
+      },
+      {
+        "kind": "world",
+        "label": "Generation",
+        "text": "In ice caves, a layer of it can conceal a crevasse."
+      },
+      {
+        "kind": "behaviour",
+        "label": "Identity",
+        "text": "Step onto this fragile ice and cracks spread until the floor gives way."
+      }
+    ]
+  },
+  {
+    "answer": "Ice Crystal",
+    "texture": "ice_packed",
+    "clues": [
+      {
+        "kind": "behaviour",
+        "label": "Light",
+        "text": "This decorative block gives off light of its own."
+      },
+      {
+        "kind": "shape",
+        "label": "Placement",
+        "text": "You can attach it to any of the six faces of a support block."
+      },
+      {
+        "kind": "destruction",
+        "label": "Support",
+        "text": "Removing its support breaks it, even if it hangs from the ceiling."
+      },
+      {
+        "kind": "world",
+        "label": "Trading",
+        "text": "A wandering trader can sell one for two emeralds."
+      },
+      {
+        "kind": "behaviour",
+        "label": "Sound",
+        "text": "Setting it on packed ice gives it a chance to make an ambient sound."
+      },
+      {
+        "kind": "world",
+        "label": "Identity",
+        "text": "This icy counterpart to an amethyst cluster grows on the floors of frozen caves."
+      }
+    ]
+  },
+  {
+    "answer": "Icicle",
+    "texture": "ice",
+    "clues": [
+      {
+        "kind": "shape",
+        "label": "Profile",
+        "text": "A row of these blocks can form a tapering point."
+      },
+      {
+        "kind": "behaviour",
+        "label": "Damage",
+        "text": "Landing on an upward-facing tip can increase fall damage."
+      },
+      {
+        "kind": "world",
+        "label": "Growth",
+        "text": "It grows downwards in darkness outside the Nether, up to five blocks long."
+      },
+      {
+        "kind": "shape",
+        "label": "Direction",
+        "text": "Players can build horizontal versions as well as vertical ones."
+      },
+      {
+        "kind": "behaviour",
+        "label": "Light",
+        "text": "A light level of 5 or above can dislodge a hanging section below the base."
+      },
+      {
+        "kind": "world",
+        "label": "Identity",
+        "text": "Watch the ceiling in ice caves for these falling spikes."
+      }
+    ]
+  },
+  {
+    "answer": "Packed Ice Bricks",
+    "texture": "ice_packed",
+    "clues": [
+      {
+        "kind": "world",
+        "label": "Recipe",
+        "text": "Four matching blocks in a square make four of this building material."
+      },
+      {
+        "kind": "shape",
+        "label": "Family",
+        "text": "Its building set includes stairs, slabs and walls."
+      },
+      {
+        "kind": "destruction",
+        "label": "Mining",
+        "text": "The preferred tool is a pickaxe, and the block drops itself without Silk Touch."
+      },
+      {
+        "kind": "world",
+        "label": "Stonecutting",
+        "text": "A stonecutter can turn its base material into this block one at a time."
+      },
+      {
+        "kind": "behaviour",
+        "label": "Sulfur cubes",
+        "text": "A sulfur cube that absorbs this block gains the Fast Sliding properties."
+      },
+      {
+        "kind": "world",
+        "label": "Identity",
+        "text": "This brickwork comes from the cloudy ice that makes up most icebergs."
+      }
+    ]
+  },
+  {
+    "answer": "Snow Bricks",
+    "texture": "snow",
+    "clues": [
+      {
+        "kind": "shape",
+        "label": "Variants",
+        "text": "A matching slab, wall and staircase all exist for this full cube."
+      },
+      {
+        "kind": "world",
+        "label": "Crafting",
+        "text": "The full block recipe fits into a player's two-by-two crafting grid."
+      },
+      {
+        "kind": "destruction",
+        "label": "Tool",
+        "text": "Collect the placed block with a shovel to keep it intact."
+      },
+      {
+        "kind": "world",
+        "label": "Shaping",
+        "text": "Its shaped variants require crafting. A stonecutter cannot make them."
+      },
+      {
+        "kind": "behaviour",
+        "label": "Sulfur cubes",
+        "text": "This white building block makes a sulfur cube slide quickly."
+      },
+      {
+        "kind": "world",
+        "label": "Identity",
+        "text": "Four solid blocks made from snowballs craft four of these bricks."
+      }
+    ]
+  },
+  {
+    "answer": "Polished Calcite",
+    "texture": "calcite",
+    "clues": [
+      {
+        "kind": "destruction",
+        "label": "Tool",
+        "text": "A pickaxe is the quickest way to break this pale stone."
+      },
+      {
+        "kind": "shape",
+        "label": "Building",
+        "text": "There are matching slabs, stairs and walls for this smooth material."
+      },
+      {
+        "kind": "world",
+        "label": "Source",
+        "text": "Its raw material forms a layer in amethyst geodes and large patches in ice caves."
+      },
+      {
+        "kind": "behaviour",
+        "label": "Sulfur cubes",
+        "text": "Absorbing it gives a sulfur cube the Slow Bouncy properties."
+      },
+      {
+        "kind": "world",
+        "label": "Recipe",
+        "text": "Four of these blocks in a square produce a brick version of the same stone."
+      },
+      {
+        "kind": "world",
+        "label": "Identity",
+        "text": "A stonecutter can give a plain calcite block this smooth finish."
+      }
+    ]
+  },
+  {
+    "answer": "Chiseled Soulshale",
+    "texture": "deepslate/deepslate",
+    "clues": [
+      {
+        "kind": "shape",
+        "label": "Form",
+        "text": "Builders can use this dark decorative block as a full cube."
+      },
+      {
+        "kind": "destruction",
+        "label": "Harvesting",
+        "text": "Mining it with a pickaxe returns the same block without a special enchantment."
+      },
+      {
+        "kind": "world",
+        "label": "Recipe",
+        "text": "Despite its carved appearance, it has no crafting or stonecutting recipe."
+      },
+      {
+        "kind": "world",
+        "label": "Location",
+        "text": "Its survival source lies deep underground, where shriekers can summon a warden."
+      },
+      {
+        "kind": "world",
+        "label": "Loot",
+        "text": "Search the chests of an ancient city to find one."
+      },
+      {
+        "kind": "world",
+        "label": "Identity",
+        "text": "This carved block is the only member of the soulshale family in Java Edition."
       }
     ]
   }

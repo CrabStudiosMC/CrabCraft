@@ -32,7 +32,7 @@ final class TagsDialogLifecycleRegressionTest {
         dialog.onCommand(new PlayerCommandPreprocessEvent(player, "/halloween", Set.of()));
         check(!(boolean) current.invoke(dialog, player, second), "closed/back navigation can reopen after an acknowledgement");
         long third = (long) begin.invoke(dialog, player);
-        dialog.onQuit(new PlayerQuitEvent(player, (Component) null));
+        dialog.onQuit(new PlayerQuitEvent(player, (Component) null, PlayerQuitEvent.QuitReason.DISCONNECTED));
         check(!(boolean) current.invoke(dialog, player, third), "quit retained an active dialog callback");
         long fourth = (long) begin.invoke(dialog, player);
         check(fourth != third, "rejoining reused an old callback generation");

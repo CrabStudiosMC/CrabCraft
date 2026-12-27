@@ -10,7 +10,7 @@ import crabcraft.net.crabUtilities.jade.protocol.JadeProtocol;
 import crabcraft.net.crabUtilities.jade.protocol.accessor.BlockAccessor;
 import crabcraft.net.crabUtilities.jade.protocol.provider.StreamServerDataProvider;
 
-public enum LecternProvider implements StreamServerDataProvider<BlockAccessor, ItemStack> {
+public enum LecternProvider implements StreamServerDataProvider.NativeRegistry<BlockAccessor, ItemStack> {
     INSTANCE;
 
     private static final Identifier MC_LECTERN = JadeProtocol.mc_id("lectern");

@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public class VelocityConfig {
 
@@ -259,10 +260,8 @@ public class VelocityConfig {
             ConfigurationNode silentHostsNode = joinLeave.node("silent-join-hosts");
             if (!silentHostsNode.virtual()) {
                 for (ConfigurationNode child : silentHostsNode.childrenList()) {
-                    String val = child.getString();
-                    if (val != null && !val.isBlank()) {
-                        silentJoinHosts.add(val.toLowerCase());
-                    }
+                    String alias = normaliseSilentJoinHost(child.getString());
+                    if (!alias.isEmpty()) silentJoinHosts.add(alias);
                 }
             }
 
@@ -359,6 +358,14 @@ public class VelocityConfig {
     public int getPublicChatMaxConnectionsPerIp() { return publicChatMaxConnectionsPerIp; }
     public List<String> getPublicChatAllowedOrigins() { return publicChatAllowedOrigins; }
     public List<String> getIgnoredServers() { return ignoredServers; }
+    static String normaliseSilentJoinHost(String host) {
+        if (host == null) return "";
+        String name = host.strip().toLowerCase(Locale.ROOT);
+        int end = name.length();
+        while (end > 0 && name.charAt(end - 1) == '.') end--;
+        return name.substring(0, end);
+    }
+
     public List<String> getSilentJoinHosts() { return silentJoinHosts; }
     public String getFirstJoinFormat() { return firstJoinFormat; }
     public String getDiscordWebhookUrl() { return discordWebhookUrl; }

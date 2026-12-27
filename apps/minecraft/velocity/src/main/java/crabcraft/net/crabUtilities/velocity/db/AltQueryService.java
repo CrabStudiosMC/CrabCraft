@@ -66,8 +66,8 @@ public final class AltQueryService {
                 return rs.next();
             }
         } catch (SQLException e) {
-            logger.error("Failed to check alt status for {}", minecraftUuid, e);
-            return false;
+            // A failed lookup must never remove an existing LuckPerms alt restriction.
+            throw new IllegalStateException("Failed to check alt status for " + minecraftUuid, e);
         }
     }
 }

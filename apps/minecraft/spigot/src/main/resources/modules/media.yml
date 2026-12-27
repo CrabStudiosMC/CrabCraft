@@ -22,7 +22,8 @@ media:
   discs:
     # Master playback volume, where 1.0 is 100%.
     volume: 1.0
-    # Paper requires hopper.disable-move-event=false for hopper insertion.
+    # Allow automatic custom playback via chest playlists and hoppers.
+    # Hoppers also require hopper.disable-move-event=false in Paper.
     allow-hoppers: true
     range:
       min: 4

@@ -14,7 +14,7 @@ sourceSets.main.java {
 }
 repositories { maven { url = uri('https://repo.papermc.io/repository/maven-public/') } }
 dependencies {
-    compileOnly('io.papermc.paper:paper-api:26.3.build.176-stable')
+    compileOnly("io.papermc.paper:paper-api:${rootProject.paperBundleVersion}")
     implementation('redis.clients:jedis:5.1.0')
 }
 shadowJar {
@@ -29,8 +29,16 @@ tasks.register('prepareHalloweenTestServer', Copy) {
 }
 runServer {
     dependsOn prepareHalloweenTestServer
-    minecraftVersion('26.3')
-    build(176)
+    minecraftVersion(rootProject.paperMinecraftVersion)
+    build(rootProject.paperBuildNumber.toInteger())
     jvmArgs('-Xms512M', '-Xmx2G', '-Dcom.mojang.eula.agree=true')
 }
 tasks.named('test') { failOnNoDiscoveredTests = false }
+
+processResources {
+    def props = [minecraftVersion: rootProject.paperMinecraftVersion]
+    inputs.properties props
+    filesMatching('plugin.yml') {
+        expand props
+    }
+}

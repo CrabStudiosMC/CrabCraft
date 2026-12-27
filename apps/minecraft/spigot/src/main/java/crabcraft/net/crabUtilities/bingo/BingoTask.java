@@ -259,7 +259,7 @@ public enum BingoTask {
     FREEZE_SKELETON_STRAY(
             "freeze_skeleton_stray",
             "Freeze a Skeleton into a Stray using Powder Snow you placed.",
-            "Place the Powder Snow yourself, then keep a Skeleton inside that Powder Snow until it converts into a Stray."),
+            "Place the Powder Snow yourself, then keep a Skeleton in it until it becomes a Stray. Any leather armour prevents the conversion."),
     SCULK_CATALYST_PLAYER_KILL(
             "sculk_catalyst_player_kill",
             "Kill a hostile mob beside a Sculk Catalyst to spread Sculk.",

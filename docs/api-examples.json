@@ -9,7 +9,7 @@
       "online": 7,
       "max": 100
     },
-    "version": "Velocity 3.4.0-SNAPSHOT"
+    "version": "Velocity 4.4.1"
   },
 
   "GET /servers": {
@@ -200,8 +200,15 @@
     "uuid": "550e8400-e29b-41d4-a716-446655440000",
     "username": "ExamplePlayer",
     "completed": 87,
-    "total": 130,
+    "total": 127,
     "advancements": {
+      "minecraft:adventure/what_goes_around_comes_around": {
+        "name": "What Goes Around Comes Around",
+        "description": "Kill a Frostbite using an Ice Ball",
+        "category": "adventure",
+        "completed": false,
+        "completed_at": null
+      },
       "minecraft:story/mine_stone": {
         "completed": true,
         "completed_at": 1713800000
@@ -267,6 +274,7 @@
       }
     ],
     "total": 28,
+    "totalAdvancements": 127,
     "offset": 0,
     "limit": 100
   },

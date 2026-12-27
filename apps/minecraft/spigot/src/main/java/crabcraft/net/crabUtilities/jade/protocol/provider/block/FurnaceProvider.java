@@ -13,7 +13,7 @@ import crabcraft.net.crabUtilities.jade.protocol.provider.StreamServerDataProvid
 
 import java.util.List;
 
-public enum FurnaceProvider implements StreamServerDataProvider<BlockAccessor, FurnaceProvider.Data> {
+public enum FurnaceProvider implements StreamServerDataProvider.NativeRegistry<BlockAccessor, FurnaceProvider.Data> {
     INSTANCE;
 
     private static final Identifier MC_FURNACE = JadeProtocol.mc_id("furnace");

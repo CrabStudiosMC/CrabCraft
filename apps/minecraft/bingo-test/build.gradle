@@ -34,7 +34,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly('io.papermc.paper:paper-api:26.3.build.176-stable')
+    compileOnly("io.papermc.paper:paper-api:${rootProject.paperBundleVersion}")
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -53,8 +53,8 @@ tasks.register('prepareBingoTestServer', Copy) {
 tasks {
     runServer {
         dependsOn prepareBingoTestServer
-        minecraftVersion('26.3')
-        build(176)
+        minecraftVersion(rootProject.paperMinecraftVersion)
+        build(rootProject.paperBuildNumber.toInteger())
         jvmArgs(
             '-Xms512M',
             '-Xmx2G',
@@ -146,7 +146,7 @@ tasks.register('testJarContentsRegressionTest') {
         List<String> requiredMetadata = [
             "name: ${testPluginName}",
             'main: crabcraft.net.bingotest.CrabBingoTestPlugin',
-            "api-version: '26.3'",
+            "api-version: '${rootProject.paperMinecraftVersion}'",
             "description: Bingo #${testCardNumber} task detector test harness.",
             'bingotest:',
             'permission: crabbingotest.use',
@@ -172,8 +172,9 @@ tasks.named('check') {
 }
 
 processResources {
-    inputs.property('version', version)
+    def props = [version: version, minecraftVersion: rootProject.paperMinecraftVersion]
+    inputs.properties props
     filesMatching('plugin.yml') {
-        expand(version: version)
+        expand props
     }
 }

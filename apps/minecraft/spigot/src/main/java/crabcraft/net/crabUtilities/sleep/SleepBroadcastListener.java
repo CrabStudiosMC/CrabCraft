@@ -4,18 +4,25 @@ import crabcraft.net.crabUtilities.CrabUtilities;
 import crabcraft.net.crabUtilities.CrabMessages;
 import crabcraft.net.crabUtilities.NicknameComponentResolver;
 import crabcraft.net.crabUtilities.PlayerVisibility;
+import io.papermc.paper.world.WorldClock;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import org.bukkit.Bukkit;
+import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.world.ClockTimeSkipEvent;
 import org.bukkit.event.world.TimeSkipEvent;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * Announces in chat which player(s) slept to skip the night.
@@ -23,13 +30,10 @@ import java.util.List;
  * <p>Opt-in and disabled by default; the config is read live on every event so
  * {@code /crabutilities reload} takes effect without re-registration.
  *
- * <p>Detection hangs off {@link TimeSkipEvent} with reason
- * {@link TimeSkipEvent.SkipReason#NIGHT_SKIP}. Vanilla fires that event, per
- * world, the moment enough players are asleep for the night to be skipped —
- * honouring the {@code playersSleepingPercentage} game rule for us — and it
- * fires <em>before</em> the sleepers are woken, so {@link Player#isSleeping()}
- * still reports who was in bed. We simply collect the sleeping players in the
- * affected world and format the announcement from them.
+ * <p>Paper 26.4.1 fires {@link TimeSkipEvent} for a single world or its parent
+ * {@link ClockTimeSkipEvent} for a shared clock. Both use the same handler list.
+ * The event fires before players wake up, so we can collect sleepers from the
+ * affected world or worlds while {@link Player#isSleeping()} is still true.
  *
  * <p>Player names fill MiniMessage component placeholders so styled nicknames
  * are preserved without parsing nickname text as MiniMessage tags.
@@ -45,22 +49,12 @@ public class SleepBroadcastListener implements Listener {
                     + CrabMessages.TEXT_TAG + " slept to skip the night.";
     private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
 
-    /**
-     * {@code TimeSkipEvent#getSkipReason()}, resolved reflectively — or
-     * {@code null} when this server doesn't have it. The method has been in the
-     * Bukkit API since 1.14, but at least one fork ships it with a different
-     * return type than the API we compile against, and a direct call then
-     * throws {@link NoSuchMethodError}: the JVM links an invocation by its full
-     * descriptor, return type included, while reflection matches by name and
-     * parameters only. So we must never emit the descriptor — invoke the
-     * {@link Method} reflectively and compare the returned constant's name.
-     * When the reason can't be resolved at all, the "is anyone actually
-     * sleeping?" guard below rejects non-sleep skips (commands, other plugins)
-     * instead.
-     */
+    // Some forks use a different return type for getSkipReason. Resolve it by name on the
+    // shared parent so the same method works for both kinds of time skip.
     private static final Method GET_SKIP_REASON = resolveGetSkipReason();
 
     private final CrabUtilities plugin;
+    private final Map<WorldClock, Integer> lastSharedSkip = new HashMap<>();
 
     public SleepBroadcastListener(CrabUtilities plugin) {
         this.plugin = plugin;
@@ -68,7 +62,7 @@ public class SleepBroadcastListener implements Listener {
 
     private static Method resolveGetSkipReason() {
         try {
-            return TimeSkipEvent.class.getMethod("getSkipReason");
+            return ClockTimeSkipEvent.class.getMethod("getSkipReason");
         } catch (NoSuchMethodException | LinkageError e) {
             return null;
         }
@@ -79,7 +73,7 @@ public class SleepBroadcastListener implements Listener {
      * a night skip. Unresolvable (missing method, reflective failure, null
      * reason) means "can't tell" — we fall through to the sleepers guard.
      */
-    private static boolean isKnownNotNightSkip(TimeSkipEvent event) {
+    private static boolean isKnownNotNightSkip(ClockTimeSkipEvent event) {
         if (GET_SKIP_REASON == null) {
             return false;
         }
@@ -91,26 +85,38 @@ public class SleepBroadcastListener implements Listener {
         }
     }
 
-    @EventHandler(ignoreCancelled = true)
-    public void onTimeSkip(TimeSkipEvent event) {
-        if (isKnownNotNightSkip(event)) {
-            return;
+    List<Player> sleepersToAnnounce(ClockTimeSkipEvent event, List<World> worlds, int tick) {
+        if (event.isCancelled() || isKnownNotNightSkip(event)) {
+            return List.of();
         }
+        if (event instanceof TimeSkipEvent local) {
+            return local.getWorld().getPlayers().stream().filter(Player::isSleeping).toList();
+        }
+
+        // Several worlds can reach their sleep threshold on the same shared clock in one tick.
+        WorldClock clock = event.getClock();
+        if (Objects.equals(lastSharedSkip.get(clock), tick)) {
+            return List.of();
+        }
+        List<Player> sleepers = worlds.stream()
+                .filter(world -> clock.equals(world.getDefaultClock()))
+                .flatMap(world -> world.getPlayers().stream())
+                .filter(Player::isSleeping)
+                .toList();
+        if (!sleepers.isEmpty()) {
+            lastSharedSkip.put(clock, tick);
+        }
+        return sleepers;
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onTimeSkip(ClockTimeSkipEvent event) {
         if (!plugin.getConfig().getBoolean("tweaks.sleep-broadcast.enabled", false)) {
             return;
         }
 
-        List<Player> sleepers = new ArrayList<>();
-        for (Player player : event.getWorld().getPlayers()) {
-            if (player.isSleeping()) {
-                sleepers.add(player);
-            }
-        }
+        List<Player> sleepers = sleepersToAnnounce(event, Bukkit.getWorlds(), Bukkit.getCurrentTick());
         if (sleepers.isEmpty()) {
-            // Shouldn't normally happen for a NIGHT_SKIP, but guard anyway so we
-            // never broadcast an empty list. When the skip reason couldn't be
-            // resolved, this is also what filters out non-sleep skips such as
-            // /time set or another plugin skipping time.
             return;
         }
 

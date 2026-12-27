@@ -1,18 +1,27 @@
 package crabcraft.net.crabUtilities.sleep;
 
 import crabcraft.net.crabUtilities.NicknameComponentResolver;
+import io.papermc.paper.world.WorldClock;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.ComponentIteratorType;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.World;
+import org.bukkit.entity.Player;
+import org.bukkit.event.world.ClockTimeSkipEvent;
+import org.bukkit.event.world.ClockTimeSkipEvent.SkipReason;
+import org.bukkit.event.world.TimeSkipEvent;
 
+import java.lang.reflect.Proxy;
 import java.util.List;
+import java.util.function.Function;
 
 final class NicknameMessagesRegressionTest {
 
     private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
 
     public static void main(String[] args) {
+        sleepSkipsRespectClockScope();
         Component crabby = NicknameComponentResolver.fromRawNick("&#12AB34Crabby");
         check(crabby != null, "legacy hex nickname was not parsed");
         check(plain(NicknameComponentResolver.fromRawNick("&aCrabby")).equals("Crabby"),
@@ -77,6 +86,61 @@ final class NicknameMessagesRegressionTest {
 
         check(NicknameComponentResolver.fromRawNick(null) == null,
                 "missing nickname did not preserve the account-name fallback");
+    }
+
+    private static void sleepSkipsRespectClockScope() {
+        var listener = new SleepBroadcastListener(null);
+        WorldClock overworld = proxy(WorldClock.class, method -> null);
+        WorldClock other = proxy(WorldClock.class, method -> null);
+        Player first = proxy(Player.class, method -> true);
+        Player second = proxy(Player.class, method -> true);
+        Player awake = proxy(Player.class, method -> false);
+        Player unrelated = proxy(Player.class, method -> true);
+        World local = world(overworld, first, awake);
+        World sibling = world(overworld, second);
+        List<World> worlds = List.of(local, sibling, world(other, unrelated), world(null, unrelated));
+
+        var localSkip = new TimeSkipEvent(local, overworld, SkipReason.NIGHT_SKIP, 1000);
+        check(listener.sleepersToAnnounce(localSkip, worlds, 1).equals(List.of(first)),
+                "a local night skip included sleepers from another world");
+        var siblingSkip = new TimeSkipEvent(sibling, overworld, SkipReason.NIGHT_SKIP, 1000);
+        check(listener.sleepersToAnnounce(siblingSkip, worlds, 1).equals(List.of(second)),
+                "independent worlds sharing a clock type suppressed each other");
+
+        var shared = new ClockTimeSkipEvent(overworld, SkipReason.NIGHT_SKIP, 1000);
+        shared.setCancelled(true);
+        check(listener.sleepersToAnnounce(shared, worlds, 2).isEmpty(), "a cancelled skip was announced");
+        shared.setCancelled(false);
+        for (SkipReason reason : List.of(SkipReason.COMMAND, SkipReason.CUSTOM)) {
+            var manual = new ClockTimeSkipEvent(overworld, reason, 1000);
+            check(listener.sleepersToAnnounce(manual, worlds, 2).isEmpty(), "a manual time skip was announced");
+        }
+        check(listener.sleepersToAnnounce(shared, worlds, 2).equals(List.of(first, second)),
+                "a shared clock skip did not include exactly its sleeping players");
+        check(listener.sleepersToAnnounce(shared, worlds, 2).isEmpty(),
+                "the same shared clock announced two skips in one tick");
+        var otherSkip = new ClockTimeSkipEvent(other, SkipReason.NIGHT_SKIP, 1000);
+        check(listener.sleepersToAnnounce(otherSkip, worlds, 2).equals(List.of(unrelated)),
+                "one shared clock suppressed a different clock");
+        check(listener.sleepersToAnnounce(shared, worlds, 3).equals(List.of(first, second)),
+                "a shared clock suppressed a subsequent night skip");
+    }
+
+    private static World world(WorldClock clock, Player... players) {
+        return proxy(World.class, method -> switch (method) {
+            case "getDefaultClock" -> clock;
+            case "getPlayers" -> List.of(players);
+            default -> throw new AssertionError(method);
+        });
+    }
+
+    private static <T> T proxy(Class<T> type, Function<String, Object> handler) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "equals" -> proxy == args[0];
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    default -> handler.apply(method.getName());
+                }));
     }
 
     private static String plain(Component component) {

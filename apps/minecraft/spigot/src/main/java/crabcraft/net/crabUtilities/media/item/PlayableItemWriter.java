@@ -9,7 +9,7 @@ import io.papermc.paper.datacomponent.item.CustomModelData;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
 import io.papermc.paper.registry.keys.InstrumentKeys;
-import io.papermc.paper.registry.keys.SoundEventKeys;
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -88,7 +88,9 @@ public final class PlayableItemWriter {
     String title = shortened(name);
     float duration = Math.max(1, feature.getMediaConfig().getHornMaxLengthSeconds());
     held.setData(DataComponentTypes.INSTRUMENT, MusicInstrument.create(factory -> factory.empty()
-      .soundEvent(SoundEventKeys.INTENTIONALLY_EMPTY)
+      // 26.4 removed minecraft:intentionally_empty. Store an inline event so
+      // the horn can be decoded without a matching sound registry entry.
+      .soundEvent(sound -> sound.empty().location(Key.key(MediaItemCodec.SILENT_HORN_SOUND)))
       .duration(duration)
       .range(16f)
       .description(Component.text(title))));

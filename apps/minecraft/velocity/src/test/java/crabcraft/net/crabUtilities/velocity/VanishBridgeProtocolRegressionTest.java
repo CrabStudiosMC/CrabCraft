@@ -2,6 +2,7 @@ package crabcraft.net.crabUtilities.velocity;
 
 import com.velocitypowered.api.event.connection.PluginMessageEvent;
 import com.velocitypowered.api.event.proxy.ProxyPingEvent;
+import com.velocitypowered.api.network.ProtocolVersion;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.ServerConnection;
@@ -37,10 +38,49 @@ final class VanishBridgeProtocolRegressionTest {
         preservesStateAcrossReconnectAndRestart();
         filtersPingSamplesAndCounts();
         guardsAutomaticVanishAndFailedSaves();
-        check(ConnectionListener.isSilentJoinHost("Mods.CrabCraft.Net.", List.of("mods.crabcraft.net")),
+        checksSilentJoinHosts();
+    }
+
+    private static void checksSilentJoinHosts() {
+        check(VelocityConfig.normaliseSilentJoinHost(" .. ").isEmpty(), "dot-only alias was retained");
+        ProtocolVersion current = ProtocolVersion.MINECRAFT_26_4_1;
+        String alias = "proxy.net?_id=foo&_o=Mods.CrabCraft.Net.%3A25565&flag";
+        check(silentJoin(true, current, "Mods.CrabCraft.Net.", "Mods.CrabCraft.Net.?_id=foo"),
                 "silent join hostname was not normalised");
-        check(!ConnectionListener.isSilentJoinHost("crabcraft.net", List.of("mods.crabcraft.net")),
-                "ordinary hostname was treated as silent");
+        check(!silentJoin(false, current, "mods.crabcraft.net", "mods.crabcraft.net"),
+                "the primary host granted vanish without permission");
+        check(silentJoin(true, current, "proxy.net", alias),
+                "the 26.4.1 SRV origin was lost during virtual host cleanup");
+        check(silentJoin(true, ProtocolVersion.MINECRAFT_26_4, "proxy.net", "proxy.net?_o=mods.crabcraft.net:25565"),
+                "the plain 26.4 SRV origin was ignored");
+        check(silentJoin(true, current, "proxy.net", "proxy.net?%5Fo=mods%2Ecrabcraft.net%3A25565"),
+                "percent-encoded origin properties were ignored");
+        check(!silentJoin(false, current, "proxy.net", alias),
+                "the SRV origin granted vanish without permission");
+        check(!silentJoin(true, ProtocolVersion.MINECRAFT_26_3, "proxy.net", alias),
+                "a pre-26.4 query was treated as an SRV origin");
+        for (String raw : List.of("proxy.net", "proxy.net?_id=mods.crabcraft.net",
+                "proxy.net?other=_o%3Dmods.crabcraft.net%3A25565",
+                "proxy.net?_o=mods.crabcraft.net.invalid:25565", "proxy.net?_o=mods.crabcraft.net%2",
+                "proxy.net?_o=mods.crabcraft.net", "proxy.net?_o=mods.crabcraft.net:0",
+                "proxy.net?_o=mods.crabcraft.net:65536", "proxy.net?_o=mods.crabcraft.net:abc",
+                "proxy.net?_o=mods.crabcraft.net:25565&_o=another.net:25565",
+                "proxy.net?_o=mods.crabcraft.net:25565&other=" + "x".repeat(1024),
+                "proxy.net\0?_o=mods.crabcraft.net:25565")) {
+            check(!silentJoin(true, current, "proxy.net", raw), "unexpected silent join for " + raw);
+        }
+    }
+
+    private static boolean silentJoin(boolean authorised, ProtocolVersion version, String primary, String raw) {
+        Player player = stub(Player.class, (proxy, method, args) -> switch (method.getName()) {
+            case "hasPermission" -> authorised && args[0].equals("crabutilities.vanish");
+            case "getVirtualHost" -> Optional.of(InetSocketAddress.createUnresolved(primary, 25565));
+            case "getRawVirtualHost" -> Optional.of(raw);
+            case "getProtocolVersion" -> version;
+            default -> throw new UnsupportedOperationException(method.getName());
+        });
+        return ConnectionListener.shouldJoinSilently(player,
+                List.of(VelocityConfig.normaliseSilentJoinHost(" Mods.CrabCraft.Net. ")));
     }
 
     private static void validatesProtocol() {

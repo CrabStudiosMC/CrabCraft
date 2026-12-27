@@ -70,7 +70,7 @@ const ICON_MAP: Record<string, string> = {
   "minecraft:end/levitate": "Shulker_Shell",
 
   // Adventure
-  "minecraft:adventure/root": "Map",
+  "minecraft:adventure/root": "Buried_Treasure_Map",
   "minecraft:adventure/voluntary_exile": "Ominous_Bottle",
   "minecraft:adventure/use_lodestone": "Lodestone",
   "minecraft:adventure/spyglass_at_parrot": "Spyglass",
@@ -117,6 +117,7 @@ const ICON_MAP: Record<string, string> = {
   "minecraft:adventure/overoverkill": "Mace",
   "minecraft:adventure/heart_transplanter": "Creaking_Heart",
   "minecraft:adventure/spear_many_mobs": "Trident",
+  // What Goes Around Comes Around uses CrabCraft's own Ice Ball SVG.
 
   // Husbandry
   "minecraft:husbandry/root": "Wheat",

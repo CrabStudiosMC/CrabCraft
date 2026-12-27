@@ -1,6 +1,8 @@
 package crabcraft.net.crabUtilities.accurateplacement;
 
 import crabcraft.net.crabUtilities.CrabUtilities;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtIo;
 import org.bukkit.Axis;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -27,13 +29,13 @@ import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRegisterChannelEvent;
 import org.bukkit.plugin.messaging.PluginMessageListener;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.Map;
 import java.util.UUID;
@@ -54,7 +56,8 @@ public final class AccurateBlockPlacementManager implements Listener, PluginMess
     static final String CONFIG_ROOT = "mod-protocols.accurate-block-placement";
     static final String CARPET_CHANNEL = "carpet:hello";
 
-    private static final int CARPET_PROTOCOL_VERSION = 69;
+    private static final String CARPET_HI = "69";
+    private static final String PLACEMENT_RULE = "accurateBlockPlacement";
     private static final String SERVER_VERSION = "CRABUTILITIES-ABP";
     private static final int MAX_PENDING_PACKETS = 16;
     private static final long PENDING_PACKET_LIFETIME_NANOS = TimeUnit.SECONDS.toNanos(5);
@@ -172,9 +175,17 @@ public final class AccurateBlockPlacementManager implements Listener, PluginMess
         return true;
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerJoin(PlayerJoinEvent event) {
         advertiseTo(event.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlayerRegisterChannel(PlayerRegisterChannelEvent event) {
+        // A Carpet client can finish registering after the initial join.
+        if (CARPET_CHANNEL.equals(event.getChannel())) {
+            advertiseTo(event.getPlayer());
+        }
     }
 
     @EventHandler
@@ -264,7 +275,17 @@ public final class AccurateBlockPlacementManager implements Listener, PluginMess
         if (!active || !player.isOnline()) {
             return;
         }
-        sendPayload(player, HELLO_PAYLOAD);
+        if (player.getListeningPluginChannels().contains(CARPET_CHANNEL)) {
+            sendPayload(player, HELLO_PAYLOAD);
+            return;
+        }
+        // Litematica and Tweakeroo detect Carpet by observing the channel ID.
+        // Without Carpet installed they need not register a Bukkit listener.
+        try {
+            AccurateBlockPlacementPaperIntegration.sendPassiveHello(player);
+        } catch (LinkageError | RuntimeException exception) {
+            logFailedAdvertisement(player, exception);
+        }
     }
 
     private void advertiseRuleToOnlinePlayers(boolean enabled) {
@@ -280,9 +301,13 @@ public final class AccurateBlockPlacementManager implements Listener, PluginMess
         try {
             player.sendPluginMessage(plugin, CARPET_CHANNEL, payload);
         } catch (RuntimeException exception) {
-            plugin.getLogger().fine("Could not advertise accurate block placement to "
-                    + player.getName() + ": " + exception.getMessage());
+            logFailedAdvertisement(player, exception);
         }
+    }
+
+    private void logFailedAdvertisement(Player player, Throwable exception) {
+        plugin.getLogger().fine("Could not advertise accurate block placement to "
+                + player.getName() + ": " + exception.getMessage());
     }
 
     private void applyProtocol(BlockPlaceEvent event, int protocolValue) {
@@ -495,49 +520,33 @@ public final class AccurateBlockPlacementManager implements Listener, PluginMess
     }
 
     private static byte[] encodeHelloPayload() {
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        writeVarInt(output, CARPET_PROTOCOL_VERSION);
-        writeString(output, SERVER_VERSION);
-        return output.toByteArray();
+        CompoundTag message = new CompoundTag();
+        message.putString(CARPET_HI, SERVER_VERSION);
+        return encodeCarpetPayload(message);
     }
 
     private static byte[] encodeRulesPayload(boolean enabled) {
+        CompoundTag rule = new CompoundTag();
+        rule.putString("Value", Boolean.toString(enabled));
+        rule.putString("Manager", "carpet");
+        rule.putString("Rule", PLACEMENT_RULE);
+        CompoundTag rules = new CompoundTag();
+        rules.put(PLACEMENT_RULE, rule);
+        CompoundTag message = new CompoundTag();
+        message.put("Rules", rules);
+        return encodeCarpetPayload(message);
+    }
+
+    private static byte[] encodeCarpetPayload(CompoundTag message) {
+        // Carpet decodes carpet:hello with FriendlyByteBuf.readNbt(). The message
+        // type is a key inside the root compound, including the numeric-looking "69".
         try {
             ByteArrayOutputStream output = new ByteArrayOutputStream();
-            writeVarInt(output, 1);
-            DataOutputStream data = new DataOutputStream(output);
-            data.writeByte(10); // Root TAG_Compound.
-            writeNbtString(data, "Value", Boolean.toString(enabled));
-            writeNbtString(data, "Manager", "carpet");
-            writeNbtString(data, "Rule", "accurateBlockPlacement");
-            data.writeByte(0); // TAG_End.
+            NbtIo.writeAnyTag(message, new DataOutputStream(output));
             return output.toByteArray();
         } catch (IOException impossible) {
-            throw new IllegalStateException("Could not encode in-memory Carpet rule payload", impossible);
+            throw new IllegalStateException("Could not encode in-memory Carpet payload", impossible);
         }
-    }
-
-    private static void writeNbtString(DataOutputStream output, String name, String value) throws IOException {
-        output.writeByte(8); // TAG_String.
-        output.writeUTF(name);
-        output.writeUTF(value);
-    }
-
-    private static void writeString(ByteArrayOutputStream output, String value) {
-        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
-        writeVarInt(output, bytes.length);
-        output.writeBytes(bytes);
-    }
-
-    private static void writeVarInt(ByteArrayOutputStream output, int value) {
-        do {
-            int next = value & 0x7F;
-            value >>>= 7;
-            if (value != 0) {
-                next |= 0x80;
-            }
-            output.write(next);
-        } while (value != 0);
     }
 
     record PacketData(int x, int y, int z, int protocolValue, int sequence, long capturedAtNanos) {

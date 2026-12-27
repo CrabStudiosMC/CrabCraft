@@ -24,9 +24,9 @@ repositories {
 }
 
 dependencies {
-    compileOnly("com.velocitypowered:velocity-api:4.2.0")
-    annotationProcessor("com.velocitypowered:velocity-api:4.2.0")
-    testCompileOnly("com.velocitypowered:velocity-api:4.2.0")
+    compileOnly("com.velocitypowered:velocity-api:4.4.1")
+    annotationProcessor("com.velocitypowered:velocity-api:4.4.1")
+    testCompileOnly("com.velocitypowered:velocity-api:4.4.1")
     compileOnly("org.spongepowered:configurate-yaml:4.1.2")
     compileOnly("com.google.code.gson:gson:2.10.1")
     compileOnly("net.luckperms:api:5.5")
@@ -69,6 +69,8 @@ def regressionTests = [
                 'crabcraft.net.crabUtilities.velocity.LoginStreakCacheSeedRegressionTest',
         nicknameRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.NicknameRegressionTest',
+        optionalPluginsRegressionTest:
+                'crabcraft.net.crabUtilities.velocity.OptionalPluginsRegressionTest',
         vanishBridgeProtocolRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.VanishBridgeProtocolRegressionTest',
         jadeClientProtocolPayloadRegressionTest:
@@ -107,6 +109,8 @@ def regressionTests = [
                 'crabcraft.net.crabUtilities.velocity.awards.AwardHarvestDefinitionsRegressionTest',
         advancementLeaderboardRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.advancements.AdvancementLeaderboardRegressionTest',
+        statsParserRegressionTest:
+                'crabcraft.net.crabUtilities.velocity.db.StatsParserRegressionTest',
         loginStreakLeaderboardEligibilityRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.db.LoginStreakLeaderboardEligibilityRegressionTest',
         updateDownloaderRegressionTest:
@@ -123,7 +127,10 @@ regressionTests.each { taskName, testClass ->
     tasks.register(taskName, JavaExec) {
         group = 'verification'
         dependsOn tasks.named('testClasses')
-        classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+        // Only the proxy API belongs on the optional-plugin test's classpath.
+        // The main compile classpath would hide missing LuckPerms and LiteBans.
+        classpath = sourceSets.test.runtimeClasspath + (taskName == 'optionalPluginsRegressionTest'
+                ? sourceSets.test.compileClasspath : sourceSets.main.compileClasspath)
         mainClass.set(testClass)
     }
 }
@@ -153,13 +160,10 @@ tasks.named('check') {
 
 tasks.build.dependsOn(tasks.shadowJar)
 
-// Bundle the shared award and tag catalogues so the proxy can initialise
-// their definitions before starting runtime consumers.
+// Bundle the shared catalogues for database setup and statistics ingestion.
 processResources {
-    from(file("${rootDir}/../../packages/db/seeds/awards.json")) {
-        into "crabcraft"
-    }
-    from(file("${rootDir}/../../packages/db/seeds/tags.json")) {
+    from(file("${rootDir}/../../packages/db/seeds")) {
+        include 'awards.json', 'tags.json', 'block-items.json'
         into "crabcraft"
     }
 }

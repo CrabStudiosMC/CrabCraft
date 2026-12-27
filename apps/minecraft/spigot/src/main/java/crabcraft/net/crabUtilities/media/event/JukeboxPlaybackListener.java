@@ -3,12 +3,13 @@ package crabcraft.net.crabUtilities.media.event;
 import crabcraft.net.crabUtilities.media.MediaFeature;
 import crabcraft.net.crabUtilities.media.audio.AudioEngine;
 import crabcraft.net.crabUtilities.media.item.MediaItemCodec;
+import io.papermc.paper.event.block.JukeboxPlaylistAdvanceEvent;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
+import org.bukkit.Effect;
 import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.Particle;
 import org.bukkit.block.Block;
-import org.bukkit.block.BlockFace;
 import org.bukkit.block.Jukebox;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -16,11 +17,11 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
-import org.bukkit.event.entity.ItemSpawnEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.event.world.ChunkUnloadEvent;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.scheduler.BukkitRunnable;
 
 /** Owns the complete lifecycle of audio attached to jukebox blocks. */
 public final class JukeboxPlaybackListener implements Listener {
@@ -74,7 +75,54 @@ public final class JukeboxPlaybackListener implements Listener {
       || AudioEngine.getInstance().isPlaying(block)
       || !MediaItemCodec.isDisc(event.getItem())) return;
 
-    ItemStack expected = event.getItem().asOne();
+    schedulePlayback(block, event.getItem());
+  }
+
+  @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+  public void onPlaylistAdvance(JukeboxPlaylistAdvanceEvent event) {
+    // A playlist swap is not a hopper transfer. Apply the same opt-out for
+    // automatic remote audio and wait for Paper to commit the inventory change.
+    if (!MediaFeature.get().getMediaConfig().isAllowHoppers()) return;
+    ItemStack next = event.getNextDisc();
+    if (MediaItemCodec.isDisc(next)) schedulePlayback(event.getBlock(), next);
+  }
+
+  public static void resumeLoadedPlaylists() {
+    if (!canResumePlaylists()) return;
+    for (var world : Bukkit.getWorlds()) {
+      for (Chunk chunk : world.getLoadedChunks()) resumePlaylists(chunk);
+    }
+  }
+
+  @EventHandler(priority = EventPriority.MONITOR)
+  public void onChunkLoad(ChunkLoadEvent event) {
+    if (!event.isNewChunk() && canResumePlaylists()) resumePlaylists(event.getChunk());
+  }
+
+  @EventHandler(priority = EventPriority.MONITOR)
+  public void onChunkUnload(ChunkUnloadEvent event) {
+    AudioEngine.getInstance().stopPlayingInChunk(event.getChunk());
+  }
+
+  private static boolean canResumePlaylists() {
+    return MediaFeature.get().getMediaConfig().isAllowHoppers() && AudioEngine.getInstance().isReady();
+  }
+
+  // A saved playlist restores the song clock without a transfer event. A
+  // single disc can then replay forever without another inventory change.
+  private static void resumePlaylists(Chunk chunk) {
+    if (!chunk.isLoaded()) return;
+    for (var state : chunk.getTileEntities(block -> block.getType() == Material.JUKEBOX, false)) {
+      if (!(state instanceof Jukebox jukebox) || !jukebox.isPlaying()
+        || !(jukebox.getBlockData() instanceof org.bukkit.block.data.type.Jukebox data)
+        || !data.isPlaylistMode()) continue;
+      ItemStack record = jukebox.getRecord();
+      if (MediaItemCodec.isDisc(record)) beginPlayback(jukebox.getBlock(), record);
+    }
+  }
+
+  private static void schedulePlayback(Block block, ItemStack incoming) {
+    ItemStack expected = incoming.asOne();
     Bukkit.getScheduler().runTaskLater(
       MediaFeature.get().getJavaPlugin(),
       () -> beginIfTransferArrived(block, expected),
@@ -82,13 +130,20 @@ public final class JukeboxPlaybackListener implements Listener {
   }
 
   private static void beginIfTransferArrived(Block block, ItemStack expected) {
-    if (!(block.getState() instanceof Jukebox jukebox)) return;
+    if (!canResumePlaylists() || !block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4)
+      || !(block.getState() instanceof Jukebox jukebox) || !jukebox.isPlaying()) return;
     ItemStack actual = jukebox.getRecord();
     if (!transferCompleted(actual.isEmpty(), actual.isSimilar(expected))) return;
+    beginPlayback(block, actual);
+  }
+
+  private static void beginPlayback(Block block, ItemStack actual) {
     if (AudioEngine.getInstance().isPlaying(block)) return;
     start(block, MediaItemCodec.readDisc(actual));
-    jukebox.stopPlaying();
-    jukebox.startPlaying();
+    // Only silence the client. Stopping the block itself advances the playlist.
+    if (AudioEngine.getInstance().isPlaying(block)) {
+      block.getWorld().playEffect(block.getLocation(), Effect.RECORD_STOP, 0);
+    }
   }
 
   static boolean transferCompleted(boolean placedDiscEmpty, boolean placedDiscMatches) {
@@ -104,12 +159,12 @@ public final class JukeboxPlaybackListener implements Listener {
     }
   }
 
-  @EventHandler(priority = EventPriority.NORMAL)
+  @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
   public void onBlockBreak(BlockBreakEvent event) {
     stopIfJukebox(event.getBlock());
   }
 
-  @EventHandler(priority = EventPriority.NORMAL)
+  @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
   public void onExplosion(EntityExplodeEvent event) {
     event.blockList().forEach(JukeboxPlaybackListener::stopIfJukebox);
   }
@@ -118,37 +173,9 @@ public final class JukeboxPlaybackListener implements Listener {
     if (block.getType() == Material.JUKEBOX) AudioEngine.getInstance().stopPlaying(block);
   }
 
-  @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-  public void onVanillaRecordExpiry(ItemSpawnEvent event) {
-    ItemStack dropped = event.getEntity().getItemStack();
-    if (!MediaItemCodec.isDisc(dropped)) return;
-
-    Block spawnBlock = event.getLocation().getBlock();
-    Block jukeboxBlock = spawnBlock.getType() == Material.JUKEBOX
-      ? spawnBlock
-      : spawnBlock.getRelative(BlockFace.DOWN);
-    if (jukeboxBlock.getType() != Material.JUKEBOX
-      || !AudioEngine.getInstance().isPlaying(jukeboxBlock)) return;
-
-    event.setCancelled(true);
-    Jukebox jukebox = (Jukebox) jukeboxBlock.getState();
-    jukebox.setRecord(dropped);
-    jukebox.update();
-    ((Jukebox) jukeboxBlock.getState()).startPlaying();
-  }
-
   private static void start(Block block, MediaItemCodec.DiscData disc) {
+    // The native song player still emits notes every second, above the chest
+    // when in playlist mode. No additional per-track particle task is needed.
     AudioEngine.getInstance().play(block, disc.source(), disc.volume(), disc.range());
-    Location notes = block.getLocation().add(0.5, 1.2, 0.5);
-    new BukkitRunnable() {
-      @Override
-      public void run() {
-        if (!AudioEngine.getInstance().isPlaying(block)) {
-          cancel();
-          return;
-        }
-        block.getWorld().spawnParticle(Particle.NOTE, notes, 1);
-      }
-    }.runTaskTimer(MediaFeature.get().getJavaPlugin(), 1L, 20L);
   }
 }

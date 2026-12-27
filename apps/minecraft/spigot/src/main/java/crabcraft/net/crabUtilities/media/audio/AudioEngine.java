@@ -9,7 +9,13 @@ import de.maxhenkel.voicechat.api.audiochannel.LocationalAudioChannel;
 import de.maxhenkel.voicechat.api.opus.OpusEncoder;
 import de.maxhenkel.voicechat.api.opus.OpusEncoderMode;
 import net.kyori.adventure.text.Component;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.Container;
+import net.minecraft.world.item.JukeboxSong;
+import net.minecraft.world.level.block.entity.JukeboxBlockEntity;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
+import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.block.Block;
 import org.bukkit.block.Jukebox;
 import org.bukkit.entity.Player;
@@ -158,7 +164,8 @@ public final class AudioEngine {
   }
 
   public boolean isReady() {
-    return binaries != null && binaries.isReady() && policyProxy != null && lofiPolicyProxy != null;
+    return binaries != null && binaries.isReady() && policyProxy != null && lofiPolicyProxy != null
+      && VoiceMediaRegistry.getInstance().isAttached();
   }
 
   /**
@@ -227,7 +234,7 @@ public final class AudioEngine {
     try {
       if (sessions.containsKey(uuid)) return;
       if (!isReady()) {
-        MediaFeature.warn("Cannot play {}: yt-dlp/ffmpeg unavailable", identifier);
+        MediaFeature.warn("Cannot play {}: voice chat or audio binaries unavailable", identifier);
         return;
       }
 
@@ -268,16 +275,20 @@ public final class AudioEngine {
           return;
         }
 
+        // A restored playlist may be one tick from a native swap. Also reset
+        // the clock on short repeats that never reach the periodic refresh.
+        // A manual insert only places the record after play() returns.
+        session.refreshSong();
         new BukkitRunnable() {
           @Override
           public void run() {
-            if (!sessions.containsKey(uuid)) {
+            if (sessions.get(uuid) != session) {
               cancel();
               return;
             }
-            if (block.getState() instanceof Jukebox jukebox) {
-              jukebox.stopPlaying();
-              jukebox.startPlaying();
+            if (!session.refreshSong()) {
+              session.finish(false);
+              cancel();
             }
           }
         }.runTaskTimer(plugin.getJavaPlugin(), 20L * 5L, 20L * 5L);
@@ -293,9 +304,19 @@ public final class AudioEngine {
     stop(MediaItemCodec.playbackId(block));
   }
 
+  public void stopPlayingInChunk(Chunk chunk) {
+    for (Session session : sessions.values()) {
+      Block block = session.block;
+      if (block.getWorld() == chunk.getWorld()
+        && (block.getX() >> 4) == chunk.getX() && (block.getZ() >> 4) == chunk.getZ()) {
+        session.finish(false);
+      }
+    }
+  }
+
   private void stop(UUID uuid) {
     Session session = sessions.remove(uuid);
-    if (session != null) session.stop();
+    if (session != null) session.stop(false);
   }
 
   public void stopPlayingAll() {
@@ -314,7 +335,7 @@ public final class AudioEngine {
       return;
     }
     if (!isReady()) {
-      MediaFeature.warn("Cannot play horn {}: yt-dlp/ffmpeg unavailable", identifier);
+      MediaFeature.warn("Cannot play horn {}: voice chat or audio binaries unavailable", identifier);
       return;
     }
     UUID playerId = player.getUniqueId();
@@ -483,7 +504,9 @@ public final class AudioEngine {
         TrackResolver.ResolvedTrack track = resolver.resolve(identifier);
         if (track == null || stopped) {
           if (!stopped) messageInRange(plugin.getMessages().prefixedComponent("error.play.no-matches"));
-          AudioEngine.this.stop(uuid);
+          // Do not cycle through broken sources as fast as the resolver fails.
+          // Vanilla can advance the playlist at the normal song boundary.
+          finish(false);
           return;
         }
 
@@ -499,14 +522,14 @@ public final class AudioEngine {
           try { encoder.close(); } catch (Exception ignored) {}
           return;
         }
-        this.player.setOnStopped(() -> { if (!stopped) AudioEngine.this.stop(uuid); });
+        this.player.setOnStopped(() -> { if (!stopped) finish(stream.finishedSuccessfully()); });
         this.player.startPlaying();
 
         startNowPlayingLoop(track.title());
       } catch (Throwable e) {
         MediaFeature.error("Audio session error for {}: ", e, identifier);
         if (!stopped) messageInRange(plugin.getMessages().prefixedComponent("error.play.while-playing"));
-        AudioEngine.this.stop(uuid);
+        finish(false);
       }
     }
 
@@ -558,7 +581,53 @@ public final class AudioEngine {
       return true;
     }
 
-    void stop() {
+    // Stopping and restarting the jukebox every five seconds used to keep
+    // hoppers out. Since 26.4 stopPlaying() can instead swap out the disc.
+    boolean refreshSong() {
+      if (currentJukebox() == null) return false;
+      var level = ((CraftWorld) block.getWorld()).getHandle();
+      var pos = new BlockPos(block.getX(), block.getY(), block.getZ());
+      if (!(level.getBlockEntity(pos) instanceof JukeboxBlockEntity jukebox)) return false;
+      var song = JukeboxSong.fromStack(jukebox.getTheItem());
+      if (song.isEmpty()) return false;
+      jukebox.getSongPlayer().setSongWithoutPlaying(song.get(), 0L);
+      return true;
+    }
+
+    private Jukebox currentJukebox() {
+      if (!block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4)
+        || !(block.getState() instanceof Jukebox jukebox) || !jukebox.isPlaying()) return null;
+      var disc = jukebox.getRecord();
+      return MediaItemCodec.isDisc(disc) && identifier.equals(MediaItemCodec.readDisc(disc).source())
+        ? jukebox : null;
+    }
+
+    private void completeSong() {
+      if (sessions.containsKey(uuid)) return;
+      Jukebox jukebox = currentJukebox();
+      if (jukebox == null) return;
+
+      // With a single disc, vanilla repeats it without firing a playlist
+      // transfer event. Keep the native song suppressed during that repeat.
+      var level = ((CraftWorld) block.getWorld()).getHandle();
+      var pos = new BlockPos(block.getX(), block.getY(), block.getZ());
+      if (plugin.getMediaConfig().isAllowHoppers()
+        && JukeboxBlockEntity.isInPlaylistMode(level, pos)
+        && level.getBlockEntity(pos.above()) instanceof Container container
+        && JukeboxBlockEntity.findNextPlaylistPosition(container, -1).isEmpty()) {
+        var disc = MediaItemCodec.readDisc(jukebox.getRecord());
+        play(block, disc.source(), disc.volume(), disc.range());
+        return;
+      }
+      jukebox.stopPlaying();
+    }
+
+    private void finish(boolean completed) {
+      if (!completed && !sessions.remove(uuid, this)) return;
+      stop(completed);
+    }
+
+    void stop(boolean completed) {
       if (!markStopped()) return;
 
       // Kill audio resources immediately on whatever thread called stop() (may be SVC's async
@@ -567,13 +636,14 @@ public final class AudioEngine {
       if (stream != null) stream.close();
       if (encoder != null) try { encoder.close(); } catch (Exception ignored) {}
 
-      // Return to the server thread because stop() may run from the voice-chat
-      // player's asynchronous completion callback.
-      Bukkit.getScheduler().runTaskLater(plugin.getJavaPlugin(), () -> {
-        if (block.getState() instanceof Jukebox jukebox) {
-          jukebox.stopPlaying();
-        }
-      }, 1L);
+      // Keep the completed session registered until the server thread claims
+      // it. Ejection, chunk unload or shutdown can still cancel the advance,
+      // even if the next disc has exactly the same source.
+      if (completed && sessions.get(uuid) == this) {
+        Bukkit.getScheduler().runTaskLater(plugin.getJavaPlugin(), () -> {
+          if (sessions.remove(uuid, this)) completeSong();
+        }, 1L);
+      }
     }
   }
 

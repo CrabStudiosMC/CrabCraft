@@ -62,13 +62,21 @@ public class StatsPushTask {
 
     private JedisPool jedisPool;
     private BukkitTask task;
-    private final Map<String, Long> lastSeenMtime = new HashMap<>();
-    private final Map<String, Long> lastSeenPlayerDataMtime = new HashMap<>();
+    private final Map<String, SaveTimes> lastPublished = new HashMap<>();
     private final Map<String, Integer> lastSeenXpLevel = new HashMap<>();
     private final Map<String, Map<String, EatingAwardSnapshot>> lastSeenEatingScores = new HashMap<>();
     private final Map<String, Map<String, Long>> lastSeenHarvestScores = new HashMap<>();
     private final AtomicBoolean scanRunning = new AtomicBoolean();
     private volatile boolean redisFailureLogged;
+    private boolean missingSubscriberLogged;
+
+    // Paper saves progress separately. A criteria change during an upgrade
+    // can rewrite advancements without touching either of the other files.
+    record SaveTimes(long stats, long playerData, long advancements) {
+        static SaveTimes read(File stats, File playerData, File advancements) {
+            return new SaveTimes(stats.lastModified(), playerData.lastModified(), advancements.lastModified());
+        }
+    }
 
     public StatsPushTask(CrabUtilities plugin) {
         this.plugin = plugin;
@@ -162,16 +170,12 @@ public class StatsPushTask {
             for (File file : files) {
                 String uuid = file.getName().substring(0, file.getName().length() - ".json".length());
                 File playerDataFile = new File(playerDataDir, uuid + ".dat");
-                long mtime = file.lastModified();
-                long playerDataMtime = playerDataFile.isFile() ? playerDataFile.lastModified() : 0L;
-                Long prev = lastSeenMtime.get(file.getName());
-                Long previousPlayerDataMtime = lastSeenPlayerDataMtime.get(uuid);
+                File advFile = new File(advancementsDir, uuid + ".json");
+                SaveTimes times = SaveTimes.read(file, playerDataFile, advFile);
                 Integer liveXpLevel = onlineXpLevels.get(uuid);
                 Map<String, EatingAwardSnapshot> liveEatingScores = onlineEatingScores.get(uuid);
                 Map<String, Long> liveHarvestScores = onlineHarvestScores.get(uuid);
-                if (prev != null && prev == mtime
-                        && previousPlayerDataMtime != null
-                        && previousPlayerDataMtime == playerDataMtime
+                if (times.equals(lastPublished.get(uuid))
                         && !hasLiveXpLevelChanged(liveXpLevel, lastSeenXpLevel.get(uuid))
                         && !hasLiveEatingScoresChanged(liveEatingScores, lastSeenEatingScores.get(uuid))
                         && !hasLiveHarvestScoresChanged(liveHarvestScores, lastSeenHarvestScores.get(uuid))) {
@@ -208,7 +212,7 @@ public class StatsPushTask {
                 }
                 Map<String, EatingAwardSnapshot> eatingScores = liveEatingScores != null
                         ? liveEatingScores
-                        : EatingAwardTracker.snapshots(playerDataFile.toPath(), envelope.getAsJsonObject("stats"), mtime);
+                        : EatingAwardTracker.snapshots(playerDataFile.toPath(), envelope.getAsJsonObject("stats"), times.stats());
                 EatingAwardTracker.confirmedScores(eatingScores).forEach(custom::addProperty);
                 JsonObject eating = new JsonObject();
                 eatingScores.forEach((award, snapshot) -> eating.add(award, snapshot.toJson()));
@@ -218,7 +222,6 @@ public class StatsPushTask {
                 if (!custom.isEmpty()) envelope.add("custom", custom);
 
                 // Include advancements if available for this player
-                File advFile = new File(advancementsDir, uuid + ".json");
                 if (advFile.isFile()) {
                     try {
                         String advRaw = Files.readString(advFile.toPath());
@@ -233,9 +236,17 @@ public class StatsPushTask {
                 }
 
                 String payload = envelope.toString();
-                jedis.publish(CHANNEL, payload);
-                lastSeenMtime.put(file.getName(), mtime);
-                lastSeenPlayerDataMtime.put(uuid, playerDataMtime);
+                // Redis Pub/Sub does not buffer messages while Velocity is
+                // starting. Leave unobserved saves eligible for the next scan.
+                if (jedis.publish(CHANNEL, payload) == 0) {
+                    if (!missingSubscriberLogged) {
+                        plugin.getLogger().warning("No subscriber on " + CHANNEL + ". Retrying on the next scan.");
+                        missingSubscriberLogged = true;
+                    }
+                    break;
+                }
+                missingSubscriberLogged = false;
+                lastPublished.put(uuid, times);
                 xpLevel.ifPresent(level -> lastSeenXpLevel.put(uuid, level));
                 lastSeenEatingScores.put(uuid, eatingScores);
                 lastSeenHarvestScores.put(uuid, harvestScores);

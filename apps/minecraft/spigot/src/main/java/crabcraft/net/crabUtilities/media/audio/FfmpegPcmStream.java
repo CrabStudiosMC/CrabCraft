@@ -22,6 +22,9 @@ public final class FfmpegPcmStream {
   private final Process process;
   private final BlockingQueue<short[]> queue = new ArrayBlockingQueue<>(50); // ~1s buffer
   private volatile boolean closed = false;
+  private volatile boolean readerFinished;
+  private boolean decodedSuccessfully;
+  private volatile boolean finishedSuccessfully;
 
   public FfmpegPcmStream(String ffmpegPath, String streamUrl, float volume,
                          MediaDestinationPolicy destinationPolicy, MediaPolicyProxy policyProxy)
@@ -36,6 +39,19 @@ public final class FfmpegPcmStream {
   public FfmpegPcmStream(String ffmpegPath, String streamUrl, float volume,
                          MediaDestinationPolicy destinationPolicy, MediaPolicyProxy policyProxy,
                          int maxSeconds) throws IOException {
+    this(startDecoder(ffmpegPath, streamUrl, volume, destinationPolicy, policyProxy, maxSeconds));
+  }
+
+  FfmpegPcmStream(Process process) {
+    this.process = process;
+    Thread reader = new Thread(this::readLoop, "CD-ffmpeg-reader");
+    reader.setDaemon(true);
+    reader.start();
+  }
+
+  private static Process startDecoder(String ffmpegPath, String streamUrl, float volume,
+                                      MediaDestinationPolicy destinationPolicy, MediaPolicyProxy policyProxy,
+                                      int maxSeconds) throws IOException {
     destinationPolicy.approve(streamUrl);
     if (!Float.isFinite(volume)) throw new IOException("audio volume must be finite");
     List<String> command = command(ffmpegPath, streamUrl, volume, policyProxy.url(), maxSeconds);
@@ -48,11 +64,7 @@ public final class FfmpegPcmStream {
         || key.equalsIgnoreCase("no_proxy"));
     pb.environment().put("http_proxy", policyProxy.url());
     pb.environment().put("https_proxy", policyProxy.url());
-    this.process = pb.start();
-
-    Thread reader = new Thread(this::readLoop, "CD-ffmpeg-reader");
-    reader.setDaemon(true);
-    reader.start();
+    return pb.start();
   }
 
   static List<String> command(String ffmpegPath, String streamUrl, float volume,
@@ -80,11 +92,14 @@ public final class FfmpegPcmStream {
     return () -> {
       if (closed) return null;
       try {
-        short[] frame = queue.poll(2, TimeUnit.SECONDS);
-        if (frame == END) return null;
+        short[] frame = readerFinished ? queue.poll() : queue.poll(2, TimeUnit.SECONDS);
+        if (frame == END || (frame == null && readerFinished && queue.isEmpty())) {
+          // Only the consumer can confirm that every decoded frame was played.
+          finishedSuccessfully = !closed && decodedSuccessfully;
+          return null;
+        }
         if (frame != null) return frame;
-        // underrun: end if ffmpeg has exited (true EOF), else emit silence (transient stall)
-        return process.isAlive() ? new short[FRAME_SAMPLES] : null;
+        return new short[FRAME_SAMPLES]; // transient underrun
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
         return null;
@@ -92,18 +107,31 @@ public final class FfmpegPcmStream {
     };
   }
 
+  boolean finishedSuccessfully() {
+    return finishedSuccessfully;
+  }
+
   private void readLoop() {
     byte[] buf = new byte[FRAME_BYTES];
+    boolean producedAudio = false;
     try (InputStream in = process.getInputStream()) {
       while (!closed) {
         int read = readFully(in, buf);
-        if (read <= 0) break;               // EOF
+        if (read <= 0) {
+          // A failed decoder can still emit a short burst of PCM. Repeating
+          // that burst would restart the failing process on every loop.
+          decodedSuccessfully = producedAudio && process.waitFor(2, TimeUnit.SECONDS)
+            && process.exitValue() == 0;
+          break;
+        }
+        if ((read & 1) != 0) break; // incomplete s16le sample
         short[] frame = new short[FRAME_SAMPLES];
         int samples = read / 2;
         for (int i = 0; i < samples; i++) {
           frame[i] = (short) ((buf[i * 2] & 0xFF) | (buf[i * 2 + 1] << 8)); // little-endian
         }
         // remaining samples (short final frame) stay zero -> silence padding
+        producedAudio = true;
         queue.put(frame);
       }
     } catch (InterruptedException e) {
@@ -111,8 +139,9 @@ public final class FfmpegPcmStream {
     } catch (IOException ignored) {
       // process killed / pipe closed
     } finally {
-      // non-blocking: close() clears the queue (guaranteeing room) and the consumer drains
-      // at EOF, so END is always enqueued; never block here.
+      // Wake a blocked consumer. A full queue needs no sentinel because the
+      // consumer checks readerFinished again after draining buffered frames.
+      readerFinished = true;
       queue.offer(END);
     }
   }

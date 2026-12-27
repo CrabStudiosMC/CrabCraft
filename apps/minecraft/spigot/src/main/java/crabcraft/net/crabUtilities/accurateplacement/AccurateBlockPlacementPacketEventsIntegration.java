@@ -6,6 +6,8 @@ import com.github.retrooper.packetevents.event.PacketListenerPriority;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerBlockPlacement;
+import crabcraft.net.crabUtilities.PacketEventsCompatibility;
+import net.minecraft.SharedConstants;
 import org.bukkit.entity.Player;
 import org.jspecify.annotations.NonNull;
 
@@ -16,6 +18,7 @@ final class AccurateBlockPlacementPacketEventsIntegration {
     }
 
     static AutoCloseable register(AccurateBlockPlacementManager manager) {
+        PacketEventsCompatibility.requireServerProtocol(SharedConstants.getProtocolVersion());
         var eventManager = PacketEvents.getAPI().getEventManager();
         var listener = eventManager.registerListener(new PacketListener() {
             @Override

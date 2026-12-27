@@ -25,7 +25,8 @@ final class AwardBiomesRegressionTest {
                     "criteria": {
                       "minecraft:desert": "2026-08-01 12:00:00 +0000",
                       "minecraft:forest": "2026-08-02 12:00:00 +0000",
-                      "minecraft:plains": "2026-08-03 12:00:00 +0000"
+                      "minecraft:plains": "2026-08-03 12:00:00 +0000",
+                      "minecraft:ice_caves": "2026-12-17 16:00:00 +0000"
                     },
                     "done": false
                   }
@@ -33,8 +34,8 @@ final class AwardBiomesRegressionTest {
                 """).getAsJsonObject();
 
         Map<String, Double> scores = evaluator.evaluate(new JsonObject(), null, advancements);
-        check(scores.get("biomes") == 3d,
-                "Globetrotter did not count visited biome criteria");
+        check(scores.get("biomes") == 4d,
+                "Globetrotter did not count visited biome criteria including Ice Caves");
 
         JsonObject emptyCriteria = JsonParser.parseString("""
                 {"minecraft:adventure/adventuring_time":{"criteria":{},"done":false}}

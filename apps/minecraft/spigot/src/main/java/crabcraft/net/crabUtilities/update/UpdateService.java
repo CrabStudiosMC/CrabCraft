@@ -6,7 +6,8 @@ import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitTask;
 
-import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.concurrent.atomic.AtomicReference;
@@ -50,6 +51,18 @@ public class UpdateService {
     public Instant getLastCheck() { return lastCheck; }
     public ReleaseInfo getLastSeen() { return lastSeen; }
     public String getLastError() { return lastError; }
+
+    // Paper 26.4 reads misc.update-folder from paper-global.yml during early
+    // startup. A blank value disables staging. Never replace the live JAR.
+    static Path updateDirectory(Path plugins, String folder) throws IOException {
+        if (folder.isBlank()) throw new IOException("Paper's plugin update folder is disabled");
+        Path directory = plugins.resolve(folder).normalize();
+        if (directory.equals(plugins.normalize())
+                || Files.exists(directory) && Files.isSameFile(directory, plugins)) {
+            throw new IOException("Paper's update folder must differ from the live plugins folder");
+        }
+        return directory;
+    }
 
     /**
      * Runs a check (and optional download). Must be called on an async thread.
@@ -113,8 +126,8 @@ public class UpdateService {
 
             state.set(State.DOWNLOADING);
             UpdateDownloader dl = new UpdateDownloader(token, ua);
-            File pluginsDir = plugin.getDataFolder().getParentFile();
-            Path updateDir = pluginsDir.toPath().resolve("update");
+            Path updateDir = updateDirectory(plugin.getServer().getPluginsFolder().toPath(),
+                    plugin.getServer().getUpdateFolder());
             String targetName = plugin.getPluginJarFile().getName();
             Path out = dl.download(info, updateDir, targetName);
 

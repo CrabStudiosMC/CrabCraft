@@ -343,7 +343,7 @@ class AudioRelay {
         }
     }
 
-    private void resetSpeaker(UUID speakerId) throws ReflectiveOperationException {
+    private void resetSpeaker(UUID speakerId) {
         UUID groupId = membership.getLocalGroupOf(speakerId);
         if (groupId == null) return;
 
@@ -358,8 +358,7 @@ class AudioRelay {
         }
     }
 
-    private void sendLocalReset(UUID speakerId, Set<UUID> targets)
-            throws ReflectiveOperationException {
+    private void sendLocalReset(UUID speakerId, Set<UUID> targets) {
         StaticSoundPacket lastPacket = lastNativePackets.get(speakerId);
         if (lastPacket == null) return;
         StaticSoundPacket reset = nextSequenceStop(lastPacket);
@@ -370,35 +369,13 @@ class AudioRelay {
         }
     }
 
-    /**
-     * SVC 2.6.13 exposes packet sequence reads but not writes. Its packet
-     * builder still carries the sequence field, while 2.6.20+ exposes a setter;
-     * support both so listeners receive an accepted N+1 reset.
-     */
-    static StaticSoundPacket nextSequenceStop(StaticSoundPacket lastPacket)
-            throws ReflectiveOperationException {
-        StaticSoundPacket.Builder<?> builder = lastPacket.staticSoundPacketBuilder()
+    /** Send a stop marker at the next sequence so listeners accept it after a backend hop. */
+    static StaticSoundPacket nextSequenceStop(StaticSoundPacket lastPacket) {
+        return lastPacket.staticSoundPacketBuilder()
                 .channelId(lastPacket.getChannelId())
-                .opusEncodedData(new byte[0]);
-        long nextSequence = lastPacket.getSequenceNumber() + 1L;
-        try {
-            builder.getClass().getMethod("sequenceNumber", long.class)
-                    .invoke(builder, nextSequence);
-        } catch (NoSuchMethodException e) {
-            Class<?> type = builder.getClass();
-            while (type != null) {
-                try {
-                    java.lang.reflect.Field field = type.getDeclaredField("sequenceNumber");
-                    field.setAccessible(true);
-                    field.setLong(builder, nextSequence);
-                    return builder.build();
-                } catch (NoSuchFieldException ignored) {
-                    type = type.getSuperclass();
-                }
-            }
-            throw e;
-        }
-        return builder.build();
+                .opusEncodedData(new byte[0])
+                .sequenceNumber(lastPacket.getSequenceNumber() + 1L)
+                .build();
     }
 
     private StaticAudioChannel createChannel(UUID speakerId) {

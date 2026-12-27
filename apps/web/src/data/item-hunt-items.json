@@ -1,7 +1,7 @@
 {
-  "version": "26.3",
+  "version": "26.4.1",
   "source": "https://minecraft.wiki/w/Item",
-  "sourceRevision": 3892168,
+  "sourceRevision": 3958702,
   "entries": [
     {
       "id": "abandoned-camp-map",
@@ -1112,207 +1112,214 @@
       "sprite": 142
     },
     {
+      "id": "frostbite-spawn-egg",
+      "name": "Frostbite Spawn Egg",
+      "aliases": [],
+      "article": "Frostbite Spawn Egg",
+      "sprite": 143
+    },
+    {
       "id": "ghast-spawn-egg",
       "name": "Ghast Spawn Egg",
       "aliases": [],
       "article": "Ghast Spawn Egg",
-      "sprite": 143
+      "sprite": 144
     },
     {
       "id": "ghast-tear",
       "name": "Ghast Tear",
       "aliases": [],
       "article": "Ghast Tear",
-      "sprite": 144
+      "sprite": 145
     },
     {
       "id": "glass-bottle",
       "name": "Glass Bottle",
       "aliases": [],
       "article": "Glass Bottle",
-      "sprite": 145
+      "sprite": 146
     },
     {
       "id": "glistering-melon-slice",
       "name": "Glistering Melon Slice",
       "aliases": [],
       "article": "Glistering Melon Slice",
-      "sprite": 146
+      "sprite": 147
     },
     {
       "id": "glow-berries",
       "name": "Glow Berries",
       "aliases": [],
       "article": "Glow Berries",
-      "sprite": 147
+      "sprite": 148
     },
     {
       "id": "glow-ink-sac",
       "name": "Glow Ink Sac",
       "aliases": [],
       "article": "Glow Ink Sac",
-      "sprite": 148
+      "sprite": 149
     },
     {
       "id": "glow-squid-spawn-egg",
       "name": "Glow Squid Spawn Egg",
       "aliases": [],
       "article": "Glow Squid Spawn Egg",
-      "sprite": 149
+      "sprite": 150
     },
     {
       "id": "glowstone-dust",
       "name": "Glowstone Dust",
       "aliases": [],
       "article": "Glowstone Dust",
-      "sprite": 150
+      "sprite": 151
     },
     {
       "id": "goat-horn",
       "name": "Goat Horn",
       "aliases": [],
       "article": "Goat Horn",
-      "sprite": 151
+      "sprite": 152
     },
     {
       "id": "goat-spawn-egg",
       "name": "Goat Spawn Egg",
       "aliases": [],
       "article": "Goat Spawn Egg",
-      "sprite": 152
+      "sprite": 153
     },
     {
       "id": "gold-ingot",
       "name": "Gold Ingot",
       "aliases": [],
       "article": "Gold Ingot",
-      "sprite": 153
+      "sprite": 154
     },
     {
       "id": "gold-nugget",
       "name": "Gold Nugget",
       "aliases": [],
       "article": "Gold Nugget",
-      "sprite": 154
+      "sprite": 155
     },
     {
       "id": "golden-apple",
       "name": "Golden Apple",
       "aliases": [],
       "article": "Golden Apple",
-      "sprite": 155
+      "sprite": 156
     },
     {
       "id": "golden-axe",
       "name": "Golden Axe",
       "aliases": [],
       "article": "Golden Axe",
-      "sprite": 156
+      "sprite": 157
     },
     {
       "id": "golden-boots",
       "name": "Golden Boots",
       "aliases": [],
       "article": "Golden Boots",
-      "sprite": 157
+      "sprite": 158
     },
     {
       "id": "golden-carrot",
       "name": "Golden Carrot",
       "aliases": [],
       "article": "Golden Carrot",
-      "sprite": 158
+      "sprite": 159
     },
     {
       "id": "golden-chestplate",
       "name": "Golden Chestplate",
       "aliases": [],
       "article": "Golden Chestplate",
-      "sprite": 159
+      "sprite": 160
     },
     {
       "id": "golden-helmet",
       "name": "Golden Helmet",
       "aliases": [],
       "article": "Golden Helmet",
-      "sprite": 160
+      "sprite": 161
     },
     {
       "id": "golden-hoe",
       "name": "Golden Hoe",
       "aliases": [],
       "article": "Golden Hoe",
-      "sprite": 161
+      "sprite": 162
     },
     {
       "id": "golden-horse-armor",
       "name": "Golden Horse Armor",
       "aliases": [],
       "article": "Golden Horse Armor",
-      "sprite": 162
+      "sprite": 163
     },
     {
       "id": "golden-leggings",
       "name": "Golden Leggings",
       "aliases": [],
       "article": "Golden Leggings",
-      "sprite": 163
+      "sprite": 164
     },
     {
       "id": "golden-nautilus-armor",
       "name": "Golden Nautilus Armor",
       "aliases": [],
       "article": "Golden Nautilus Armor",
-      "sprite": 164
+      "sprite": 165
     },
     {
       "id": "golden-pickaxe",
       "name": "Golden Pickaxe",
       "aliases": [],
       "article": "Golden Pickaxe",
-      "sprite": 165
+      "sprite": 166
     },
     {
       "id": "golden-shovel",
       "name": "Golden Shovel",
       "aliases": [],
       "article": "Golden Shovel",
-      "sprite": 166
+      "sprite": 167
     },
     {
       "id": "golden-spear",
       "name": "Golden Spear",
       "aliases": [],
       "article": "Golden Spear",
-      "sprite": 167
+      "sprite": 168
     },
     {
       "id": "golden-sword",
       "name": "Golden Sword",
       "aliases": [],
       "article": "Golden Sword",
-      "sprite": 168
+      "sprite": 169
     },
     {
       "id": "guardian-spawn-egg",
       "name": "Guardian Spawn Egg",
       "aliases": [],
       "article": "Guardian Spawn Egg",
-      "sprite": 169
+      "sprite": 170
     },
     {
       "id": "gunpowder",
       "name": "Gunpowder",
       "aliases": [],
       "article": "Gunpowder",
-      "sprite": 170
+      "sprite": 171
     },
     {
       "id": "happy-ghast-spawn-egg",
       "name": "Happy Ghast Spawn Egg",
       "aliases": [],
       "article": "Happy Ghast Spawn Egg",
-      "sprite": 171
+      "sprite": 172
     },
     {
       "id": "harness",
@@ -1336,161 +1343,170 @@
         "Yellow Harness"
       ],
       "article": "White Harness",
-      "sprite": 172
+      "sprite": 173
     },
     {
       "id": "heart-of-the-sea",
       "name": "Heart of the Sea",
       "aliases": [],
       "article": "Heart of the Sea",
-      "sprite": 173
+      "sprite": 174
     },
     {
       "id": "hoglin-spawn-egg",
       "name": "Hoglin Spawn Egg",
       "aliases": [],
       "article": "Hoglin Spawn Egg",
-      "sprite": 174
+      "sprite": 175
     },
     {
       "id": "honey-bottle",
       "name": "Honey Bottle",
       "aliases": [],
       "article": "Honey Bottle",
-      "sprite": 175
+      "sprite": 176
     },
     {
       "id": "honeycomb",
       "name": "Honeycomb",
       "aliases": [],
       "article": "Honeycomb",
-      "sprite": 176
+      "sprite": 177
     },
     {
       "id": "horse-spawn-egg",
       "name": "Horse Spawn Egg",
       "aliases": [],
       "article": "Horse Spawn Egg",
-      "sprite": 177
+      "sprite": 178
     },
     {
       "id": "husk-spawn-egg",
       "name": "Husk Spawn Egg",
       "aliases": [],
       "article": "Husk Spawn Egg",
-      "sprite": 178
+      "sprite": 179
+    },
+    {
+      "id": "ice-ball",
+      "name": "Ice Ball",
+      "aliases": [
+        "Iceball"
+      ],
+      "article": "Ice Ball",
+      "sprite": 180
     },
     {
       "id": "ink-sac",
       "name": "Ink Sac",
       "aliases": [],
       "article": "Ink Sac",
-      "sprite": 179
+      "sprite": 181
     },
     {
       "id": "iron-axe",
       "name": "Iron Axe",
       "aliases": [],
       "article": "Iron Axe",
-      "sprite": 180
+      "sprite": 182
     },
     {
       "id": "iron-boots",
       "name": "Iron Boots",
       "aliases": [],
       "article": "Iron Boots",
-      "sprite": 181
+      "sprite": 183
     },
     {
       "id": "iron-chestplate",
       "name": "Iron Chestplate",
       "aliases": [],
       "article": "Iron Chestplate",
-      "sprite": 182
+      "sprite": 184
     },
     {
       "id": "iron-golem-spawn-egg",
       "name": "Iron Golem Spawn Egg",
       "aliases": [],
       "article": "Iron Golem Spawn Egg",
-      "sprite": 183
+      "sprite": 185
     },
     {
       "id": "iron-helmet",
       "name": "Iron Helmet",
       "aliases": [],
       "article": "Iron Helmet",
-      "sprite": 184
+      "sprite": 186
     },
     {
       "id": "iron-hoe",
       "name": "Iron Hoe",
       "aliases": [],
       "article": "Iron Hoe",
-      "sprite": 185
+      "sprite": 187
     },
     {
       "id": "iron-horse-armor",
       "name": "Iron Horse Armor",
       "aliases": [],
       "article": "Iron Horse Armor",
-      "sprite": 186
+      "sprite": 188
     },
     {
       "id": "iron-ingot",
       "name": "Iron Ingot",
       "aliases": [],
       "article": "Iron Ingot",
-      "sprite": 187
+      "sprite": 189
     },
     {
       "id": "iron-leggings",
       "name": "Iron Leggings",
       "aliases": [],
       "article": "Iron Leggings",
-      "sprite": 188
+      "sprite": 190
     },
     {
       "id": "iron-nautilus-armor",
       "name": "Iron Nautilus Armor",
       "aliases": [],
       "article": "Iron Nautilus Armor",
-      "sprite": 189
+      "sprite": 191
     },
     {
       "id": "iron-nugget",
       "name": "Iron Nugget",
       "aliases": [],
       "article": "Iron Nugget",
-      "sprite": 190
+      "sprite": 192
     },
     {
       "id": "iron-pickaxe",
       "name": "Iron Pickaxe",
       "aliases": [],
       "article": "Iron Pickaxe",
-      "sprite": 191
+      "sprite": 193
     },
     {
       "id": "iron-shovel",
       "name": "Iron Shovel",
       "aliases": [],
       "article": "Iron Shovel",
-      "sprite": 192
+      "sprite": 194
     },
     {
       "id": "iron-spear",
       "name": "Iron Spear",
       "aliases": [],
       "article": "Iron Spear",
-      "sprite": 193
+      "sprite": 195
     },
     {
       "id": "iron-sword",
       "name": "Iron Sword",
       "aliases": [],
       "article": "Iron Sword",
-      "sprite": 194
+      "sprite": 196
     },
     {
       "id": "jungle-pyramid-map",
@@ -1499,511 +1515,523 @@
         "Jungle Pyramid Explorer Map"
       ],
       "article": "Jungle Pyramid Map",
-      "sprite": 195
+      "sprite": 197
     },
     {
       "id": "knowledge-book",
       "name": "Knowledge Book",
       "aliases": [],
       "article": "Knowledge Book",
-      "sprite": 196
+      "sprite": 198
     },
     {
       "id": "lapis-lazuli",
       "name": "Lapis Lazuli",
       "aliases": [],
       "article": "Lapis Lazuli",
-      "sprite": 197
+      "sprite": 199
     },
     {
       "id": "lava-bucket",
       "name": "Lava Bucket",
       "aliases": [],
       "article": "Lava Bucket",
-      "sprite": 198
+      "sprite": 200
     },
     {
       "id": "lead",
       "name": "Lead",
       "aliases": [],
       "article": "Lead",
-      "sprite": 199
+      "sprite": 201
     },
     {
       "id": "leather",
       "name": "Leather",
       "aliases": [],
       "article": "Leather",
-      "sprite": 200
+      "sprite": 202
     },
     {
       "id": "leather-boots",
       "name": "Leather Boots",
       "aliases": [],
       "article": "Leather Boots",
-      "sprite": 201
+      "sprite": 203
     },
     {
       "id": "leather-cap",
       "name": "Leather Cap",
       "aliases": [],
       "article": "Leather Cap",
-      "sprite": 202
+      "sprite": 204
     },
     {
       "id": "leather-horse-armor",
       "name": "Leather Horse Armor",
       "aliases": [],
       "article": "Leather Horse Armor",
-      "sprite": 203
+      "sprite": 205
     },
     {
       "id": "leather-pants",
       "name": "Leather Pants",
       "aliases": [],
       "article": "Leather Pants",
-      "sprite": 204
+      "sprite": 206
     },
     {
       "id": "leather-tunic",
       "name": "Leather Tunic",
       "aliases": [],
       "article": "Leather Tunic",
-      "sprite": 205
+      "sprite": 207
     },
     {
       "id": "lingering-potion",
       "name": "Lingering Potion",
-      "aliases": [],
+      "aliases": [
+        "Lingering Potion of Freezing"
+      ],
       "article": "Lingering Potion",
-      "sprite": 206
+      "sprite": 208
     },
     {
       "id": "llama-spawn-egg",
       "name": "Llama Spawn Egg",
       "aliases": [],
       "article": "Llama Spawn Egg",
-      "sprite": 207
+      "sprite": 209
     },
     {
       "id": "lodestone-compass",
       "name": "Lodestone Compass",
       "aliases": [],
       "article": "Lodestone Compass",
-      "sprite": 208
+      "sprite": 210
     },
     {
       "id": "mace",
       "name": "Mace",
       "aliases": [],
       "article": "Mace",
-      "sprite": 209
+      "sprite": 211
     },
     {
       "id": "magma-cream",
       "name": "Magma Cream",
       "aliases": [],
       "article": "Magma Cream",
-      "sprite": 210
+      "sprite": 212
     },
     {
       "id": "magma-cube-spawn-egg",
       "name": "Magma Cube Spawn Egg",
       "aliases": [],
       "article": "Magma Cube Spawn Egg",
-      "sprite": 211
+      "sprite": 213
     },
     {
       "id": "map",
       "name": "Map",
       "aliases": [],
       "article": "Map",
-      "sprite": 212
+      "sprite": 214
     },
     {
       "id": "melon-seeds",
       "name": "Melon Seeds",
       "aliases": [],
       "article": "Melon Seeds",
-      "sprite": 213
+      "sprite": 215
     },
     {
       "id": "melon-slice",
       "name": "Melon Slice",
       "aliases": [],
       "article": "Melon Slice",
-      "sprite": 214
+      "sprite": 216
     },
     {
       "id": "milk-bucket",
       "name": "Milk Bucket",
       "aliases": [],
       "article": "Milk Bucket",
-      "sprite": 215
+      "sprite": 217
     },
     {
       "id": "minecart",
       "name": "Minecart",
       "aliases": [],
       "article": "Minecart",
-      "sprite": 216
+      "sprite": 218
     },
     {
       "id": "minecart-with-chest",
       "name": "Minecart with Chest",
       "aliases": [],
       "article": "Minecart with Chest",
-      "sprite": 217
+      "sprite": 219
     },
     {
       "id": "minecart-with-command-block",
       "name": "Minecart with Command Block",
       "aliases": [],
       "article": "Minecart with Command Block",
-      "sprite": 218
+      "sprite": 220
     },
     {
       "id": "minecart-with-furnace",
       "name": "Minecart with Furnace",
       "aliases": [],
       "article": "Minecart with Furnace",
-      "sprite": 219
+      "sprite": 221
     },
     {
       "id": "minecart-with-hopper",
       "name": "Minecart with Hopper",
       "aliases": [],
       "article": "Minecart with Hopper",
-      "sprite": 220
+      "sprite": 222
     },
     {
       "id": "minecart-with-tnt",
       "name": "Minecart with TNT",
       "aliases": [],
       "article": "Minecart with TNT",
-      "sprite": 221
+      "sprite": 223
     },
     {
       "id": "mooshroom-spawn-egg",
       "name": "Mooshroom Spawn Egg",
       "aliases": [],
       "article": "Mooshroom Spawn Egg",
-      "sprite": 222
+      "sprite": 224
     },
     {
       "id": "mule-spawn-egg",
       "name": "Mule Spawn Egg",
       "aliases": [],
       "article": "Mule Spawn Egg",
-      "sprite": 223
+      "sprite": 225
     },
     {
       "id": "mushroom-stew",
       "name": "Mushroom Stew",
       "aliases": [],
       "article": "Mushroom Stew",
-      "sprite": 224
+      "sprite": 226
     },
     {
       "id": "music-disc-11",
       "name": "Music Disc (11)",
       "aliases": [],
       "article": "Music Disc (11)",
-      "sprite": 225
+      "sprite": 227
     },
     {
       "id": "music-disc-13",
       "name": "Music Disc (13)",
       "aliases": [],
       "article": "Music Disc (13)",
-      "sprite": 226
+      "sprite": 228
     },
     {
       "id": "music-disc-5",
       "name": "Music Disc (5)",
       "aliases": [],
       "article": "Music Disc (5)",
-      "sprite": 227
+      "sprite": 229
     },
     {
       "id": "music-disc-blocks",
       "name": "Music Disc (blocks)",
       "aliases": [],
       "article": "Music Disc (blocks)",
-      "sprite": 228
+      "sprite": 230
     },
     {
       "id": "music-disc-bounce",
       "name": "Music Disc (Bounce)",
       "aliases": [],
       "article": "Music Disc (Bounce)",
-      "sprite": 229
+      "sprite": 231
     },
     {
       "id": "music-disc-cat",
       "name": "Music Disc (cat)",
       "aliases": [],
       "article": "Music Disc (cat)",
-      "sprite": 230
+      "sprite": 232
     },
     {
       "id": "music-disc-chirp",
       "name": "Music Disc (chirp)",
       "aliases": [],
       "article": "Music Disc (chirp)",
-      "sprite": 231
+      "sprite": 233
     },
     {
       "id": "music-disc-creator-music-box",
       "name": "Music Disc (Creator (Music Box))",
       "aliases": [],
       "article": "Music Disc (Creator (Music Box))",
-      "sprite": 232
+      "sprite": 234
     },
     {
       "id": "music-disc-creator",
       "name": "Music Disc (Creator)",
       "aliases": [],
       "article": "Music Disc (Creator)",
-      "sprite": 233
+      "sprite": 235
     },
     {
       "id": "music-disc-far",
       "name": "Music Disc (far)",
       "aliases": [],
       "article": "Music Disc (far)",
-      "sprite": 234
+      "sprite": 236
+    },
+    {
+      "id": "music-disc-flurry",
+      "name": "Music Disc (Flurry)",
+      "aliases": [
+        "Flurry",
+        "Music Disc Flurry"
+      ],
+      "article": "Music Disc (Flurry)",
+      "sprite": 237
     },
     {
       "id": "music-disc-lava-chicken",
       "name": "Music Disc (Lava Chicken)",
       "aliases": [],
       "article": "Music Disc (Lava Chicken)",
-      "sprite": 235
+      "sprite": 238
     },
     {
       "id": "music-disc-mall",
       "name": "Music Disc (mall)",
       "aliases": [],
       "article": "Music Disc (mall)",
-      "sprite": 236
+      "sprite": 239
     },
     {
       "id": "music-disc-mellohi",
       "name": "Music Disc (mellohi)",
       "aliases": [],
       "article": "Music Disc (mellohi)",
-      "sprite": 237
+      "sprite": 240
     },
     {
       "id": "music-disc-otherside",
       "name": "Music Disc (otherside)",
       "aliases": [],
       "article": "Music Disc (otherside)",
-      "sprite": 238
+      "sprite": 241
     },
     {
       "id": "music-disc-pigstep",
       "name": "Music Disc (Pigstep)",
       "aliases": [],
       "article": "Music Disc (Pigstep)",
-      "sprite": 239
+      "sprite": 242
     },
     {
       "id": "music-disc-precipice",
       "name": "Music Disc (Precipice)",
       "aliases": [],
       "article": "Music Disc (Precipice)",
-      "sprite": 240
+      "sprite": 243
     },
     {
       "id": "music-disc-relic",
       "name": "Music Disc (Relic)",
       "aliases": [],
       "article": "Music Disc (Relic)",
-      "sprite": 241
+      "sprite": 244
     },
     {
       "id": "music-disc-stal",
       "name": "Music Disc (stal)",
       "aliases": [],
       "article": "Music Disc (stal)",
-      "sprite": 242
+      "sprite": 245
     },
     {
       "id": "music-disc-strad",
       "name": "Music Disc (strad)",
       "aliases": [],
       "article": "Music Disc (strad)",
-      "sprite": 243
+      "sprite": 246
     },
     {
       "id": "music-disc-tears",
       "name": "Music Disc (Tears)",
       "aliases": [],
       "article": "Music Disc (Tears)",
-      "sprite": 244
+      "sprite": 247
     },
     {
       "id": "music-disc-wait",
       "name": "Music Disc (wait)",
       "aliases": [],
       "article": "Music Disc (wait)",
-      "sprite": 245
+      "sprite": 248
     },
     {
       "id": "music-disc-ward",
       "name": "Music Disc (ward)",
       "aliases": [],
       "article": "Music Disc (ward)",
-      "sprite": 246
+      "sprite": 249
     },
     {
       "id": "name-tag",
       "name": "Name Tag",
       "aliases": [],
       "article": "Name Tag",
-      "sprite": 247
+      "sprite": 250
     },
     {
       "id": "nautilus-shell",
       "name": "Nautilus Shell",
       "aliases": [],
       "article": "Nautilus Shell",
-      "sprite": 248
+      "sprite": 251
     },
     {
       "id": "nautilus-spawn-egg",
       "name": "Nautilus Spawn Egg",
       "aliases": [],
       "article": "Nautilus Spawn Egg",
-      "sprite": 249
+      "sprite": 252
     },
     {
       "id": "nether-brick",
       "name": "Nether Brick",
       "aliases": [],
       "article": "Nether Brick",
-      "sprite": 250
+      "sprite": 253
     },
     {
       "id": "nether-quartz",
       "name": "Nether Quartz",
       "aliases": [],
       "article": "Nether Quartz",
-      "sprite": 251
+      "sprite": 254
     },
     {
       "id": "nether-star",
       "name": "Nether Star",
       "aliases": [],
       "article": "Nether Star",
-      "sprite": 252
+      "sprite": 255
     },
     {
       "id": "netherite-axe",
       "name": "Netherite Axe",
       "aliases": [],
       "article": "Netherite Axe",
-      "sprite": 253
+      "sprite": 256
     },
     {
       "id": "netherite-boots",
       "name": "Netherite Boots",
       "aliases": [],
       "article": "Netherite Boots",
-      "sprite": 254
+      "sprite": 257
     },
     {
       "id": "netherite-chestplate",
       "name": "Netherite Chestplate",
       "aliases": [],
       "article": "Netherite Chestplate",
-      "sprite": 255
+      "sprite": 258
     },
     {
       "id": "netherite-helmet",
       "name": "Netherite Helmet",
       "aliases": [],
       "article": "Netherite Helmet",
-      "sprite": 256
+      "sprite": 259
     },
     {
       "id": "netherite-hoe",
       "name": "Netherite Hoe",
       "aliases": [],
       "article": "Netherite Hoe",
-      "sprite": 257
+      "sprite": 260
     },
     {
       "id": "netherite-horse-armor",
       "name": "Netherite Horse Armor",
       "aliases": [],
       "article": "Netherite Horse Armor",
-      "sprite": 258
+      "sprite": 261
     },
     {
       "id": "netherite-ingot",
       "name": "Netherite Ingot",
       "aliases": [],
       "article": "Netherite Ingot",
-      "sprite": 259
+      "sprite": 262
     },
     {
       "id": "netherite-leggings",
       "name": "Netherite Leggings",
       "aliases": [],
       "article": "Netherite Leggings",
-      "sprite": 260
+      "sprite": 263
     },
     {
       "id": "netherite-nautilus-armor",
       "name": "Netherite Nautilus Armor",
       "aliases": [],
       "article": "Netherite Nautilus Armor",
-      "sprite": 261
+      "sprite": 264
     },
     {
       "id": "netherite-pickaxe",
       "name": "Netherite Pickaxe",
       "aliases": [],
       "article": "Netherite Pickaxe",
-      "sprite": 262
+      "sprite": 265
     },
     {
       "id": "netherite-scrap",
       "name": "Netherite Scrap",
       "aliases": [],
       "article": "Netherite Scrap",
-      "sprite": 263
+      "sprite": 266
     },
     {
       "id": "netherite-shovel",
       "name": "Netherite Shovel",
       "aliases": [],
       "article": "Netherite Shovel",
-      "sprite": 264
+      "sprite": 267
     },
     {
       "id": "netherite-spear",
       "name": "Netherite Spear",
       "aliases": [],
       "article": "Netherite Spear",
-      "sprite": 265
+      "sprite": 268
     },
     {
       "id": "netherite-sword",
       "name": "Netherite Sword",
       "aliases": [],
       "article": "Netherite Sword",
-      "sprite": 266
+      "sprite": 269
     },
     {
       "id": "netherite-upgrade",
       "name": "Netherite Upgrade",
       "aliases": [],
       "article": "Netherite Upgrade",
-      "sprite": 267
+      "sprite": 270
     },
     {
       "id": "ocean-monument-map",
@@ -2012,147 +2040,149 @@
         "Ocean Monument Explorer Map"
       ],
       "article": "Ocean Monument Map",
-      "sprite": 268
+      "sprite": 271
     },
     {
       "id": "ocelot-spawn-egg",
       "name": "Ocelot Spawn Egg",
       "aliases": [],
       "article": "Ocelot Spawn Egg",
-      "sprite": 269
+      "sprite": 272
     },
     {
       "id": "ominous-bottle",
       "name": "Ominous Bottle",
       "aliases": [],
       "article": "Ominous Bottle",
-      "sprite": 270
+      "sprite": 273
     },
     {
       "id": "ominous-trial-key",
       "name": "Ominous Trial Key",
       "aliases": [],
       "article": "Ominous Trial Key",
-      "sprite": 271
+      "sprite": 274
     },
     {
       "id": "painting",
       "name": "Painting",
       "aliases": [],
       "article": "Painting",
-      "sprite": 272
+      "sprite": 275
     },
     {
       "id": "panda-spawn-egg",
       "name": "Panda Spawn Egg",
       "aliases": [],
       "article": "Panda Spawn Egg",
-      "sprite": 273
+      "sprite": 276
     },
     {
       "id": "paper",
       "name": "Paper",
       "aliases": [],
       "article": "Paper",
-      "sprite": 274
+      "sprite": 277
     },
     {
       "id": "parched-spawn-egg",
       "name": "Parched Spawn Egg",
       "aliases": [],
       "article": "Parched Spawn Egg",
-      "sprite": 275
+      "sprite": 278
     },
     {
       "id": "parrot-spawn-egg",
       "name": "Parrot Spawn Egg",
       "aliases": [],
       "article": "Parrot Spawn Egg",
-      "sprite": 276
+      "sprite": 279
     },
     {
       "id": "phantom-membrane",
       "name": "Phantom Membrane",
       "aliases": [],
       "article": "Phantom Membrane",
-      "sprite": 277
+      "sprite": 280
     },
     {
       "id": "phantom-spawn-egg",
       "name": "Phantom Spawn Egg",
       "aliases": [],
       "article": "Phantom Spawn Egg",
-      "sprite": 278
+      "sprite": 281
     },
     {
       "id": "pig-spawn-egg",
       "name": "Pig Spawn Egg",
       "aliases": [],
       "article": "Pig Spawn Egg",
-      "sprite": 279
+      "sprite": 282
     },
     {
       "id": "piglin-brute-spawn-egg",
       "name": "Piglin Brute Spawn Egg",
       "aliases": [],
       "article": "Piglin Brute Spawn Egg",
-      "sprite": 280
+      "sprite": 283
     },
     {
       "id": "piglin-spawn-egg",
       "name": "Piglin Spawn Egg",
       "aliases": [],
       "article": "Piglin Spawn Egg",
-      "sprite": 281
+      "sprite": 284
     },
     {
       "id": "pillager-spawn-egg",
       "name": "Pillager Spawn Egg",
       "aliases": [],
       "article": "Pillager Spawn Egg",
-      "sprite": 282
+      "sprite": 285
     },
     {
       "id": "pitcher-pod",
       "name": "Pitcher Pod",
       "aliases": [],
       "article": "Pitcher Pod",
-      "sprite": 283
+      "sprite": 286
     },
     {
       "id": "plains-village-map",
       "name": "Plains Village Map",
       "aliases": [],
       "article": "Plains Village Map",
-      "sprite": 284
+      "sprite": 287
     },
     {
       "id": "poisonous-potato",
       "name": "Poisonous Potato",
       "aliases": [],
       "article": "Poisonous Potato",
-      "sprite": 285
+      "sprite": 288
     },
     {
       "id": "polar-bear-spawn-egg",
       "name": "Polar Bear Spawn Egg",
       "aliases": [],
       "article": "Polar Bear Spawn Egg",
-      "sprite": 286
+      "sprite": 289
     },
     {
       "id": "popped-chorus-fruit",
       "name": "Popped Chorus Fruit",
       "aliases": [],
       "article": "Popped Chorus Fruit",
-      "sprite": 287
+      "sprite": 290
     },
     {
       "id": "potion",
       "name": "Potion",
-      "aliases": [],
+      "aliases": [
+        "Potion of Freezing"
+      ],
       "article": "Potion",
-      "sprite": 288
+      "sprite": 291
     },
     {
       "id": "pottery-sherd",
@@ -2183,448 +2213,450 @@
         "Snort Pottery Sherd"
       ],
       "article": "Angler Pottery Sherd",
-      "sprite": 289
+      "sprite": 292
     },
     {
       "id": "powder-snow-bucket",
       "name": "Powder Snow Bucket",
       "aliases": [],
       "article": "Powder Snow Bucket",
-      "sprite": 290
+      "sprite": 293
     },
     {
       "id": "prismarine-crystals",
       "name": "Prismarine Crystals",
       "aliases": [],
       "article": "Prismarine Crystals",
-      "sprite": 291
+      "sprite": 294
     },
     {
       "id": "prismarine-shard",
       "name": "Prismarine Shard",
       "aliases": [],
       "article": "Prismarine Shard",
-      "sprite": 292
+      "sprite": 295
     },
     {
       "id": "pufferfish",
       "name": "Pufferfish",
       "aliases": [],
       "article": "Pufferfish",
-      "sprite": 293
+      "sprite": 296
     },
     {
       "id": "pufferfish-spawn-egg",
       "name": "Pufferfish Spawn Egg",
       "aliases": [],
       "article": "Pufferfish Spawn Egg",
-      "sprite": 294
+      "sprite": 297
     },
     {
       "id": "pumpkin-pie",
       "name": "Pumpkin Pie",
       "aliases": [],
       "article": "Pumpkin Pie",
-      "sprite": 295
+      "sprite": 298
     },
     {
       "id": "pumpkin-seeds",
       "name": "Pumpkin Seeds",
       "aliases": [],
       "article": "Pumpkin Seeds",
-      "sprite": 296
+      "sprite": 299
     },
     {
       "id": "rabbit-hide",
       "name": "Rabbit Hide",
       "aliases": [],
       "article": "Rabbit Hide",
-      "sprite": 297
+      "sprite": 300
     },
     {
       "id": "rabbit-spawn-egg",
       "name": "Rabbit Spawn Egg",
       "aliases": [],
       "article": "Rabbit Spawn Egg",
-      "sprite": 298
+      "sprite": 301
     },
     {
       "id": "rabbit-stew",
       "name": "Rabbit Stew",
       "aliases": [],
       "article": "Rabbit Stew",
-      "sprite": 299
+      "sprite": 302
     },
     {
       "id": "rabbit-s-foot",
       "name": "Rabbit's Foot",
       "aliases": [],
       "article": "Rabbit's Foot",
-      "sprite": 300
+      "sprite": 303
     },
     {
       "id": "ravager-spawn-egg",
       "name": "Ravager Spawn Egg",
       "aliases": [],
       "article": "Ravager Spawn Egg",
-      "sprite": 301
+      "sprite": 304
     },
     {
       "id": "raw-beef",
       "name": "Raw Beef",
       "aliases": [],
       "article": "Raw Beef",
-      "sprite": 302
+      "sprite": 305
     },
     {
       "id": "raw-chicken",
       "name": "Raw Chicken",
       "aliases": [],
       "article": "Raw Chicken",
-      "sprite": 303
+      "sprite": 306
     },
     {
       "id": "raw-cod",
       "name": "Raw Cod",
       "aliases": [],
       "article": "Raw Cod",
-      "sprite": 304
+      "sprite": 307
     },
     {
       "id": "raw-copper",
       "name": "Raw Copper",
       "aliases": [],
       "article": "Raw Copper",
-      "sprite": 305
+      "sprite": 308
     },
     {
       "id": "raw-gold",
       "name": "Raw Gold",
       "aliases": [],
       "article": "Raw Gold",
-      "sprite": 306
+      "sprite": 309
     },
     {
       "id": "raw-iron",
       "name": "Raw Iron",
       "aliases": [],
       "article": "Raw Iron",
-      "sprite": 307
+      "sprite": 310
     },
     {
       "id": "raw-mutton",
       "name": "Raw Mutton",
       "aliases": [],
       "article": "Raw Mutton",
-      "sprite": 308
+      "sprite": 311
     },
     {
       "id": "raw-porkchop",
       "name": "Raw Porkchop",
       "aliases": [],
       "article": "Raw Porkchop",
-      "sprite": 309
+      "sprite": 312
     },
     {
       "id": "raw-rabbit",
       "name": "Raw Rabbit",
       "aliases": [],
       "article": "Raw Rabbit",
-      "sprite": 310
+      "sprite": 313
     },
     {
       "id": "raw-salmon",
       "name": "Raw Salmon",
       "aliases": [],
       "article": "Raw Salmon",
-      "sprite": 311
+      "sprite": 314
     },
     {
       "id": "recovery-compass",
       "name": "Recovery Compass",
       "aliases": [],
       "article": "Recovery Compass",
-      "sprite": 312
+      "sprite": 315
     },
     {
       "id": "redstone-dust",
       "name": "Redstone Dust",
       "aliases": [],
       "article": "Redstone Dust",
-      "sprite": 313
+      "sprite": 316
     },
     {
       "id": "resin-brick",
       "name": "Resin Brick",
       "aliases": [],
       "article": "Resin Brick",
-      "sprite": 314
+      "sprite": 317
     },
     {
       "id": "rotten-flesh",
       "name": "Rotten Flesh",
       "aliases": [],
       "article": "Rotten Flesh",
-      "sprite": 315
+      "sprite": 318
     },
     {
       "id": "saddle",
       "name": "Saddle",
       "aliases": [],
       "article": "Saddle",
-      "sprite": 316
+      "sprite": 319
     },
     {
       "id": "salmon-spawn-egg",
       "name": "Salmon Spawn Egg",
       "aliases": [],
       "article": "Salmon Spawn Egg",
-      "sprite": 317
+      "sprite": 320
     },
     {
       "id": "savanna-village-map",
       "name": "Savanna Village Map",
       "aliases": [],
       "article": "Savanna Village Map",
-      "sprite": 318
+      "sprite": 321
     },
     {
       "id": "shears",
       "name": "Shears",
       "aliases": [],
       "article": "Shears",
-      "sprite": 319
+      "sprite": 322
     },
     {
       "id": "sheep-spawn-egg",
       "name": "Sheep Spawn Egg",
       "aliases": [],
       "article": "Sheep Spawn Egg",
-      "sprite": 320
+      "sprite": 323
     },
     {
       "id": "shield",
       "name": "Shield",
       "aliases": [],
       "article": "Shield",
-      "sprite": 321
+      "sprite": 324
     },
     {
       "id": "shulker-shell",
       "name": "Shulker Shell",
       "aliases": [],
       "article": "Shulker Shell",
-      "sprite": 322
+      "sprite": 325
     },
     {
       "id": "shulker-spawn-egg",
       "name": "Shulker Spawn Egg",
       "aliases": [],
       "article": "Shulker Spawn Egg",
-      "sprite": 323
+      "sprite": 326
     },
     {
       "id": "silverfish-spawn-egg",
       "name": "Silverfish Spawn Egg",
       "aliases": [],
       "article": "Silverfish Spawn Egg",
-      "sprite": 324
+      "sprite": 327
     },
     {
       "id": "skeleton-horse-spawn-egg",
       "name": "Skeleton Horse Spawn Egg",
       "aliases": [],
       "article": "Skeleton Horse Spawn Egg",
-      "sprite": 325
+      "sprite": 328
     },
     {
       "id": "skeleton-spawn-egg",
       "name": "Skeleton Spawn Egg",
       "aliases": [],
       "article": "Skeleton Spawn Egg",
-      "sprite": 326
+      "sprite": 329
     },
     {
       "id": "slime-spawn-egg",
       "name": "Slime Spawn Egg",
       "aliases": [],
       "article": "Slime Spawn Egg",
-      "sprite": 327
+      "sprite": 330
     },
     {
       "id": "slimeball",
       "name": "Slimeball",
       "aliases": [],
       "article": "Slimeball",
-      "sprite": 328
+      "sprite": 331
     },
     {
       "id": "sniffer-spawn-egg",
       "name": "Sniffer Spawn Egg",
       "aliases": [],
       "article": "Sniffer Spawn Egg",
-      "sprite": 329
+      "sprite": 332
     },
     {
       "id": "snow-golem-spawn-egg",
       "name": "Snow Golem Spawn Egg",
       "aliases": [],
       "article": "Snow Golem Spawn Egg",
-      "sprite": 330
+      "sprite": 333
     },
     {
       "id": "snowball",
       "name": "Snowball",
       "aliases": [],
       "article": "Snowball",
-      "sprite": 331
+      "sprite": 334
     },
     {
       "id": "snowy-village-map",
       "name": "Snowy Village Map",
       "aliases": [],
       "article": "Snowy Village Map",
-      "sprite": 332
+      "sprite": 335
     },
     {
       "id": "spectral-arrow",
       "name": "Spectral Arrow",
       "aliases": [],
       "article": "Spectral Arrow",
-      "sprite": 333
+      "sprite": 336
     },
     {
       "id": "spider-eye",
       "name": "Spider Eye",
       "aliases": [],
       "article": "Spider Eye",
-      "sprite": 334
+      "sprite": 337
     },
     {
       "id": "spider-spawn-egg",
       "name": "Spider Spawn Egg",
       "aliases": [],
       "article": "Spider Spawn Egg",
-      "sprite": 335
+      "sprite": 338
     },
     {
       "id": "splash-potion",
       "name": "Splash Potion",
-      "aliases": [],
+      "aliases": [
+        "Splash Potion of Freezing"
+      ],
       "article": "Splash Potion",
-      "sprite": 336
+      "sprite": 339
     },
     {
       "id": "spyglass",
       "name": "Spyglass",
       "aliases": [],
       "article": "Spyglass",
-      "sprite": 337
+      "sprite": 340
     },
     {
       "id": "squid-spawn-egg",
       "name": "Squid Spawn Egg",
       "aliases": [],
       "article": "Squid Spawn Egg",
-      "sprite": 338
+      "sprite": 341
     },
     {
       "id": "steak",
       "name": "Steak",
       "aliases": [],
       "article": "Steak",
-      "sprite": 339
+      "sprite": 342
     },
     {
       "id": "stick",
       "name": "Stick",
       "aliases": [],
       "article": "Stick",
-      "sprite": 340
+      "sprite": 343
     },
     {
       "id": "stone-axe",
       "name": "Stone Axe",
       "aliases": [],
       "article": "Stone Axe",
-      "sprite": 341
+      "sprite": 344
     },
     {
       "id": "stone-hoe",
       "name": "Stone Hoe",
       "aliases": [],
       "article": "Stone Hoe",
-      "sprite": 342
+      "sprite": 345
     },
     {
       "id": "stone-pickaxe",
       "name": "Stone Pickaxe",
       "aliases": [],
       "article": "Stone Pickaxe",
-      "sprite": 343
+      "sprite": 346
     },
     {
       "id": "stone-shovel",
       "name": "Stone Shovel",
       "aliases": [],
       "article": "Stone Shovel",
-      "sprite": 344
+      "sprite": 347
     },
     {
       "id": "stone-spear",
       "name": "Stone Spear",
       "aliases": [],
       "article": "Stone Spear",
-      "sprite": 345
+      "sprite": 348
     },
     {
       "id": "stone-sword",
       "name": "Stone Sword",
       "aliases": [],
       "article": "Stone Sword",
-      "sprite": 346
+      "sprite": 349
     },
     {
       "id": "stray-spawn-egg",
       "name": "Stray Spawn Egg",
       "aliases": [],
       "article": "Stray Spawn Egg",
-      "sprite": 347
+      "sprite": 350
     },
     {
       "id": "strider-spawn-egg",
       "name": "Strider Spawn Egg",
       "aliases": [],
       "article": "Strider Spawn Egg",
-      "sprite": 348
+      "sprite": 351
     },
     {
       "id": "string",
       "name": "String",
       "aliases": [],
       "article": "String",
-      "sprite": 349
+      "sprite": 352
     },
     {
       "id": "sugar",
       "name": "Sugar",
       "aliases": [],
       "article": "Sugar",
-      "sprite": 350
+      "sprite": 353
     },
     {
       "id": "sulfur-cube-spawn-egg",
       "name": "Sulfur Cube Spawn Egg",
       "aliases": [],
       "article": "Sulfur Cube Spawn Egg",
-      "sprite": 351
+      "sprite": 354
     },
     {
       "id": "suspicious-stew",
       "name": "Suspicious Stew",
       "aliases": [],
       "article": "Suspicious Stew",
-      "sprite": 352
+      "sprite": 355
     },
     {
       "id": "swamp-hut-map",
@@ -2633,266 +2665,268 @@
         "Swamp Hut Explorer Map"
       ],
       "article": "Swamp Hut Map",
-      "sprite": 353
+      "sprite": 356
     },
     {
       "id": "sweet-berries",
       "name": "Sweet Berries",
       "aliases": [],
       "article": "Sweet Berries",
-      "sprite": 354
+      "sprite": 357
     },
     {
       "id": "tadpole-spawn-egg",
       "name": "Tadpole Spawn Egg",
       "aliases": [],
       "article": "Tadpole Spawn Egg",
-      "sprite": 355
+      "sprite": 358
     },
     {
       "id": "taiga-village-map",
       "name": "Taiga Village Map",
       "aliases": [],
       "article": "Taiga Village Map",
-      "sprite": 356
+      "sprite": 359
     },
     {
       "id": "tipped-arrow",
       "name": "Tipped Arrow",
-      "aliases": [],
+      "aliases": [
+        "Arrow of Freezing"
+      ],
       "article": "Tipped Arrow",
-      "sprite": 357
+      "sprite": 360
     },
     {
       "id": "torchflower-seeds",
       "name": "Torchflower Seeds",
       "aliases": [],
       "article": "Torchflower Seeds",
-      "sprite": 358
+      "sprite": 361
     },
     {
       "id": "totem-of-undying",
       "name": "Totem of Undying",
       "aliases": [],
       "article": "Totem of Undying",
-      "sprite": 359
+      "sprite": 362
     },
     {
       "id": "trader-llama-spawn-egg",
       "name": "Trader Llama Spawn Egg",
       "aliases": [],
       "article": "Trader Llama Spawn Egg",
-      "sprite": 360
+      "sprite": 363
     },
     {
       "id": "trial-key",
       "name": "Trial Key",
       "aliases": [],
       "article": "Trial Key",
-      "sprite": 361
+      "sprite": 364
     },
     {
       "id": "trident",
       "name": "Trident",
       "aliases": [],
       "article": "Trident",
-      "sprite": 362
+      "sprite": 365
     },
     {
       "id": "tropical-fish",
       "name": "Tropical Fish",
       "aliases": [],
       "article": "Tropical Fish",
-      "sprite": 363
+      "sprite": 366
     },
     {
       "id": "tropical-fish-spawn-egg",
       "name": "Tropical Fish Spawn Egg",
       "aliases": [],
       "article": "Tropical Fish Spawn Egg",
-      "sprite": 364
+      "sprite": 367
     },
     {
       "id": "turtle-scute",
       "name": "Turtle Scute",
       "aliases": [],
       "article": "Turtle Scute",
-      "sprite": 365
+      "sprite": 368
     },
     {
       "id": "turtle-shell",
       "name": "Turtle Shell",
       "aliases": [],
       "article": "Turtle Shell",
-      "sprite": 366
+      "sprite": 369
     },
     {
       "id": "turtle-spawn-egg",
       "name": "Turtle Spawn Egg",
       "aliases": [],
       "article": "Turtle Spawn Egg",
-      "sprite": 367
+      "sprite": 370
     },
     {
       "id": "vex-spawn-egg",
       "name": "Vex Spawn Egg",
       "aliases": [],
       "article": "Vex Spawn Egg",
-      "sprite": 368
+      "sprite": 371
     },
     {
       "id": "villager-spawn-egg",
       "name": "Villager Spawn Egg",
       "aliases": [],
       "article": "Villager Spawn Egg",
-      "sprite": 369
+      "sprite": 372
     },
     {
       "id": "vindicator-spawn-egg",
       "name": "Vindicator Spawn Egg",
       "aliases": [],
       "article": "Vindicator Spawn Egg",
-      "sprite": 370
+      "sprite": 373
     },
     {
       "id": "wandering-trader-spawn-egg",
       "name": "Wandering Trader Spawn Egg",
       "aliases": [],
       "article": "Wandering Trader Spawn Egg",
-      "sprite": 371
+      "sprite": 374
     },
     {
       "id": "warden-spawn-egg",
       "name": "Warden Spawn Egg",
       "aliases": [],
       "article": "Warden Spawn Egg",
-      "sprite": 372
+      "sprite": 375
     },
     {
       "id": "warm-ocean-ruins-map",
       "name": "Warm Ocean Ruins Map",
       "aliases": [],
       "article": "Warm Ocean Ruins Map",
-      "sprite": 373
+      "sprite": 376
     },
     {
       "id": "warped-fungus-on-a-stick",
       "name": "Warped Fungus on a Stick",
       "aliases": [],
       "article": "Warped Fungus on a Stick",
-      "sprite": 374
+      "sprite": 377
     },
     {
       "id": "water-bottle",
       "name": "Water Bottle",
       "aliases": [],
       "article": "Water Bottle",
-      "sprite": 375
+      "sprite": 378
     },
     {
       "id": "water-bucket",
       "name": "Water Bucket",
       "aliases": [],
       "article": "Water Bucket",
-      "sprite": 376
+      "sprite": 379
     },
     {
       "id": "wheat",
       "name": "Wheat",
       "aliases": [],
       "article": "Wheat",
-      "sprite": 377
+      "sprite": 380
     },
     {
       "id": "wheat-seeds",
       "name": "Wheat Seeds",
       "aliases": [],
       "article": "Wheat Seeds",
-      "sprite": 378
+      "sprite": 381
     },
     {
       "id": "wind-charge",
       "name": "Wind Charge",
       "aliases": [],
       "article": "Wind Charge",
-      "sprite": 379
+      "sprite": 382
     },
     {
       "id": "witch-spawn-egg",
       "name": "Witch Spawn Egg",
       "aliases": [],
       "article": "Witch Spawn Egg",
-      "sprite": 380
+      "sprite": 383
     },
     {
       "id": "wither-skeleton-spawn-egg",
       "name": "Wither Skeleton Spawn Egg",
       "aliases": [],
       "article": "Wither Skeleton Spawn Egg",
-      "sprite": 381
+      "sprite": 384
     },
     {
       "id": "wither-spawn-egg",
       "name": "Wither Spawn Egg",
       "aliases": [],
       "article": "Wither Spawn Egg",
-      "sprite": 382
+      "sprite": 385
     },
     {
       "id": "wolf-armor",
       "name": "Wolf Armor",
       "aliases": [],
       "article": "Wolf Armor",
-      "sprite": 383
+      "sprite": 386
     },
     {
       "id": "wolf-spawn-egg",
       "name": "Wolf Spawn Egg",
       "aliases": [],
       "article": "Wolf Spawn Egg",
-      "sprite": 384
+      "sprite": 387
     },
     {
       "id": "wooden-axe",
       "name": "Wooden Axe",
       "aliases": [],
       "article": "Wooden Axe",
-      "sprite": 385
+      "sprite": 388
     },
     {
       "id": "wooden-hoe",
       "name": "Wooden Hoe",
       "aliases": [],
       "article": "Wooden Hoe",
-      "sprite": 386
+      "sprite": 389
     },
     {
       "id": "wooden-pickaxe",
       "name": "Wooden Pickaxe",
       "aliases": [],
       "article": "Wooden Pickaxe",
-      "sprite": 387
+      "sprite": 390
     },
     {
       "id": "wooden-shovel",
       "name": "Wooden Shovel",
       "aliases": [],
       "article": "Wooden Shovel",
-      "sprite": 388
+      "sprite": 391
     },
     {
       "id": "wooden-spear",
       "name": "Wooden Spear",
       "aliases": [],
       "article": "Wooden Spear",
-      "sprite": 389
+      "sprite": 392
     },
     {
       "id": "wooden-sword",
       "name": "Wooden Sword",
       "aliases": [],
       "article": "Wooden Sword",
-      "sprite": 390
+      "sprite": 393
     },
     {
       "id": "woodland-mansion-map",
@@ -2901,56 +2935,56 @@
         "Woodland Mansion Explorer Map"
       ],
       "article": "Woodland Mansion Map",
-      "sprite": 391
+      "sprite": 394
     },
     {
       "id": "written-book",
       "name": "Written Book",
       "aliases": [],
       "article": "Written Book",
-      "sprite": 392
+      "sprite": 395
     },
     {
       "id": "zoglin-spawn-egg",
       "name": "Zoglin Spawn Egg",
       "aliases": [],
       "article": "Zoglin Spawn Egg",
-      "sprite": 393
+      "sprite": 396
     },
     {
       "id": "zombie-horse-spawn-egg",
       "name": "Zombie Horse Spawn Egg",
       "aliases": [],
       "article": "Zombie Horse Spawn Egg",
-      "sprite": 394
+      "sprite": 397
     },
     {
       "id": "zombie-nautilus-spawn-egg",
       "name": "Zombie Nautilus Spawn Egg",
       "aliases": [],
       "article": "Zombie Nautilus Spawn Egg",
-      "sprite": 395
+      "sprite": 398
     },
     {
       "id": "zombie-spawn-egg",
       "name": "Zombie Spawn Egg",
       "aliases": [],
       "article": "Zombie Spawn Egg",
-      "sprite": 396
+      "sprite": 399
     },
     {
       "id": "zombie-villager-spawn-egg",
       "name": "Zombie Villager Spawn Egg",
       "aliases": [],
       "article": "Zombie Villager Spawn Egg",
-      "sprite": 397
+      "sprite": 400
     },
     {
       "id": "zombified-piglin-spawn-egg",
       "name": "Zombified Piglin Spawn Egg",
       "aliases": [],
       "article": "Zombified Piglin Spawn Egg",
-      "sprite": 398
+      "sprite": 401
     }
   ]
 }

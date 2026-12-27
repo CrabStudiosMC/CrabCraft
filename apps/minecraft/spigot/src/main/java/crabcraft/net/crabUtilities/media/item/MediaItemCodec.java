@@ -27,6 +27,7 @@ import java.util.UUID;
  * continue to work after the implementation change.</p>
  */
 public final class MediaItemCodec {
+  static final String SILENT_HORN_SOUND = "crabcraft:silent";
   private static final NamespacedKey DISC_SOURCE = key("remote");
   private static final NamespacedKey DISC_VOLUME = key("volume");
   private static final NamespacedKey DISC_RANGE = key("distance");

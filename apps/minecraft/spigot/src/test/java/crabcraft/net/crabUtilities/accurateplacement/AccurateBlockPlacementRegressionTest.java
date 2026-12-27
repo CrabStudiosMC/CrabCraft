@@ -1,5 +1,8 @@
 package crabcraft.net.crabUtilities.accurateplacement;
 
+import io.netty.buffer.Unpooled;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.FriendlyByteBuf;
 import org.bukkit.Axis;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
@@ -11,16 +14,14 @@ import org.bukkit.block.data.type.Comparator;
 import org.bukkit.block.data.type.Repeater;
 import org.bukkit.block.data.type.Stairs;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.player.PlayerRegisterChannelEvent;
 
-import java.io.ByteArrayInputStream;
-import java.io.DataInputStream;
-import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -265,17 +266,26 @@ final class AccurateBlockPlacementRegressionTest {
                 "stair shape was calculated before the requested top half");
     }
 
-    private static void carpetPayloadsHaveTheExpectedWireShape() throws Exception {
-        ByteArrayInputStream helloBytes = new ByteArrayInputStream(AccurateBlockPlacementManager.helloPayload());
-        check(readVarInt(helloBytes) == 69, "Carpet hello protocol version changed");
-        check(readString(helloBytes).equals("CRABUTILITIES-ABP"), "Carpet hello server id changed");
-        check(helloBytes.available() == 0, "Carpet hello has trailing bytes");
+    private static void carpetPayloadsHaveTheExpectedWireShape() {
+        CompoundTag hello = readCarpetPayload(AccurateBlockPlacementManager.helloPayload());
+        check(hello.keySet().equals(Set.of("69")), "Carpet hello must be keyed by the HI string");
+        check(hello.getStringOr("69", "").equals("CRABUTILITIES-ABP"), "Carpet hello server id changed");
+
+        var passiveHello = AccurateBlockPlacementPaperIntegration.passiveHello();
+        check(passiveHello.id().toString().equals("carpet:hello"), "passive client sees the wrong channel");
+        check(hello.equals(readCarpetPayload(passiveHello.data())), "passive client sees a different Carpet hello");
 
         assertRulePayload(AccurateBlockPlacementManager.rulesPayload(true), "true");
         assertRulePayload(AccurateBlockPlacementManager.rulesPayload(false), "false");
     }
 
     private static void lifecycleKeepsScrubbingAndShutdownAdvertisementOrdered() throws Exception {
+        EventHandler register = AccurateBlockPlacementManager.class
+                .getDeclaredMethod("onPlayerRegisterChannel", PlayerRegisterChannelEvent.class)
+                .getAnnotation(EventHandler.class);
+        check(register != null && register.priority() == EventPriority.MONITOR,
+                "clients registering carpet:hello after joining need a registration handler");
+
         String source = Files.readString(Path.of(
                 "src/main/java/crabcraft/net/crabUtilities/accurateplacement/AccurateBlockPlacementManager.java"));
 
@@ -302,24 +312,28 @@ final class AccurateBlockPlacementRegressionTest {
                 "shutdown no longer permits a clean subsequent lifecycle");
     }
 
-    private static void assertRulePayload(byte[] payload, String expectedValue) throws Exception {
-        ByteArrayInputStream ruleBytes = new ByteArrayInputStream(payload);
-        check(readVarInt(ruleBytes) == 1, "Carpet rules message type changed");
-        DataInputStream data = new DataInputStream(ruleBytes);
-        check(data.readUnsignedByte() == 10, "Carpet rules root is not an NBT compound");
-
-        Map<String, String> tags = new LinkedHashMap<>();
-        int type;
-        while ((type = data.readUnsignedByte()) != 0) {
-            check(type == 8, "Carpet rule contains a non-string NBT tag");
-            tags.put(data.readUTF(), data.readUTF());
+    private static CompoundTag readCarpetPayload(byte[] payload) {
+        FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.wrappedBuffer(payload));
+        try {
+            CompoundTag message = buffer.readNbt();
+            check(message != null, "Carpet payload is missing its root NBT compound");
+            check(!buffer.isReadable(), "Carpet payload has trailing bytes");
+            return message;
+        } finally {
+            buffer.release();
         }
-        check(tags.equals(Map.of(
-                        "Value", expectedValue,
-                        "Manager", "carpet",
-                        "Rule", "accurateBlockPlacement")),
+    }
+
+    private static void assertRulePayload(byte[] payload, String expectedValue) {
+        CompoundTag message = readCarpetPayload(payload);
+        check(message.keySet().equals(Set.of("Rules")), "Carpet rules message has the wrong envelope");
+        CompoundTag rules = message.getCompound("Rules").orElseThrow();
+        check(rules.keySet().equals(Set.of("accurateBlockPlacement")), "unexpected advertised Carpet rules");
+        CompoundTag rule = rules.getCompound("accurateBlockPlacement").orElseThrow();
+        check(rule.getStringOr("Value", "").equals(expectedValue)
+                        && rule.getStringOr("Manager", "").equals("carpet")
+                        && rule.getStringOr("Rule", "").equals("accurateBlockPlacement"),
                 "Carpet accurateBlockPlacement rule payload changed");
-        check(data.available() == 0, "Carpet rules payload has trailing bytes");
     }
 
     private static void configIsDisabledByDefault() throws Exception {
@@ -337,26 +351,6 @@ final class AccurateBlockPlacementRegressionTest {
                         "mod-protocols.accurate-block-placement.air-placement.candles",
                         true),
                 "unsupported candle placement is not disabled by default");
-    }
-
-    private static int readVarInt(ByteArrayInputStream input) {
-        int value = 0;
-        int position = 0;
-        int current;
-        do {
-            current = input.read();
-            check(current >= 0 && position < 32, "invalid VarInt");
-            value |= (current & 0x7F) << position;
-            position += 7;
-        } while ((current & 0x80) != 0);
-        return value;
-    }
-
-    private static String readString(ByteArrayInputStream input) throws IOException {
-        int length = readVarInt(input);
-        byte[] bytes = input.readNBytes(length);
-        check(bytes.length == length, "truncated string");
-        return new String(bytes, StandardCharsets.UTF_8);
     }
 
     private static Block block(int x, int y, int z) {

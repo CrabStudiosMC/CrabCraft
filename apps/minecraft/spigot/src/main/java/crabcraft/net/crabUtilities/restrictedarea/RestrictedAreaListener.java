@@ -29,11 +29,13 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockDamageEvent;
+import org.bukkit.event.block.BlockFadeEvent;
 import org.bukkit.event.block.BlockFertilizeEvent;
 import org.bukkit.event.block.BlockIgniteEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.SignChangeEvent;
 import org.bukkit.event.entity.AreaEffectCloudApplyEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityMountEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
@@ -79,6 +81,7 @@ public final class RestrictedAreaListener implements Listener {
 
     private final CrabUtilities plugin;
     private final VerificationReminder reminder = new VerificationReminder();
+    private final BrittleIceProtection brittleIce = new BrittleIceProtection();
     private volatile RestrictedAreaSettings settings = RestrictedAreaSettings.disabled();
 
     public RestrictedAreaListener(final CrabUtilities plugin) {
@@ -109,12 +112,24 @@ public final class RestrictedAreaListener implements Listener {
         reminder.forget(event.getPlayer().getUniqueId());
     }
 
-    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.LOWEST)
     public void onInteract(final PlayerInteractEvent event) {
         if (!isRestricted(event.getPlayer())) {
             return;
         }
         final Action action = event.getAction();
+        // An air click already denies block interaction, but item use can still
+        // go ahead. On 26.4.1 IceBallItem consumes the stack and awards a use
+        // even if ProjectileLaunchEvent is cancelled. Deny it before use().
+        if (action.isRightClick() && event.getMaterial() == Material.ICE_BALL) {
+            event.setUseInteractedBlock(Event.Result.DENY);
+            if (event.useItemInHand() != Event.Result.DENY) {
+                event.setUseItemInHand(Event.Result.DENY);
+                remind(event.getPlayer());
+            }
+            return;
+        }
+        if (event.useInteractedBlock() == Event.Result.DENY) return;
         if (action == Action.PHYSICAL) {
             // Prevent pressure plates and farmland trampling without spamming people who walk over them.
             event.setUseInteractedBlock(Event.Result.DENY);
@@ -147,6 +162,20 @@ public final class RestrictedAreaListener implements Listener {
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onBlockBreak(final BlockBreakEvent event) {
         cancel(event, event.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onBrittleIceCrack(final EntityChangeBlockEvent event) {
+        // For ages 0–2 Paper reports the stepping entity, including mobs.
+        if (event.getBlock().getType() != Material.BRITTLE_ICE) return;
+        brittleIce.clearPropagation();
+        if (event.getEntity() instanceof Player player) cancelSilently(event, player);
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onBrittleIceFade(final BlockFadeEvent event) {
+        if (settings.enabled() && event.getBlock().getType() == Material.BRITTLE_ICE
+                && brittleIce.protects(event, this::isRestricted)) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)

@@ -55,9 +55,17 @@ public final class MediaFeature {
       warn("Failed to create media data directory {}", feature.dataFolder.getAbsolutePath());
     }
     LegacyMediaMigration.run(feature.javaPlugin, feature.dataFolder);
-    Thread provisioner = new Thread(
-      AudioEngine.getInstance()::provision,
-      "CrabUtilities-MediaInit");
+    Thread provisioner = new Thread(() -> {
+      AudioEngine.getInstance().provision();
+      // Spawn chunks can load before this plugin, voice chat or the audio
+      // binaries are ready. Catch up once all three have started.
+      VoiceMediaRegistry.getInstance().whenAttached(() -> {
+        if (!javaPlugin.isEnabled()) return;
+        javaPlugin.getServer().getScheduler().runTask(javaPlugin, () -> {
+          if (feature.enabled) JukeboxPlaybackListener.resumeLoadedPlaylists();
+        });
+      });
+    }, "CrabUtilities-MediaInit");
     provisioner.setDaemon(true);
     provisioner.start();
     feature.audioStarted = true;
@@ -67,9 +75,15 @@ public final class MediaFeature {
       return;
     }
 
+    try {
+      feature.packetEventsRegistration = JukeboxPacketFilter.install();
+    } catch (LinkageError | RuntimeException exception) {
+      warn("Disc and horn interactions disabled. Shared audio remains available. PacketEvents error: {}",
+        exception.getMessage());
+      return;
+    }
     feature.registerEvents();
     feature.registerCommands();
-    feature.packetEventsRegistration = JukeboxPacketFilter.install();
     feature.enabled = true;
 
     info("Crab Utilities media feature enabled");

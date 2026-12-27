@@ -41,8 +41,6 @@ import crabcraft.net.crabUtilities.velocity.db.LoginStreakService;
 import crabcraft.net.crabUtilities.velocity.litebans.LiteBansInfractionService;
 import crabcraft.net.crabUtilities.velocity.litebans.PunishmentEventPublisher;
 import crabcraft.net.crabUtilities.velocity.update.UpdateService;
-import net.luckperms.api.LuckPerms;
-import net.luckperms.api.LuckPermsProvider;
 import org.slf4j.Logger;
 
 import java.nio.file.Path;
@@ -59,7 +57,10 @@ import java.util.concurrent.TimeUnit;
         version = BuildInfo.VERSION,
         url = "https://www.crabcraft.net",
         authors = {"Max"},
-        dependencies = {@Dependency(id = "litebans", optional = true)}
+        dependencies = {
+                @Dependency(id = "litebans", optional = true),
+                @Dependency(id = "luckperms", optional = true)
+        }
 )
 public class CrabUtilitiesVelocity {
 
@@ -99,7 +100,6 @@ public class CrabUtilitiesVelocity {
     private volatile TagService tagService;
     private LiteBansInfractionService liteBansInfractionService;
     private PunishmentEventPublisher punishmentEventPublisher;
-    private LuckPerms luckPerms;
     private volatile ExecutorService databaseExecutor;
     private final Object lifecycleLock = new Object();
 
@@ -124,14 +124,6 @@ public class CrabUtilitiesVelocity {
             config.getDbUrl(), config.getDbUsername(), config.getDbPassword(), logger
         );
         initialiseDatabaseServices(config);
-
-        try {
-            this.luckPerms = LuckPermsProvider.get();
-            logger.info("LuckPerms API connected.");
-        } catch (IllegalStateException e) {
-            logger.warn("LuckPerms not available — alt whitelist checks disabled.", e);
-            this.luckPerms = null;
-        }
 
         startRuntimeConsumers(config);
         this.chatBridge = new VelocityChatBridge(this);
@@ -242,8 +234,7 @@ public class CrabUtilitiesVelocity {
                 new DiscordWebhook(config.getStaffChatDiscordWebhookUrl(), logger);
 
         this.loginStreakPublisher = new LoginStreakPublisher(this, config);
-        this.punishmentEventPublisher = new PunishmentEventPublisher(this, config);
-        this.punishmentEventPublisher.start();
+        startPunishmentPublisher(config);
 
         PlayerSettingsRepository settingsRepository =
                 new PlayerSettingsRepository(pgWriter.getDataSource(), logger);
@@ -287,6 +278,22 @@ public class CrabUtilitiesVelocity {
         }
     }
 
+    void startPunishmentPublisher(VelocityConfig config) {
+        // The publisher's event listener extends a LiteBans class. Loading it
+        // without that API fails before the registration fallback can run.
+        if (!server.getPluginManager().isLoaded("litebans")) {
+            logger.info("LiteBans is absent. Punishment event publishing is disabled.");
+            return;
+        }
+        try {
+            punishmentEventPublisher = new PunishmentEventPublisher(this, config);
+        } catch (LinkageError error) {
+            logger.warn("LiteBans events are unavailable. Punishment event publishing is disabled.", error);
+            return;
+        }
+        punishmentEventPublisher.start();
+    }
+
     public ProxyServer getServer() { return server; }
     public Logger getLogger() { return logger; }
     public Path getDataDirectory() { return dataDirectory; }
@@ -314,7 +321,6 @@ public class CrabUtilitiesVelocity {
     public TagService getTagService() { return tagService; }
     public VanishManager getVanishManager() { return vanishManager; }
     public LiteBansInfractionService getLiteBansInfractionService() { return liteBansInfractionService; }
-    public LuckPerms getLuckPerms() { return luckPerms; }
     public CallManager getCallManager() { return callManager; }
 
     public boolean runDatabaseTask(String taskName, Runnable task) {

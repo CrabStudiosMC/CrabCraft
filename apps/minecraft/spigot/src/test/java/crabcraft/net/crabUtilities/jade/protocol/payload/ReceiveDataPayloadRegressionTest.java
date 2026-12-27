@@ -19,6 +19,7 @@ final class ReceiveDataPayloadRegressionTest {
 
         check(ReceiveDataPayload.prepareForSend(response, identity) == response,
                 "a normal Jade response was unnecessarily copied or trimmed");
+        check(!response.contains("JadeDataTooLarge"), "a complete response was marked as truncated");
     }
 
     private static void trimsOversizedProviderData() {
@@ -30,8 +31,10 @@ final class ReceiveDataPayloadRegressionTest {
 
         check(prepared.sizeInBytes() <= ReceiveDataPayload.MAX_SIZE,
                 "oversized Jade provider data was not brought under the protocol limit");
+        check(prepared.getBooleanOr("JadeDataTooLarge", false),
+                "a truncated response did not notify the Jade client");
         checkBlockIdentity(prepared);
-        check(response.contains("minecraft:item_storage"),
+        check(response.contains("minecraft:item_storage") && !response.contains("JadeDataTooLarge"),
                 "preparing a response mutated the provider's original NBT");
     }
 
@@ -61,8 +64,11 @@ final class ReceiveDataPayloadRegressionTest {
 
         CompoundTag prepared = ReceiveDataPayload.prepareForSend(response, identity);
 
-        check(prepared.keySet().equals(identity.keySet()),
-                "an irreducibly oversized response did not fall back to target identity");
+        CompoundTag expected = identity.copy();
+        expected.putBoolean("JadeDataTooLarge", true);
+        check(prepared.equals(expected),
+                "an irreducibly oversized response did not retain just target identity and a truncation warning");
+        check(!identity.contains("JadeDataTooLarge"), "the fallback mutated the target identity");
         checkBlockIdentity(prepared);
     }
 
@@ -78,6 +84,8 @@ final class ReceiveDataPayloadRegressionTest {
                 "oversized entity data was not brought under the protocol limit");
         check(prepared.getIntOr("EntityId", 0) == 42,
                 "Jade response lost its entity identity");
+        check(prepared.getBooleanOr("JadeDataTooLarge", false),
+                "a truncated entity response did not notify the Jade client");
     }
 
     private static CompoundTag blockIdentity() {

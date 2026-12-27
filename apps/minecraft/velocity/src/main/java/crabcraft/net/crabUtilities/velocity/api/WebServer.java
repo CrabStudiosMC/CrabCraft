@@ -300,7 +300,8 @@ public class WebServer {
             + "\"fall_distance_m\":{\"type\":\"number\"},\"total_distance_m\":{\"type\":\"number\"},"
             + "\"mob_kills\":{\"type\":\"integer\"},\"player_kills\":{\"type\":\"integer\"},\"deaths\":{\"type\":\"integer\"},"
             + "\"damage_dealt\":{\"type\":\"integer\"},\"damage_taken\":{\"type\":\"integer\"},"
-            + "\"total_blocks_mined\":{\"type\":\"integer\"},\"total_blocks_placed\":{\"type\":\"integer\"},"
+            + "\"total_blocks_mined\":{\"type\":\"integer\"},"
+            + "\"total_blocks_placed\":{\"type\":\"integer\",\"description\":\"Estimated from minecraft:used counts for vanilla block items.\"},"
             + "\"total_items_crafted\":{\"type\":\"integer\"},\"total_items_broken\":{\"type\":\"integer\"},"
             + "\"jumps\":{\"type\":\"integer\"},\"animals_bred\":{\"type\":\"integer\"},\"fish_caught\":{\"type\":\"integer\"},"
             + "\"villagers_traded\":{\"type\":\"integer\"},\"enchantments\":{\"type\":\"integer\"},\"times_slept\":{\"type\":\"integer\"},"
@@ -1054,7 +1055,8 @@ public class WebServer {
                         sendError(exchange, 404, "no current season");
                         return;
                     }
-                    sendJson(exchange, GSON.toJson(result));
+                    // Preserve explicit completed_at nulls for unfinished progress.
+                    sendJson(exchange, result.toString());
                     return;
                 }
 
