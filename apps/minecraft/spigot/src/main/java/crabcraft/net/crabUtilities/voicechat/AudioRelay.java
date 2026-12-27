@@ -143,7 +143,7 @@ class AudioRelay {
         if (!isRelayPayload(opus)) return;
 
         String route = localRoute.apply(speakerId);
-        if (!thisBackend.equals(VoiceMessages.routeBackend(route))) return;
+        if (!VoiceMessages.routeFrom(route, thisBackend)) return;
         byte[] frame = VoiceMessages.encodeAudioFrame(route, speakerId,
                 packet.isWhispering(), opus);
         if (stopQuittingPacket(event, speakerId)) return;
@@ -173,21 +173,18 @@ class AudioRelay {
      * StaticAudioChannel for local listeners.
      */
     void onAudioFrame(UUID groupId, byte[] data) {
-        if (api == null) return;
+        if (api == null || membership.getLocalMembers(groupId).isEmpty()) return;
         VoiceMessages.AudioFrame frame;
         try {
-            frame = VoiceMessages.decodeAudioFrame(data);
+            frame = VoiceMessages.decodeRemoteFrame(data, thisBackend);
         } catch (Exception e) {
             logger.fine(() -> "Skipping malformed audio frame on " + groupId + ": " + e.getMessage());
             return;
         }
-        // Don't replay our own frames
-        if (thisBackend.equals(VoiceMessages.routeBackend(frame.route()))) return;
+        if (frame == null) return;
         // A locally connected player is routed natively. This also prevents a
         // late frame from their previous backend re-poisoning the sequence.
         if (api.getConnectionOf(frame.speaker()) != null) return;
-        Set<UUID> localTargets = membership.getLocalMembers(groupId);
-        if (localTargets.isEmpty()) return;
         // Single-writer guarantee: only the speaker's actual current
         // home backend (per Velocity) is allowed to publish for them.
         if (!isAuthoritativeOrigin(frame.speaker(), frame.route())) return;
@@ -218,9 +215,8 @@ class AudioRelay {
             if (api.getConnectionOf(frame.speaker()) != null
                     || channels.get(frame.speaker()) != entry) return;
 
-            // Refresh targets every frame — cheap, and avoids stale state when
-            // a local listener leaves the group mid-conversation.
-            syncTargets(entry, localTargets);
+            Set<UUID> localTargets = membership.getLocalMembers(groupId);
+            if (localTargets.isEmpty() || !syncTargets(entry, localTargets)) return;
             entry.lastUsed = System.currentTimeMillis();
             try {
                 byte[] opus = frame.opus();
@@ -350,7 +346,7 @@ class AudioRelay {
         sendLocalReset(speakerId, membership.getLocalMembers(groupId));
 
         String route = localRoute.apply(speakerId);
-        if (thisBackend.equals(VoiceMessages.routeBackend(route))) {
+        if (VoiceMessages.routeFrom(route, thisBackend)) {
             bus.publishAudio(groupId, speakerId,
                     VoiceMessages.encodeAudioFrame(
                             route, speakerId, false, new byte[0]),
@@ -391,23 +387,25 @@ class AudioRelay {
         }
     }
 
-    private void syncTargets(ChannelEntry entry, Set<UUID> wantedPlayerIds) {
-        if (entry.currentTargets.equals(wantedPlayerIds)) return;
-        Set<UUID> added = new java.util.HashSet<>();
+    private boolean syncTargets(ChannelEntry entry, Set<UUID> wantedPlayerIds) {
+        if (entry.currentTargets == wantedPlayerIds) return true;
+        // A missing connection must be retried next frame, even if its UUID stayed the same.
+        entry.currentTargets = Set.of();
         try {
             entry.channel.clearTargets();
+            int added = 0;
             for (UUID id : wantedPlayerIds) {
-                VoicechatConnection conn = api.getConnectionOf(id);
-                if (conn == null) continue;
-                entry.channel.addTarget(conn);
-                added.add(id);
+                VoicechatConnection connection = api.getConnectionOf(id);
+                if (connection == null) continue;
+                entry.channel.addTarget(connection);
+                added++;
             }
+            if (added == wantedPlayerIds.size()) entry.currentTargets = wantedPlayerIds;
+            return added > 0;
         } catch (Exception e) {
             logger.warning("Failed to sync audio targets: " + e.getMessage());
+            return false;
         }
-        // Track only successful additions so a transient null lookup is
-        // retried on the next frame.
-        entry.currentTargets = Set.copyOf(added);
     }
 
     private boolean isAuthoritativeOrigin(UUID speakerId, String claimedRoute) {

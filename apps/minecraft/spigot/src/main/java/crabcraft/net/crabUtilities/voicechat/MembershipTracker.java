@@ -2,68 +2,49 @@ package crabcraft.net.crabUtilities.voicechat;
 
 import de.maxhenkel.voicechat.api.events.PlayerDisconnectedEvent;
 
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Tracks LOCAL group membership on this backend. AudioRelay uses
- * {@link #getLocalMembers} to populate the targets of an inbound
- * cross-server audio channel.
- *
- * <p>No cross-backend pub/sub: each backend independently observes its
- * own SVC events (this is enough because the only consumer is the local
- * audio-fanout, which only needs local players).
- */
-class MembershipTracker {
-
-    /** groupId -> local player UUIDs in that group. */
+/** Publish immutable local rosters on membership changes. Audio readers reuse them for every frame. */
+final class MembershipTracker {
     private final Map<UUID, Set<UUID>> groupMembers = new ConcurrentHashMap<>();
+    private final Map<UUID, UUID> playerGroups = new HashMap<>();
 
-    /**
-     * Replaces the player's locally committed group and returns the previous
-     * group. SVC can move directly from A to B without a LeaveGroupEvent, so
-     * player membership must be single-valued.
-     */
+    /** SVC can move directly between groups without a leave event. */
     synchronized UUID setLocalGroup(UUID playerId, UUID groupId) {
-        UUID previous = getLocalGroupOf(playerId);
-        for (UUID existingGroupId : Set.copyOf(groupMembers.keySet())) {
-            if (groupId == null || !existingGroupId.equals(groupId)) {
-                removeLocal(existingGroupId, playerId);
-            }
+        UUID previous = playerGroups.get(playerId);
+        if (Objects.equals(previous, groupId)) return previous;
+        if (previous != null) {
+            Set<UUID> remaining = new HashSet<>(groupMembers.get(previous));
+            remaining.remove(playerId);
+            if (remaining.isEmpty()) groupMembers.remove(previous);
+            else groupMembers.put(previous, Set.copyOf(remaining));
         }
-        if (groupId != null) {
-            groupMembers
-                    .computeIfAbsent(groupId, ignored -> ConcurrentHashMap.newKeySet())
-                    .add(playerId);
+        if (groupId == null) {
+            playerGroups.remove(playerId);
+        } else {
+            playerGroups.put(playerId, groupId);
+            Set<UUID> members = new HashSet<>(getLocalMembers(groupId));
+            members.add(playerId);
+            groupMembers.put(groupId, Set.copyOf(members));
         }
         return previous;
     }
 
-    synchronized void onPlayerDisconnect(PlayerDisconnectedEvent event) {
-        UUID playerId = event.getPlayerUuid();
-        for (UUID groupId : Set.copyOf(groupMembers.keySet())) {
-            removeLocal(groupId, playerId);
-        }
-    }
-
-    private void removeLocal(UUID groupId, UUID playerId) {
-        Set<UUID> members = groupMembers.get(groupId);
-        if (members == null) return;
-        members.remove(playerId);
-        if (members.isEmpty()) groupMembers.remove(groupId);
+    void onPlayerDisconnect(PlayerDisconnectedEvent event) {
+        setLocalGroup(event.getPlayerUuid(), null);
     }
 
     Set<UUID> getLocalMembers(UUID groupId) {
-        Set<UUID> members = groupMembers.get(groupId);
-        return members == null ? Set.of() : Set.copyOf(members);
+        return groupMembers.getOrDefault(groupId, Set.of());
     }
 
     synchronized UUID getLocalGroupOf(UUID playerId) {
-        for (Map.Entry<UUID, Set<UUID>> entry : groupMembers.entrySet()) {
-            if (entry.getValue().contains(playerId)) return entry.getKey();
-        }
-        return null;
+        return playerGroups.get(playerId);
     }
 }

@@ -1,5 +1,6 @@
 package crabcraft.net.crabUtilities.bingo;
 
+import crabcraft.net.crabUtilities.redis.RedisPools;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
@@ -11,7 +12,6 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.JedisPool;
-import redis.clients.jedis.JedisPoolConfig;
 
 import java.time.Instant;
 import java.util.List;
@@ -67,13 +67,7 @@ public final class BingoManager {
 
     public void start() {
         if (!enabled) return;
-        String host = plugin.getConfig().getString("redis.host", "localhost");
-        int port = plugin.getConfig().getInt("redis.port", 6379);
-        String password = plugin.getConfig().getString("redis.password", "");
-        JedisPoolConfig poolConfig = new JedisPoolConfig();
-        jedisPool = password == null || password.isEmpty()
-                ? new JedisPool(poolConfig, host, port, 2_000)
-                : new JedisPool(poolConfig, host, port, 2_000, password);
+        jedisPool = RedisPools.open(plugin.getConfig(), 8);
         HardBingoListener cardOneDetector = new HardBingoListener(
                 plugin, this::isTracking, this::complete, this::logHornProgress);
         BingoCardTwoListener cardTwoDetector = new BingoCardTwoListener(

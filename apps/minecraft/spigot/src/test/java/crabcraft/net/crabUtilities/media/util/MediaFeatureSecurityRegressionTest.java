@@ -3,6 +3,7 @@ package crabcraft.net.crabUtilities.media.util;
 import crabcraft.net.crabUtilities.CrabUtilities;
 import crabcraft.net.crabUtilities.media.MediaFeature;
 import crabcraft.net.crabUtilities.media.audio.AudioCapacityRegressionAssertions;
+import crabcraft.net.crabUtilities.media.file.MediaConfig;
 import crabcraft.net.crabUtilities.media.source.MediaSourceKind;
 import org.bukkit.configuration.file.YamlConfiguration;
 
@@ -11,10 +12,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Set;
 
 public final class MediaFeatureSecurityRegressionTest {
-  private static final String YOUTUBE_FILTER =
-    "https?:\\/\\/(?:www\\.youtube\\.com\\/watch\\?v=|youtu\\.be\\/).+";
-  private static final String SOUNDCLOUD_FILTER = "https?:\\/\\/soundcloud\\.com\\/[^\\s]+";
-
   public static void main(String[] args) throws Exception {
     verifyProviderMatchesWholeUrl();
     verifyPermissionDefaults();
@@ -25,17 +22,26 @@ public final class MediaFeatureSecurityRegressionTest {
     AudioCapacityRegressionAssertions.verify();
   }
 
-  private static void verifyProviderMatchesWholeUrl() {
-    check(MediaSourceKind.matchesEntireSource("https://www.youtube.com/watch?v=abc", YOUTUBE_FILTER),
+  private static void verifyProviderMatchesWholeUrl() throws Exception {
+    YamlConfiguration yaml = loadMedia();
+    MediaConfig config = MediaConfig.load(yaml);
+    check(MediaSourceKind.classify("https://www.youtube.com/watch?v=abc", config) == MediaSourceKind.YOUTUBE,
       "valid YouTube URLs must remain publicly classifiable");
-    check(MediaSourceKind.matchesEntireSource("https://soundcloud.com/artist/track", SOUNDCLOUD_FILTER),
+    check(MediaSourceKind.classify("https://youtu.be/abc", config) == MediaSourceKind.YOUTUBE,
+      "short YouTube links must remain publicly classifiable");
+    check(MediaSourceKind.classify("https://soundcloud.com/artist/track", config) == MediaSourceKind.SOUNDCLOUD,
       "valid SoundCloud URLs must remain publicly classifiable");
-    check(!MediaSourceKind.matchesEntireSource(
-        "http://127.0.0.1/?next=https://www.youtube.com/watch?v=abc", YOUTUBE_FILTER),
-      "a YouTube-looking substring classified an internal HTTP URL as YouTube");
-    check(!MediaSourceKind.matchesEntireSource(
-        "http://169.254.169.254/https://soundcloud.com/artist/track", SOUNDCLOUD_FILTER),
-      "a SoundCloud-looking substring classified an internal HTTP URL as SoundCloud");
+    check(MediaSourceKind.classify("http://127.0.0.1/?next=https://www.youtube.com/watch?v=abc", config)
+        == MediaSourceKind.HTTP, "a YouTube-looking substring classified an internal HTTP URL as YouTube");
+    check(MediaSourceKind.classify("http://169.254.169.254/https://soundcloud.com/artist/track", config)
+        == MediaSourceKind.HTTP, "a SoundCloud-looking substring classified an internal HTTP URL as SoundCloud");
+    yaml.set("media.creation.remote.youtube.filter", "[");
+    yaml.set("media.horns.cache.enabled", false);
+    MediaConfig reloaded = MediaConfig.load(yaml);
+    check(MediaSourceKind.classify("https://youtu.be/abc", reloaded) == MediaSourceKind.HTTP,
+      "invalid provider regex granted public creation");
+    check(reloaded.horns().cacheSize() == 0 && config.horns().cacheSize() == 50,
+      "reload mutated the previous settings or ignored cache disable");
   }
 
   private static void verifyPermissionDefaults() throws Exception {
@@ -58,14 +64,18 @@ public final class MediaFeatureSecurityRegressionTest {
       "Crab Utilities must not advertise the removed standalone plugin identity");
   }
 
-  private static void verifyMessagesAreNotConfigurable() throws Exception {
+  private static YamlConfiguration loadMedia() throws Exception {
     YamlConfiguration config = new YamlConfiguration();
     try (InputStream input = MediaFeatureSecurityRegressionTest.class
       .getClassLoader().getResourceAsStream("modules/media.yml")) {
       check(input != null, "bundled modules/media.yml is missing");
       config.loadFromString(new String(input.readAllBytes(), StandardCharsets.UTF_8));
     }
-    check(!config.contains("media.messages"),
+    return config;
+  }
+
+  private static void verifyMessagesAreNotConfigurable() throws Exception {
+    check(!loadMedia().contains("media.messages"),
       "media messages remain configurable in the bundled config");
   }
 

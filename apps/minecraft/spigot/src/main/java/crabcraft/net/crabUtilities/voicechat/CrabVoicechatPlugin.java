@@ -545,7 +545,16 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
     }
 
     private void reconcileMembership(UUID playerId) {
-        if (api == null || membership == null || bus == null) return;
+        if (api == null) return;
+        if (membership == null || bus == null) {
+            // Local group changes still reach CrabFM when the Redis bridge is disabled.
+            if (lofiStreamPlayer != null) {
+                VoicechatConnection connection = api.getConnectionOf(playerId);
+                if (connection == null) lofiStreamPlayer.removeTarget(playerId);
+                else lofiStreamPlayer.reconcileTarget(connection);
+            }
+            return;
+        }
         synchronized (membership) {
             // A queued join/leave reconciliation can run after SVC's
             // disconnect event. Treat the session map as the cancellation

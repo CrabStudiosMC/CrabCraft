@@ -19,6 +19,14 @@ public final class BlockItemsRegressionTest {
                 .filter(BlockItem.class::isInstance)
                 .map(item -> Objects.requireNonNull(BuiltInRegistries.ITEM.getKey(item)).toString())
                 .sorted().toList();
+        if (SharedConstants.getProtocolVersion() == 777) {
+            if (args.length > 1) throw new AssertionError("Regenerate the shared catalogue with Paper 26.4.1");
+            var catalogue = new GsonBuilder().create().fromJson(Files.readString(Path.of(args[0])), String[].class);
+            if (!java.util.Set.of(catalogue).containsAll(ids)) {
+                throw new AssertionError("The shared block catalogue is missing a 26.3 block item");
+            }
+            return;
+        }
         if (!ids.contains("minecraft:snow_bricks") || ids.contains("minecraft:ice_ball")) {
             throw new AssertionError("Unexpected block item registry");
         }

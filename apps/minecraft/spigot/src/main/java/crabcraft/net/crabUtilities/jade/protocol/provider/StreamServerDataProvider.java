@@ -4,12 +4,14 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
+import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.codec.StreamCodec;
 import org.jetbrains.annotations.Nullable;
 import crabcraft.net.crabUtilities.jade.protocol.JadeProtocol;
 import crabcraft.net.crabUtilities.jade.protocol.accessor.Accessor;
 
+import java.lang.reflect.Method;
 import java.util.Optional;
 
 public interface StreamServerDataProvider<T extends Accessor<?>, D> extends ServerDataProvider<T> {
@@ -40,11 +42,31 @@ public interface StreamServerDataProvider<T extends Accessor<?>, D> extends Serv
         // Custom names may contain hover items or entities unknown to older
         // registries. Keep the visible text and styling, including siblings.
         var result = Component.empty();
-        name.visitWithoutResult((style, text) -> {
+        FormattedText.StyledContentConsumer<Object> append = (style, text) -> {
             result.append(Component.literal(text).setStyle(style.withHoverEvent(null)));
             return Optional.empty();
-        }, Style.EMPTY);
+        };
+        try {
+            NameVisitor.VISIT.invoke(name, append, Style.EMPTY);
+        } catch (ReflectiveOperationException e) {
+            // Never send a native hover item to a translated client if the visitor fails.
+            return Component.literal(name.getString());
+        }
         return result;
+    }
+
+    /** 26.4 renamed the two-argument styled visitor and changed its return type. */
+    final class NameVisitor {
+        private static final Method VISIT = resolve();
+
+        private static Method resolve() {
+            try {
+                String method = JadeProtocol.getServerProtocol() >= 778 ? "visitWithoutResult" : "visit";
+                return FormattedText.class.getMethod(method, FormattedText.StyledContentConsumer.class, Style.class);
+            } catch (NoSuchMethodException e) {
+                throw new IllegalStateException("Unknown Minecraft styled text visitor", e);
+            }
+        }
     }
 
     @Nullable

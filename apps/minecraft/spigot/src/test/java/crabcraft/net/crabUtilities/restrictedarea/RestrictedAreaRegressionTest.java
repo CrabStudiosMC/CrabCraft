@@ -25,7 +25,7 @@ import org.bukkit.entity.Cushion;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Arrow;
 import org.bukkit.entity.EnderPearl;
-import org.bukkit.entity.IceBall;
+import org.bukkit.entity.Projectile;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
@@ -145,9 +145,6 @@ public final class RestrictedAreaRegressionTest {
             ProjectileLaunchEvent arrow = new ProjectileLaunchEvent(proxy(Arrow.class, Map.of("getShooter", player)));
             listener.onProjectileLaunch(arrow);
             check(arrow.isCancelled(), "unverified player could launch a damaging projectile");
-            ProjectileLaunchEvent iceBall = new ProjectileLaunchEvent(proxy(IceBall.class, Map.of("getShooter", player)));
-            listener.onProjectileLaunch(iceBall);
-            check(iceBall.isCancelled(), "unverified player could throw an ice ball");
             ProjectileLaunchEvent pearl = new ProjectileLaunchEvent(proxy(EnderPearl.class, Map.of("getShooter", player)));
             listener.onProjectileLaunch(pearl);
             check(!pearl.isCancelled(), "ordinary pearl travel was blocked");
@@ -159,9 +156,15 @@ public final class RestrictedAreaRegressionTest {
     }
 
     private static void verifyIceBallUse() throws Exception {
+        Material ice = Material.getMaterial("ICE_BALL");
+        if (ice == null) return; // Paper 26.3
         RestrictedAreaListener listener = listener();
         AtomicBoolean verified = new AtomicBoolean();
         Player player = player(verified, new AtomicBoolean(), new AtomicInteger(), proxy(World.class, Map.of()));
+        var type = Class.forName("org.bukkit.entity.IceBall").asSubclass(Projectile.class);
+        var launch = new ProjectileLaunchEvent(proxy(type, Map.of("getShooter", player)));
+        listener.onProjectileLaunch(launch);
+        check(launch.isCancelled(), "unverified player could throw an ice ball");
         var handler = RestrictedAreaListener.class.getMethod("onInteract", PlayerInteractEvent.class);
         check(!handler.getAnnotation(EventHandler.class).ignoreCancelled(),
                 "Paper skips air clicks when cancelled block interactions are ignored");
@@ -171,7 +174,7 @@ public final class RestrictedAreaRegressionTest {
                 verified.set(hasAccess);
                 var use = new PlayerInteractEvent(player, action, null, target, BlockFace.UP) {
                     @Override public boolean hasItem() { return true; }
-                    @Override public Material getMaterial() { return Material.ICE_BALL; }
+                    @Override public Material getMaterial() { return ice; }
                 };
                 listener.onInteract(use);
                 check(use.useItemInHand() == (hasAccess ? Event.Result.DEFAULT : Event.Result.DENY),
@@ -261,16 +264,19 @@ public final class RestrictedAreaRegressionTest {
                 proxy(Block.class, Map.of()), BlockFace.UP);
         listener.onInteract(physical);
         check(physical.useInteractedBlock() == Event.Result.DENY, "farmland/pressure plate protection was removed");
-        Block ice = proxy(Block.class, Map.of("getType", Material.BRITTLE_ICE));
-        BlockData cracked = proxy(BlockData.class, Map.of("getMaterial", Material.BRITTLE_ICE));
-        EntityChangeBlockEvent step = new EntityChangeBlockEvent(player, ice, cracked);
-        listener.onBrittleIceCrack(step);
-        check(step.isCancelled(), "unverified footsteps could crack brittle ice");
-        for (Entity allowed : new Entity[]{proxy(Entity.class, Map.of()),
-                player(new AtomicBoolean(true), new AtomicBoolean(), messages, player.getWorld())}) {
-            EntityChangeBlockEvent permitted = new EntityChangeBlockEvent(allowed, ice, cracked);
-            listener.onBrittleIceCrack(permitted);
-            check(!permitted.isCancelled(), "verified players or mobs cannot crack brittle ice");
+        Material brittle = Material.getMaterial("BRITTLE_ICE");
+        if (brittle != null) {
+            Block ice = proxy(Block.class, Map.of("getType", brittle));
+            BlockData cracked = proxy(BlockData.class, Map.of("getMaterial", brittle));
+            EntityChangeBlockEvent step = new EntityChangeBlockEvent(player, ice, cracked);
+            listener.onBrittleIceCrack(step);
+            check(step.isCancelled(), "unverified footsteps could crack brittle ice");
+            for (Entity allowed : new Entity[]{proxy(Entity.class, Map.of()),
+                    player(new AtomicBoolean(true), new AtomicBoolean(), messages, player.getWorld())}) {
+                EntityChangeBlockEvent permitted = new EntityChangeBlockEvent(allowed, ice, cracked);
+                listener.onBrittleIceCrack(permitted);
+                check(!permitted.isCancelled(), "verified players or mobs cannot crack brittle ice");
+            }
         }
         PlayerInteractEvent air = new PlayerInteractEvent(player, Action.RIGHT_CLICK_AIR, null, null, BlockFace.UP);
         Event.Result originalItemUse = air.useItemInHand();

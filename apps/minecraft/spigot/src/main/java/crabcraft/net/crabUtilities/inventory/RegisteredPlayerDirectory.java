@@ -1,13 +1,12 @@
 package crabcraft.net.crabUtilities.inventory;
 
 import crabcraft.net.crabUtilities.CrabUtilities;
+import crabcraft.net.crabUtilities.redis.RedisPools;
 import org.bukkit.Bukkit;
 import org.bukkit.scheduler.BukkitTask;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.JedisPool;
-import redis.clients.jedis.JedisPoolConfig;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -38,15 +37,7 @@ public final class RegisteredPlayerDirectory {
     }
 
     public void start() {
-        JedisPoolConfig poolConfig = new JedisPoolConfig();
-        poolConfig.setMaxTotal(2);
-        poolConfig.setMaxWait(Duration.ofMillis(1500));
-        String host = plugin.getConfig().getString("redis.host", "localhost");
-        int port = plugin.getConfig().getInt("redis.port", 6379);
-        String password = plugin.getConfig().getString("redis.password", "");
-        jedisPool = password == null || password.isEmpty()
-                ? new JedisPool(poolConfig, host, port, 2000)
-                : new JedisPool(poolConfig, host, port, 2000, password);
+        jedisPool = RedisPools.open(plugin.getConfig(), 2);
         refreshTask = Bukkit.getScheduler().runTaskTimerAsynchronously(
                 plugin, this::refresh, 0L, 20L * 60L);
     }

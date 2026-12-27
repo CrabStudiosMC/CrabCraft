@@ -4,10 +4,13 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import crabcraft.net.crabUtilities.CrabUtilities;
 import crabcraft.net.crabUtilities.NicknameComponentResolver;
+import crabcraft.net.crabUtilities.redis.RedisPools;
+import crabcraft.net.crabUtilities.redis.RedisSubscription;
 import crabcraft.net.crabUtilities.settings.PlayerSettingsService;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
@@ -17,8 +20,6 @@ import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.JedisPool;
-import redis.clients.jedis.JedisPoolConfig;
-import redis.clients.jedis.JedisPubSub;
 import redis.clients.jedis.params.XAddParams;
 
 import java.net.URI;
@@ -32,12 +33,6 @@ import java.util.regex.Pattern;
  * Formats this backend's chat and bridges it to other opted-in backends
  * over Redis pub/sub on {@code crabutilities:globalchat}.
  *
- * <p>Pool/subscriber idiom follows {@code RedisVoiceBus}: a JedisPool
- * with a 2s timeout, a daemon {@code while(!interrupted)}
- * subscriber that reconnects with a ~3s backoff and swallows
- * {@code NoClassDefFoundError} on shutdown, and async publishes via
- * {@code Bukkit.getScheduler().runTaskAsynchronously}.
- *
  * <p>Each line is rendered with MiniMessage from the configured format. Player
  * text is first parsed by {@link SafeChatMiniMessage}'s visual-only whitelist,
  * then bound through {@link Placeholder#component}. Delivery and ping sounds
@@ -49,9 +44,6 @@ public class GlobalChatService {
     private static final Pattern URL_PATTERN = Pattern.compile(
             "(?i)\\bhttps?://(?:[^\\s<>()\"']*[^\\s<>()\"'.,!?;:])");
     private final CrabUtilities plugin;
-    private final String host;
-    private final int port;
-    private final String password;
 
     private final boolean enabled;
     private final boolean gorkEnabled;
@@ -69,15 +61,11 @@ public class GlobalChatService {
     private final MiniMessage miniMessage = MiniMessage.miniMessage();
 
     private JedisPool jedisPool;
-    private JedisPubSub pubSub;
-    private Thread subscriberThread;
+    private RedisSubscription subscription;
     private volatile boolean stopped;
 
     public GlobalChatService(CrabUtilities plugin) {
         this.plugin = plugin;
-        this.host = plugin.getConfig().getString("redis.host", "localhost");
-        this.port = plugin.getConfig().getInt("redis.port", 6379);
-        this.password = plugin.getConfig().getString("redis.password", "");
 
         this.enabled = plugin.getConfig().getBoolean("global-chat.enabled", false);
         this.gorkEnabled = plugin.getConfig().getBoolean("global-chat.gork.enabled", true);
@@ -113,18 +101,12 @@ public class GlobalChatService {
             return;
         }
 
-        JedisPoolConfig poolConfig = new JedisPoolConfig();
-        poolConfig.setMaxTotal(4);
-        if (password != null && !password.isEmpty()) {
-            jedisPool = new JedisPool(poolConfig, host, port, 2000, password);
-        } else {
-            jedisPool = new JedisPool(poolConfig, host, port, 2000);
-        }
+        jedisPool = RedisPools.open(plugin.getConfig(), 4);
 
         // Servers outside global chat still need the pool when their public
         // feed is enabled, but must not display the network's global chat.
         if (enabled) {
-            startSubscriber();
+            subscription = new RedisSubscription(jedisPool, plugin.getLogger(), this::handleIncoming, CHANNEL);
         }
         plugin.getLogger().info("Chat Redis started (global=" + enabled + ", public=" + publicChatEnabled
                 + ", serverId=" + serverId + "); Redis will be retried asynchronously if unavailable.");
@@ -136,50 +118,6 @@ public class GlobalChatService {
 
     public boolean isGorkEnabled() {
         return enabled && gorkEnabled;
-    }
-
-    private void startSubscriber() {
-        pubSub = new JedisPubSub() {
-            @Override
-            public void onMessage(String channel, String message) {
-                try {
-                    handleIncoming(message);
-                } catch (Throwable t) {
-                    plugin.getLogger().fine("Global chat handler threw: " + t.getMessage());
-                }
-            }
-        };
-        subscriberThread = new Thread(() -> {
-            boolean warned = false;
-            while (!stopped && !Thread.currentThread().isInterrupted()) {
-                JedisPool pool = jedisPool;
-                if (pool == null || pool.isClosed()) break;
-                try (Jedis jedis = pool.getResource()) {
-                    if (warned) {
-                        plugin.getLogger().info("Global chat Redis subscriber reconnected.");
-                        warned = false;
-                    }
-                    jedis.subscribe(pubSub, CHANNEL);
-                } catch (NoClassDefFoundError e) {
-                    break;
-                } catch (Exception e) {
-                    if (Thread.currentThread().isInterrupted()) break;
-                    if (!warned) {
-                        plugin.getLogger().warning(
-                                "Global chat Redis subscriber unavailable; reconnecting in 3s: " + e.getMessage());
-                        warned = true;
-                    } else {
-                        plugin.getLogger().fine("Global chat subscriber disconnected: " + e.getMessage());
-                    }
-                    try { Thread.sleep(3000L); } catch (InterruptedException ie) {
-                        Thread.currentThread().interrupt();
-                        break;
-                    }
-                }
-            }
-        }, "CrabUtilities-GlobalChat");
-        subscriberThread.setDaemon(true);
-        subscriberThread.start();
     }
 
     /** Holds a rendered chat line and the local players it pinged. */
@@ -205,6 +143,8 @@ public class GlobalChatService {
     }
 
     static Component linkifyUrls(Component message) {
+        if (message instanceof TextComponent text && text.children().isEmpty()
+                && !text.content().contains("://")) return message;
         return message.replaceText(config -> config
                 .match(URL_PATTERN)
                 .replacement((match, builder) -> {
@@ -437,12 +377,7 @@ public class GlobalChatService {
 
     public void shutdown() {
         stopped = true;
-        if (pubSub != null) {
-            try { pubSub.unsubscribe(); } catch (Exception ignored) {}
-        }
-        if (subscriberThread != null) {
-            subscriberThread.interrupt();
-        }
+        if (subscription != null) subscription.close();
         if (jedisPool != null && !jedisPool.isClosed()) {
             try { jedisPool.close(); } catch (NoClassDefFoundError ignored) {}
             jedisPool = null;

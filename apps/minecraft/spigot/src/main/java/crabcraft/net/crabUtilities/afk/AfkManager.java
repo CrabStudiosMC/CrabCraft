@@ -28,7 +28,6 @@ import org.bukkit.scheduler.BukkitTask;
 import org.jetbrains.annotations.NotNull;
 
 import java.time.Duration;
-import java.util.Locale;
 import java.util.UUID;
 
 /** Cosmetic AFK status; never changes damage, movement, sleep or other gameplay. */
@@ -117,8 +116,10 @@ public final class AfkManager implements Listener, CommandExecutor {
     }
 
     static boolean isAfkCommand(String message) {
-        String label = message.split("\\s+", 2)[0].toLowerCase(Locale.ROOT);
-        return label.equals("/afk") || label.endsWith(":afk");
+        int end = 0;
+        while (end < message.length() && !Character.isWhitespace(message.charAt(end))) end++;
+        return end == 4 && message.regionMatches(true, 0, "/afk", 0, 4)
+                || end > 4 && message.regionMatches(true, end - 4, ":afk", 0, 4);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

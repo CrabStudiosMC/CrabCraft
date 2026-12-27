@@ -1,18 +1,9 @@
-# CrabUtilities - Chat
-
-# Player chat accepts colours plus bold, italic, underline and strikethrough.
-# Interactive/data MiniMessage tags such as click, hover, insertion and font
-# are rejected. Plain HTTP and HTTPS URLs become clickable links.
-#
-# Sync normal chat across the network via Redis. Servers left off keep their
-# chat local. Staff chat is unaffected.
+# Share normal chat over Redis. Player messages allow colours, styles and web links.
 global-chat:
   enabled: false
-  # Respond to @gork and synchronise responses to other global-chat servers.
-  # This is only active when global chat is enabled on this server.
   gork:
     enabled: true
-  # MiniMessage format. Placeholders: <display_name>, <username>, <message>.
+  # Supports <display_name>, <username> and <message>.
   format: "<display_name><gray>:</gray> <message>"
   mentions:
     enabled: true
@@ -24,8 +15,7 @@ global-chat:
       volume: 1.0
       pitch: 1.0
 
-# Publish accepted normal chat as plain text for the public website feed.
-# The Redis Stream ID supplies each message's timestamp.
+# Notify players before publishing chat to the public website.
 public-chat:
   enabled: false
   stream: "crabcraft:public-chat"

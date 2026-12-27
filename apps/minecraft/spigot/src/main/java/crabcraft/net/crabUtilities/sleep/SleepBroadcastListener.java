@@ -4,7 +4,6 @@ import crabcraft.net.crabUtilities.CrabUtilities;
 import crabcraft.net.crabUtilities.CrabMessages;
 import crabcraft.net.crabUtilities.NicknameComponentResolver;
 import crabcraft.net.crabUtilities.PlayerVisibility;
-import io.papermc.paper.world.WorldClock;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
@@ -51,38 +50,38 @@ public class SleepBroadcastListener implements Listener {
 
     // Some forks use a different return type for getSkipReason. Resolve it by name on the
     // shared parent so the same method works for both kinds of time skip.
-    private static final Method GET_SKIP_REASON = resolveGetSkipReason();
+    private static final Method GET_SKIP_REASON = getter(ClockTimeSkipEvent.class, "getSkipReason");
+    // Paper 26.3 has ClockTimeSkipEvent but no WorldClock API or shared clock identifier.
+    private static final Method GET_CLOCK = getter(ClockTimeSkipEvent.class, "getClock");
+    private static final Method GET_DEFAULT_CLOCK = getter(World.class, "getDefaultClock");
 
     private final CrabUtilities plugin;
-    private final Map<WorldClock, Integer> lastSharedSkip = new HashMap<>();
+    private final Map<Object, Integer> lastSharedSkip = new HashMap<>();
 
     public SleepBroadcastListener(CrabUtilities plugin) {
         this.plugin = plugin;
     }
 
-    private static Method resolveGetSkipReason() {
+    private static Method getter(Class<?> type, String name) {
         try {
-            return ClockTimeSkipEvent.class.getMethod("getSkipReason");
+            return type.getMethod(name);
         } catch (NoSuchMethodException | LinkageError e) {
             return null;
         }
     }
 
-    /**
-     * True only when the skip reason is resolvable and is something other than
-     * a night skip. Unresolvable (missing method, reflective failure, null
-     * reason) means "can't tell" — we fall through to the sleepers guard.
-     */
-    private static boolean isKnownNotNightSkip(ClockTimeSkipEvent event) {
-        if (GET_SKIP_REASON == null) {
-            return false;
-        }
+    private static Object read(Method getter, Object owner) {
+        if (getter == null) return null;
         try {
-            Object reason = GET_SKIP_REASON.invoke(event);
-            return reason != null && !"NIGHT_SKIP".equals(String.valueOf(reason));
+            return getter.invoke(owner);
         } catch (ReflectiveOperationException | LinkageError e) {
-            return false;
+            return null;
         }
+    }
+
+    private static boolean isKnownNotNightSkip(ClockTimeSkipEvent event) {
+        Object reason = read(GET_SKIP_REASON, event);
+        return reason != null && !"NIGHT_SKIP".equals(String.valueOf(reason));
     }
 
     List<Player> sleepersToAnnounce(ClockTimeSkipEvent event, List<World> worlds, int tick) {
@@ -94,12 +93,13 @@ public class SleepBroadcastListener implements Listener {
         }
 
         // Several worlds can reach their sleep threshold on the same shared clock in one tick.
-        WorldClock clock = event.getClock();
+        Object clock = read(GET_CLOCK, event);
+        if (clock == null) return List.of();
         if (Objects.equals(lastSharedSkip.get(clock), tick)) {
             return List.of();
         }
         List<Player> sleepers = worlds.stream()
-                .filter(world -> clock.equals(world.getDefaultClock()))
+                .filter(world -> clock.equals(read(GET_DEFAULT_CLOCK, world)))
                 .flatMap(world -> world.getPlayers().stream())
                 .filter(Player::isSleeping)
                 .toList();

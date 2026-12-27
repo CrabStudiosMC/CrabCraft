@@ -39,21 +39,27 @@ public final class ModuleConfigManager {
     private static final String CORE = "core";
     private static final String MODULE_DIRECTORY = "modules";
 
+    private static final Map<String, ModuleSpec> BY_NAME = new LinkedHashMap<>();
+    private static final Map<String, ModuleSpec> BY_SECTION = new LinkedHashMap<>();
+    private static final List<String> RELOAD_TARGETS;
+
+    static {
+        for (ModuleSpec module : MODULES) {
+            BY_NAME.put(module.name(), module);
+            module.sections().forEach(section -> BY_SECTION.put(section, module));
+        }
+        List<String> targets = new ArrayList<>(List.of("all", CORE));
+        targets.addAll(BY_NAME.keySet());
+        RELOAD_TARGETS = List.copyOf(targets);
+    }
+
     private final CrabUtilities plugin;
     private final Path dataFolder;
-    private final Map<String, ModuleSpec> modulesByName = new LinkedHashMap<>();
-    private final Map<String, ModuleSpec> modulesBySection = new LinkedHashMap<>();
     private final Map<ModuleSpec, YamlConfiguration> moduleConfigs = new LinkedHashMap<>();
 
     public ModuleConfigManager(CrabUtilities plugin) {
         this.plugin = Objects.requireNonNull(plugin, "plugin");
         this.dataFolder = plugin.getDataFolder().toPath();
-        for (ModuleSpec module : MODULES) {
-            modulesByName.put(module.name(), module);
-            for (String section : module.sections()) {
-                modulesBySection.put(section, module);
-            }
-        }
     }
 
     public void initialise() {
@@ -71,7 +77,7 @@ public final class ModuleConfigManager {
             return;
         }
 
-        ModuleSpec module = modulesByName.get(normalised);
+        ModuleSpec module = BY_NAME.get(normalised);
         if (module == null) {
             throw new IllegalArgumentException("Unknown configuration module: " + target);
         }
@@ -79,11 +85,7 @@ public final class ModuleConfigManager {
     }
 
     public List<String> reloadTargets() {
-        List<String> targets = new ArrayList<>();
-        targets.add("all");
-        targets.add(CORE);
-        targets.addAll(modulesByName.keySet());
-        return List.copyOf(targets);
+        return RELOAD_TARGETS;
     }
 
     public void saveValues(Map<String, ?> values) {
@@ -142,24 +144,15 @@ public final class ModuleConfigManager {
             Configuration defaults) {
         boolean changed = false;
         for (String key : defaults.getKeys(true)) {
-            if (!target.contains(key, true)) {
-                if (defaults.isConfigurationSection(key)) {
-                    target.createSection(key);
-                } else {
-                    target.set(key, defaults.get(key));
-                }
-                changed = true;
+            // An administrator may intentionally remove or replace bundled comments.
+            if (target.contains(key, true)) continue;
+            if (defaults.isConfigurationSection(key)) {
+                target.createSection(key);
+            } else {
+                target.set(key, defaults.get(key));
             }
-            if (target.getComments(key).isEmpty()
-                    && !defaults.getComments(key).isEmpty()) {
-                target.setComments(key, defaults.getComments(key));
-                changed = true;
-            }
-            if (target.getInlineComments(key).isEmpty()
-                    && !defaults.getInlineComments(key).isEmpty()) {
-                target.setInlineComments(key, defaults.getInlineComments(key));
-                changed = true;
-            }
+            copyComments(defaults, target, key);
+            changed = true;
         }
         return changed;
     }
@@ -172,15 +165,6 @@ public final class ModuleConfigManager {
             target.set(section, config.get(section));
             copyComments(config, target, section);
         }
-    }
-
-    static ModuleSpec moduleForPathStatic(String path) {
-        int separator = path.indexOf('.');
-        String section = separator < 0 ? path : path.substring(0, separator);
-        return MODULES.stream()
-                .filter(module -> module.sections().contains(section))
-                .findFirst()
-                .orElse(null);
     }
 
     private void reloadAll() {
@@ -307,7 +291,7 @@ public final class ModuleConfigManager {
     }
 
     private void warnAboutIgnoredLegacySections(Configuration core) {
-        List<String> ignored = modulesBySection.keySet().stream()
+        List<String> ignored = BY_SECTION.keySet().stream()
                 .filter(section -> core.contains(section, true))
                 .toList();
         if (!ignored.isEmpty()) {
@@ -318,10 +302,10 @@ public final class ModuleConfigManager {
         }
     }
 
-    private ModuleSpec moduleForPath(String path) {
+    static ModuleSpec moduleForPath(String path) {
         int separator = path.indexOf('.');
         String section = separator < 0 ? path : path.substring(0, separator);
-        return modulesBySection.get(section);
+        return BY_SECTION.get(section);
     }
 
     private Path modulePath(ModuleSpec module) {

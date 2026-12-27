@@ -15,7 +15,7 @@ public final class JadeLifecycleRegressionTest {
 
     public static void main(String[] args) throws Exception {
         for (QuitReason reason : QuitReason.values()) {
-            check(JadeIntegration.isReconfiguration(reason) == (reason == QuitReason.RECONFIGURATION),
+            check(JadeIntegration.isReconfiguration(reason) == "RECONFIGURATION".equals(reason.name()),
                     "unexpected session preservation for " + reason);
         }
         reconfigurationPreservesValidatedConnections();

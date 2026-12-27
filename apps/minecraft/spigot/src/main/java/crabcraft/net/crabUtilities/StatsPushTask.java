@@ -2,16 +2,16 @@ package crabcraft.net.crabUtilities;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import crabcraft.net.crabUtilities.awards.EatingAwardTracker;
 import crabcraft.net.crabUtilities.awards.EatingAwardSnapshot;
+import crabcraft.net.crabUtilities.awards.EatingAwardTracker;
 import crabcraft.net.crabUtilities.awards.HarvestAwardTracker;
-import crabcraft.net.crabUtilities.awards.XpLevelReader;
+import crabcraft.net.crabUtilities.awards.SavedPlayerData;
+import crabcraft.net.crabUtilities.redis.RedisPools;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitTask;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.JedisPool;
-import redis.clients.jedis.JedisPoolConfig;
 
 import java.io.File;
 import java.io.IOException;
@@ -19,7 +19,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.OptionalInt;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -51,9 +50,6 @@ public class StatsPushTask {
     private static final long TICKS_PER_MINUTE = 20L * 60L;
 
     private final CrabUtilities plugin;
-    private final String host;
-    private final int port;
-    private final String password;
     private final String season;
     private final long intervalMinutes;
     private final File statsDir;
@@ -62,14 +58,6 @@ public class StatsPushTask {
 
     private JedisPool jedisPool;
     private BukkitTask task;
-    private final Map<String, SaveTimes> lastPublished = new HashMap<>();
-    private final Map<String, Integer> lastSeenXpLevel = new HashMap<>();
-    private final Map<String, Map<String, EatingAwardSnapshot>> lastSeenEatingScores = new HashMap<>();
-    private final Map<String, Map<String, Long>> lastSeenHarvestScores = new HashMap<>();
-    private final AtomicBoolean scanRunning = new AtomicBoolean();
-    private volatile boolean redisFailureLogged;
-    private boolean missingSubscriberLogged;
-
     // Paper saves progress separately. A criteria change during an upgrade
     // can rewrite advancements without touching either of the other files.
     record SaveTimes(long stats, long playerData, long advancements) {
@@ -78,11 +66,23 @@ public class StatsPushTask {
         }
     }
 
+    private record Published(SaveTimes times, Snapshot scores) {}
+
+    record Snapshot(Integer xp, Map<String, EatingAwardSnapshot> meals, Map<String, Long> harvest) {
+        boolean changedFrom(Snapshot previous) {
+            return hasLiveXpLevelChanged(xp, previous.xp)
+                    || hasLiveEatingScoresChanged(meals, previous.meals)
+                    || hasLiveHarvestScoresChanged(harvest, previous.harvest);
+        }
+    }
+
+    private final Map<String, Published> lastSeen = new HashMap<>();
+    private final AtomicBoolean scanRunning = new AtomicBoolean();
+    private volatile boolean redisFailureLogged;
+    private boolean missingSubscriberLogged;
+
     public StatsPushTask(CrabUtilities plugin) {
         this.plugin = plugin;
-        this.host = plugin.getConfig().getString("redis.host", "localhost");
-        this.port = plugin.getConfig().getInt("redis.port", 6379);
-        this.password = plugin.getConfig().getString("redis.password", "");
         this.season = plugin.getConfig().getString("season", "").trim();
         this.intervalMinutes = Math.max(1L,
                 plugin.getConfig().getLong("stats-push.interval-minutes", 5L));
@@ -101,13 +101,7 @@ public class StatsPushTask {
             plugin.getLogger().info("Stats push DISABLED: 'season' is not set in config.yml");
             return;
         }
-        JedisPoolConfig poolConfig = new JedisPoolConfig();
-        poolConfig.setMaxTotal(2);
-        if (password != null && !password.isEmpty()) {
-            jedisPool = new JedisPool(poolConfig, host, port, 2000, password);
-        } else {
-            jedisPool = new JedisPool(poolConfig, host, port, 2000);
-        }
+        jedisPool = RedisPools.open(plugin.getConfig(), 2);
 
         long intervalTicks = TICKS_PER_MINUTE * intervalMinutes;
         this.task = Bukkit.getScheduler().runTaskTimer(
@@ -120,40 +114,36 @@ public class StatsPushTask {
     private void startScan() {
         if (!scanRunning.compareAndSet(false, true)) return;
 
-        Map<String, Integer> onlineXpLevels = new HashMap<>();
-        Map<String, Map<String, EatingAwardSnapshot>> onlineEatingScores = new HashMap<>();
-        Map<String, Map<String, Long>> onlineHarvestScores = new HashMap<>();
+        Map<String, Snapshot> online = new HashMap<>();
         for (Player player : Bukkit.getOnlinePlayers()) {
-            onlineXpLevels.put(player.getUniqueId().toString(), player.getLevel());
+            String uuid = player.getUniqueId().toString();
+            Map<String, EatingAwardSnapshot> meals;
+            Map<String, Long> harvest;
             try {
-                onlineEatingScores.put(player.getUniqueId().toString(), EatingAwardTracker.snapshots(player));
+                meals = EatingAwardTracker.snapshots(player);
             } catch (RuntimeException e) {
-                onlineEatingScores.put(player.getUniqueId().toString(), Map.of());
-                plugin.getLogger().warning("Could not read eating progress for " + player.getUniqueId() + ": " + e.getMessage());
+                meals = Map.of();
+                plugin.getLogger().warning("Could not read eating progress for " + uuid + ": " + e.getMessage());
             }
             try {
-                onlineHarvestScores.put(player.getUniqueId().toString(), HarvestAwardTracker.scores(player));
+                harvest = HarvestAwardTracker.scores(player);
             } catch (RuntimeException e) {
-                onlineHarvestScores.put(player.getUniqueId().toString(), Map.of());
-                plugin.getLogger().warning("Could not read harvest progress for " + player.getUniqueId() + ": " + e.getMessage());
+                harvest = Map.of();
+                plugin.getLogger().warning("Could not read harvest progress for " + uuid + ": " + e.getMessage());
             }
+            online.put(uuid, new Snapshot(player.getLevel(), meals, harvest));
         }
 
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             try {
-                scan(Map.copyOf(onlineXpLevels), Map.copyOf(onlineEatingScores), Map.copyOf(onlineHarvestScores));
+                scan(online);
             } finally {
                 scanRunning.set(false);
             }
         });
     }
 
-    /**
-     * Iterates the level's {@code players/stats/<uuid>.json} files and pushes
-     * anything whose mtime has moved since the previous scan.
-     */
-    private void scan(Map<String, Integer> onlineXpLevels, Map<String, Map<String, EatingAwardSnapshot>> onlineEatingScores,
-                      Map<String, Map<String, Long>> onlineHarvestScores) {
+    private void scan(Map<String, Snapshot> online) {
         JedisPool pool = jedisPool;
         if (pool == null || pool.isClosed()) return;
         if (!statsDir.isDirectory()) return;
@@ -170,62 +160,41 @@ public class StatsPushTask {
             for (File file : files) {
                 String uuid = file.getName().substring(0, file.getName().length() - ".json".length());
                 File playerDataFile = new File(playerDataDir, uuid + ".dat");
-                File advFile = new File(advancementsDir, uuid + ".json");
+                File advFile = new File(advancementsDir, file.getName());
                 SaveTimes times = SaveTimes.read(file, playerDataFile, advFile);
-                Integer liveXpLevel = onlineXpLevels.get(uuid);
-                Map<String, EatingAwardSnapshot> liveEatingScores = onlineEatingScores.get(uuid);
-                Map<String, Long> liveHarvestScores = onlineHarvestScores.get(uuid);
-                if (times.equals(lastPublished.get(uuid))
-                        && !hasLiveXpLevelChanged(liveXpLevel, lastSeenXpLevel.get(uuid))
-                        && !hasLiveEatingScoresChanged(liveEatingScores, lastSeenEatingScores.get(uuid))
-                        && !hasLiveHarvestScoresChanged(liveHarvestScores, lastSeenHarvestScores.get(uuid))) {
+                Published previous = lastSeen.get(uuid);
+                Snapshot live = online.get(uuid);
+                if (previous != null && previous.times.equals(times)
+                        && (live == null || !live.changedFrom(previous.scores))) {
                     continue;
                 }
 
-                String raw;
-                try {
-                    raw = Files.readString(file.toPath());
-                } catch (IOException e) {
-                    plugin.getLogger().warning("Failed to read stats file " + file.getName() + ": " + e.getMessage());
-                    continue;
-                }
-                // Parse once so we can embed the inner object directly and
-                // reject malformed files before they hit the wire.
-                try {
-                    JsonParser.parseString(raw);
-                } catch (Exception e) {
-                    plugin.getLogger().warning("Skipping malformed stats file " + file.getName());
+                JsonObject stats;
+                try (var reader = Files.newBufferedReader(file.toPath())) {
+                    stats = JsonParser.parseReader(reader).getAsJsonObject();
+                } catch (IOException | RuntimeException e) {
+                    plugin.getLogger().warning("Skipping unreadable stats file " + file.getName());
                     continue;
                 }
 
                 JsonObject envelope = new JsonObject();
                 envelope.addProperty("season", season);
                 envelope.addProperty("uuid", uuid);
-                envelope.add("stats", JsonParser.parseString(raw));
+                envelope.add("stats", stats);
 
-                OptionalInt xpLevel = resolveXpLevel(liveXpLevel, playerDataFile.toPath());
+                Snapshot scores = resolveSnapshot(live, playerDataFile.toPath(), stats, times.stats());
                 JsonObject custom = new JsonObject();
-                if (xpLevel.isPresent()) {
-                    custom.addProperty("xp_level", xpLevel.getAsInt());
-                } else if (playerDataFile.isFile()) {
-                    plugin.getLogger().fine("Could not read XP level for " + uuid);
-                }
-                Map<String, EatingAwardSnapshot> eatingScores = liveEatingScores != null
-                        ? liveEatingScores
-                        : EatingAwardTracker.snapshots(playerDataFile.toPath(), envelope.getAsJsonObject("stats"), times.stats());
-                EatingAwardTracker.confirmedScores(eatingScores).forEach(custom::addProperty);
+                if (scores.xp != null) custom.addProperty("xp_level", scores.xp);
+                EatingAwardTracker.confirmedScores(scores.meals).forEach(custom::addProperty);
                 JsonObject eating = new JsonObject();
-                eatingScores.forEach((award, snapshot) -> eating.add(award, snapshot.toJson()));
+                scores.meals.forEach((award, snapshot) -> eating.add(award, snapshot.toJson()));
                 if (!eating.isEmpty()) envelope.add("eating", eating);
-                Map<String, Long> harvestScores = resolveHarvestScores(liveHarvestScores, playerDataFile.toPath());
-                harvestScores.forEach(custom::addProperty);
+                scores.harvest.forEach(custom::addProperty);
                 if (!custom.isEmpty()) envelope.add("custom", custom);
 
-                // Include advancements if available for this player
-                if (advFile.isFile()) {
-                    try {
-                        String advRaw = Files.readString(advFile.toPath());
-                        JsonObject advJson = JsonParser.parseString(advRaw).getAsJsonObject();
+                if (times.advancements() != 0L) {
+                    try (var reader = Files.newBufferedReader(advFile.toPath())) {
+                        JsonObject advJson = JsonParser.parseReader(reader).getAsJsonObject();
                         // Strip recipe unlocks — they bloat the payload and aren't real advancements
                         advJson.keySet().removeIf(k -> k.startsWith("minecraft:recipes/"));
                         envelope.add("advancements", advJson);
@@ -235,10 +204,9 @@ public class StatsPushTask {
                     }
                 }
 
-                String payload = envelope.toString();
                 // Redis Pub/Sub does not buffer messages while Velocity is
                 // starting. Leave unobserved saves eligible for the next scan.
-                if (jedis.publish(CHANNEL, payload) == 0) {
+                if (jedis.publish(CHANNEL, envelope.toString()) == 0) {
                     if (!missingSubscriberLogged) {
                         plugin.getLogger().warning("No subscriber on " + CHANNEL + ". Retrying on the next scan.");
                         missingSubscriberLogged = true;
@@ -246,10 +214,7 @@ public class StatsPushTask {
                     break;
                 }
                 missingSubscriberLogged = false;
-                lastPublished.put(uuid, times);
-                xpLevel.ifPresent(level -> lastSeenXpLevel.put(uuid, level));
-                lastSeenEatingScores.put(uuid, eatingScores);
-                lastSeenHarvestScores.put(uuid, harvestScores);
+                lastSeen.put(uuid, new Published(times, scores));
                 pushed++;
             }
         } catch (Exception e) {
@@ -266,10 +231,11 @@ public class StatsPushTask {
         }
     }
 
-    static OptionalInt resolveXpLevel(Integer liveXpLevel, Path playerDataFile) {
-        return liveXpLevel == null
-                ? XpLevelReader.read(playerDataFile)
-                : OptionalInt.of(liveXpLevel);
+    static Snapshot resolveSnapshot(Snapshot live, Path file, JsonObject stats, long statsTime) {
+        if (live != null) return live;
+        SavedPlayerData data = SavedPlayerData.read(file);
+        return new Snapshot(data.xpLevel().orElse(null),
+                EatingAwardTracker.snapshots(data, stats, statsTime), HarvestAwardTracker.scores(data));
     }
 
     static boolean hasLiveXpLevelChanged(Integer liveXpLevel, Integer previousXpLevel) {
@@ -280,10 +246,6 @@ public class StatsPushTask {
                                              Map<String, EatingAwardSnapshot> previousScore) {
         return liveScore != null && (previousScore == null || !liveScore.keySet().equals(previousScore.keySet())
                 || liveScore.entrySet().stream().anyMatch(entry -> !entry.getValue().sameProgress(previousScore.get(entry.getKey()))));
-    }
-
-    static Map<String, Long> resolveHarvestScores(Map<String, Long> liveScore, Path playerDataFile) {
-        return liveScore != null ? liveScore : HarvestAwardTracker.scores(playerDataFile);
     }
 
     static boolean hasLiveHarvestScoresChanged(Map<String, Long> liveScore, Map<String, Long> previousScore) {

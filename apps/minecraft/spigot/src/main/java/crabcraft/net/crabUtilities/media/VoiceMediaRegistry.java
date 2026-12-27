@@ -26,9 +26,7 @@ public final class VoiceMediaRegistry {
   }
 
   public VoicechatServerApi serverApi() {
-    VoicechatServerApi api = serverApi;
-    if (api == null) throw new IllegalStateException("Simple Voice Chat is not ready");
-    return api;
+    return serverApi;
   }
 
   public boolean isAttached() {
@@ -40,13 +38,12 @@ public final class VoiceMediaRegistry {
   }
 
   public void attach(VoicechatServerApi api, boolean includeLofi) {
+    var music = loadIcon("media/music_disc_category.png");
+    addVolumeControl(api, MUSIC_DISC_CATEGORY, "Music Discs", music);
+    addVolumeControl(api, GOAT_HORN_CATEGORY, "Goat Horns", loadIcon("media/goat_horn_category.png"));
+    addVolumeControl(api, CALL_CATEGORY, "Call Ringtones", music);
+    if (includeLofi) addVolumeControl(api, LOFI_CATEGORY, "Lofi 24/7 CrabFM", music);
     serverApi = api;
-    addVolumeControl(api, MUSIC_DISC_CATEGORY, "Music Discs", "media/music_disc_category.png");
-    addVolumeControl(api, GOAT_HORN_CATEGORY, "Goat Horns", "media/goat_horn_category.png");
-    addVolumeControl(api, CALL_CATEGORY, "Call Ringtones", "media/music_disc_category.png");
-    if (includeLofi) {
-      addVolumeControl(api, LOFI_CATEGORY, "Lofi 24/7 CrabFM", "media/music_disc_category.png");
-    }
     firstAttachment.complete(null);
   }
 
@@ -58,12 +55,12 @@ public final class VoiceMediaRegistry {
     VoicechatServerApi api,
     String identifier,
     String displayName,
-    String iconPath
+    int[][] icon
   ) {
     api.registerVolumeCategory(api.volumeCategoryBuilder()
       .setId(identifier)
       .setName(displayName)
-      .setIcon(loadIcon(iconPath))
+      .setIcon(icon)
       .build());
   }
 

@@ -58,7 +58,7 @@ final class JadeItemStorageEncodingRegressionTest {
         verifyDiamondEncoding(ClientVersion.V_26_1, "2a83070000");
         verifyDiamondEncoding(ClientVersion.V_26_2, "2a9e070000");
         verifyDiamondEncoding(ClientVersion.V_26_3, "2af4070000");
-        verifyNativeDiamondEncoding();
+        verifyServerDiamondEncoding();
         verifyComponentEncoding(ClientVersion.V_26_2);
         verifyComponentEncoding(ClientVersion.V_26_3);
         verifyComponentEncoding(ClientVersion.V_26_4);
@@ -86,7 +86,7 @@ final class JadeItemStorageEncodingRegressionTest {
         }
     }
 
-    private static void verifyNativeDiamondEncoding() {
+    private static void verifyServerDiamondEncoding() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
         var registries = RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
@@ -96,12 +96,21 @@ final class JadeItemStorageEncodingRegressionTest {
             var diamond = BuiltInRegistries.ITEM.get(Identifier.withDefaultNamespace("diamond")).orElseThrow();
             diamond.bindComponents(DataComponentMap.EMPTY);
             var stack = new net.minecraft.world.item.ItemStack(diamond, 42);
-            net.minecraft.world.item.ItemStack.OPTIONAL_STREAM_CODEC.encode(buffer, stack);
+            if (SharedConstants.getProtocolVersion() == 777) {
+                // Paper 26.3 sanitizes outgoing stacks against a live server registry.
+                buffer.writeVarInt(42);
+                buffer.writeVarInt(BuiltInRegistries.ITEM.getId(diamond.value()));
+                buffer.writeVarInt(0); // Added components
+                buffer.writeVarInt(0); // Removed components
+            } else {
+                net.minecraft.world.item.ItemStack.OPTIONAL_STREAM_CODEC.encode(buffer, stack);
+            }
             // The 26.4 and 26.4.1 diamond wire formats agree despite distinct protocol IDs.
-            verifyDiamondEncoding(ClientVersion.V_26_4, HexFormat.of().formatHex(bytes(buffer)));
+            var version = ClientVersion.getById(SharedConstants.getProtocolVersion());
+            verifyDiamondEncoding(version, HexFormat.of().formatHex(bytes(buffer)));
             var decoded = net.minecraft.world.item.ItemStack.OPTIONAL_STREAM_CODEC.decode(buffer);
             check(decoded.getItem() == diamond.value() && decoded.getCount() == 42 && !buffer.isReadable(),
-                    "the 26.4.1 native codec did not round-trip the diamond stack");
+                    "the native server codec did not decode the diamond stack");
         } finally {
             buffer.release();
         }

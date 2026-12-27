@@ -14,7 +14,6 @@ import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
-import net.minecraft.resources.RegistryOps;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -102,7 +101,7 @@ public final class LootTableMineableCollectorRegressionTest {
                 .add(NestedLootTable.inlineLootTable(matchingTable))).build()),
                 "inline nested loot table was rejected");
         MappedRegistry<LootTable> tables = new MappedRegistry<>(Registries.LOOT_TABLE, Lifecycle.stable());
-        Registry.register(tables, "test:empty", LootTable.EMPTY);
+        Registry.registerForHolder(tables, Identifier.parse("test:empty"), LootTable.EMPTY);
         Holder<LootTable> referencedTable = Registry.registerForHolder(
                 tables, Identifier.fromNamespaceAndPath("test", "matching"), matchingTable);
         tables.freeze();
@@ -110,7 +109,7 @@ public final class LootTableMineableCollectorRegressionTest {
                 .add(NestedLootTable.lootTableReference(referencedTable))).build()),
                 "registry-backed nested loot table was rejected");
 
-        var ops = RegistryOps.create(JsonOps.INSTANCE, HolderLookup.Provider.create(Stream.of(tables, predicates)));
+        var ops = HolderLookup.Provider.create(Stream.of(tables, predicates)).createSerializationContext(JsonOps.INSTANCE);
         LootTable multipleNestedTables = LootTable.DIRECT_CODEC.parse(ops, JsonParser.parseString("""
                 {"pools":[{"rolls":1,"entries":[
                     {"type":"minecraft:loot_table","value":["test:empty","test:matching"]}

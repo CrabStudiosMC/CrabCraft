@@ -8,6 +8,7 @@ sourceSets.main.java {
     include 'crabcraft/net/halloweentest/**'
     include 'crabcraft/net/crabUtilities/CrabMessages.java'
     include 'crabcraft/net/crabUtilities/halloween/**'
+    include 'crabcraft/net/crabUtilities/redis/**'
     include 'crabcraft/net/crabUtilities/bingo/BingoTask.java'
     include 'crabcraft/net/crabUtilities/bingo/BingoDetector.java'
     include 'crabcraft/net/crabUtilities/bingo/BingoCardTwoListener.java'
@@ -19,9 +20,6 @@ dependencies {
 }
 shadowJar {
     archiveFileName.set('CrabHalloweenTest.jar')
-    relocate 'redis.clients.jedis', 'crabcraft.net.libs.jedis'
-    relocate 'org.apache.commons.pool2', 'crabcraft.net.libs.pool2'
-    relocate 'org.json', 'crabcraft.net.libs.json'
 }
 tasks.register('prepareHalloweenTestServer', Copy) {
     from(layout.projectDirectory.file('server.properties'))

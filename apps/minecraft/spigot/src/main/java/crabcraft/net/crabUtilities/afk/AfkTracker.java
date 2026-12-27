@@ -15,35 +15,35 @@ final class AfkTracker {
     }
 
     void add(UUID uuid, long now) {
-        players.put(uuid, new State(now, false));
+        players.put(uuid, new State(now));
     }
 
     boolean recordActivity(UUID uuid, long now) {
-        State previous = players.get(uuid);
-        if (previous == null) return false;
-        players.put(uuid, new State(now, false));
-        return previous.afk();
+        State state = players.get(uuid);
+        if (state == null) return false;
+        state.lastActivity = now;
+        if (!state.afk) return false;
+        state.afk = false;
+        return true;
     }
 
     boolean toggle(UUID uuid, long now) {
-        State previous = players.get(uuid);
-        boolean afk = previous == null || !previous.afk();
-        players.put(uuid, new State(now, afk));
-        return afk;
+        State state = players.computeIfAbsent(uuid, ignored -> new State(now));
+        state.lastActivity = now;
+        state.afk = !state.afk;
+        return state.afk;
     }
 
     boolean markIdle(UUID uuid, long now) {
-        State previous = players.get(uuid);
-        if (previous == null || previous.afk() || now - previous.lastActivity() < idleNanos) {
-            return false;
-        }
-        players.put(uuid, new State(previous.lastActivity(), true));
+        State state = players.get(uuid);
+        if (state == null || state.afk || now - state.lastActivity < idleNanos) return false;
+        state.afk = true;
         return true;
     }
 
     boolean isAfk(UUID uuid) {
         State state = players.get(uuid);
-        return state != null && state.afk();
+        return state != null && state.afk;
     }
 
     void remove(UUID uuid) {
@@ -54,6 +54,13 @@ final class AfkTracker {
         players.clear();
     }
 
-    private record State(long lastActivity, boolean afk) {
+    // Movement is frequent. Only the flag is read by asynchronous placeholders.
+    private static final class State {
+        long lastActivity;
+        volatile boolean afk;
+
+        State(long now) {
+            lastActivity = now;
+        }
     }
 }

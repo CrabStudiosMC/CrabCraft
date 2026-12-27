@@ -19,7 +19,6 @@ public final class LegacyMediaMigration {
   private static final String IMPORT_MARKER = ".legacy-config-imported";
   private static final Map<String, String> CONFIG_KEYS = Map.ofEntries(
     Map.entry("global.debug", "media.debug"),
-    Map.entry("command.create.remote.tabcomplete", "media.creation.remote.suggestions"),
     Map.entry("command.create.remote.youtube.custom-model", "media.creation.remote.youtube.custom-model"),
     Map.entry("command.create.remote.youtube.filter", "media.creation.remote.youtube.filter"),
     Map.entry("command.create.remote.soundcloud.custom-model", "media.creation.remote.soundcloud.custom-model"),
@@ -46,6 +45,7 @@ public final class LegacyMediaMigration {
   private LegacyMediaMigration() {}
 
   public static void run(CrabUtilities plugin, File mediaFolder) {
+    if (Files.exists(mediaFolder.toPath().resolve(IMPORT_MARKER))) return;
     List<File> legacyFolders = List.of(
       new File(plugin.getDataFolder(), "customdiscs"),
       new File(plugin.getDataFolder().getParentFile(), "CustomDiscs")
@@ -73,7 +73,9 @@ public final class LegacyMediaMigration {
   private static void copyMissingFiles(Path sourceRoot, Path destinationRoot) throws IOException {
     if (!Files.isDirectory(sourceRoot) || Files.isSymbolicLink(sourceRoot)) return;
     try (var paths = Files.walk(sourceRoot)) {
-      for (Path source : paths.toList()) {
+      var files = paths.iterator();
+      while (files.hasNext()) {
+        Path source = files.next();
         if (Files.isSymbolicLink(source)) continue;
         Path relative = sourceRoot.relativize(source);
         Path destination = destinationRoot.resolve(relative);
@@ -93,7 +95,6 @@ public final class LegacyMediaMigration {
     List<File> legacyFolders
   ) throws IOException {
     Path marker = mediaFolder.toPath().resolve(IMPORT_MARKER);
-    if (Files.exists(marker)) return;
 
     File legacyConfig = legacyFolders.stream()
       .map(folder -> new File(folder, "config.yml"))

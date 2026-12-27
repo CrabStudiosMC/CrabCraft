@@ -6,21 +6,16 @@ redis:
   punishment-stream: "crabcraft:punishments"
   punishment-watch-interval-seconds: 10
 
-# Simple Voice Chat cross-server bridge - proxy side. Tracks which backend
-# each player is on so backends can validate inbound voice frames.
 voicechat:
   cross-server:
     enabled: true
-    # TTL for the player-home Redis key; keep longer than the server-switch
-    # window. Refreshed on every switch and periodically while connected.
+    # Keep the TTL longer than the server-switch window.
     player-home-ttl-seconds: 300
 
 api:
   port: 8080
 
-# Read-only public feed for the website. Keep disabled until players have been
-# told that normal in-game chat may be displayed publicly. The matching option
-# must also be enabled on each backend that should publish chat.
+# Notify players and enable public-chat on publishing backends first.
 public-chat:
   enabled: false
   stream: "crabcraft:public-chat"
@@ -34,8 +29,7 @@ public-chat:
 staff-chat:
   # MiniMessage. Placeholders: <sender>, <message>
   format: "<dark_gray>[<aqua>SC</aqua>]</dark_gray> <gray><sender></gray> <dark_gray>></dark_gray> <white><message></white>"
-  # Discord relay for staff chat. Empty webhook-url disables it.
-  # avatar-url placeholder: {uuid}
+  # Leave the webhook blank to disable Discord. The avatar URL accepts {uuid}.
   discord:
     webhook-url: ""
     avatar-url: "https://api.crabstudios.net/v1/renders/{uuid}/head?size=128"
@@ -50,7 +44,6 @@ private-messages:
   player-not-found: "<red>Player not found or not online."
   no-reply-target: "<red>You have no one to reply to."
   self-error: "<red>You can't message yourself."
-  # Sound played to the recipient on an incoming DM.
   incoming-sound:
     enabled: true
     sound: "minecraft:entity.experience_orb.pickup"
@@ -58,17 +51,13 @@ private-messages:
     pitch: 1.0
 
 join-leave-messages:
-  # Servers that should NOT trigger join/leave/swap messages.
   ignored-servers: []
-  # Staff connecting through these hostnames are automatically vanished and do
-  # not announce their initial join (or matching leave). Requires permission
-  # crabutilities.vanish or crabutilities.staffchat.
+  # Auto-vanish staff with crabutilities.vanish or crabutilities.staffchat on these hosts.
   silent-join-hosts:
     - "mods.crabcraft.net"
   # Placeholders: <name>, <username>
   first-join: "<yellow><name> joined the game for the first time</yellow>"
-  # Discord webhook. Empty webhook-url disables it.
-  # Placeholders: {name}, {username}, {server}
+  # Optional webhook. Supports {name}, {username} and {server}.
   discord:
     webhook-url: ""
     join: "{name} joined the game"
@@ -81,10 +70,7 @@ database:
   username: "crabcraft"
   password: ""
 
-# All-time login streaks. A "day" is a fixed 24h window rolling over at
-# reset-hour-utc:00 UTC; a player must be online required-play-minutes total
-# (across sessions) within that day to earn +1. One missed day is forgiven;
-# two in a row resets the streak to 1.
+# Each day starts at reset-hour-utc. Missing two days in a row resets the streak.
 login-streaks:
   reset-hour-utc: 6
   required-play-minutes: 10
@@ -94,5 +80,4 @@ auto-update:
   check-interval-hours: 6
   include-prereleases: false
   github-repo: "CrabCraftMC/CrabCraft"
-  # Optional PAT; unauthenticated requests are limited to 60/hour.
   github-token: ""

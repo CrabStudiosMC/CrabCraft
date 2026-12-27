@@ -1,11 +1,10 @@
 package crabcraft.net.crabUtilities.voicechat;
 
 import crabcraft.net.crabUtilities.CrabUtilities;
-import redis.clients.jedis.BinaryJedisPubSub;
+import crabcraft.net.crabUtilities.redis.RedisPools;
+import crabcraft.net.crabUtilities.redis.RedisSubscription;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.JedisPool;
-import redis.clients.jedis.JedisPoolConfig;
-import redis.clients.jedis.JedisPubSub;
 
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -16,19 +15,7 @@ import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-/**
- * Thin Jedis pub/sub wrapper for the voice bridge.
- *
- * <p>Two flavours of channel:
- * <ul>
- *   <li>One binary pattern subscription for every group audio channel.</li>
- *   <li>One text subscriber for group invalidations and roster messages.</li>
- * </ul>
- *
- * <p>Subscriber threads reconnect on failure (3s backoff) like
- * {@code RedisStaffChat}; audio publishes use a single-threaded executor
- * with a bounded queue so a slow Redis can't back up the SVC server thread.
- */
+/** Separate Redis subscriptions for voice packets and control messages. Audio publishes stay ordered. */
 class RedisVoiceBus {
 
     private static final String UPSERT_GROUP_SCRIPT = """
@@ -146,142 +133,27 @@ class RedisVoiceBus {
             """;
 
     private final CrabUtilities plugin;
-    private final String host;
-    private final int port;
-    private final String password;
 
-    private JedisPool jedisPool;
-    private BiConsumer<UUID, byte[]> audioHandler;
-    private Consumer<String> lifecycleHandler;
-    private JedisPubSub lifecyclePubSub;
-    private Thread lifecycleSubscriberThread;
-    private BinaryJedisPubSub audioPubSub;
-    private Thread audioSubscriberThread;
+    private volatile JedisPool jedisPool;
+    private RedisSubscription lifecycleSubscriber;
+    private RedisSubscription audioSubscriber;
 
     RedisVoiceBus(CrabUtilities plugin) {
         this.plugin = plugin;
-        this.host = plugin.getConfig().getString("redis.host", "localhost");
-        this.port = plugin.getConfig().getInt("redis.port", 6379);
-        this.password = plugin.getConfig().getString("redis.password", "");
     }
 
     void start(BiConsumer<UUID, byte[]> audioHandler, Consumer<String> lifecycleHandler) {
-        this.audioHandler = audioHandler;
-        this.lifecycleHandler = lifecycleHandler;
-
-        JedisPoolConfig poolConfig = new JedisPoolConfig();
-        poolConfig.setMaxTotal(8);
-        // Bound resource waits: getResource() otherwise blocks forever when
-        // the pool is exhausted, which would stall voice worker threads
-        // during a Redis hiccup.
-        poolConfig.setMaxWait(java.time.Duration.ofMillis(1500));
-        if (password != null && !password.isEmpty()) {
-            jedisPool = new JedisPool(poolConfig, host, port, 2000, password);
-        } else {
-            jedisPool = new JedisPool(poolConfig, host, port, 2000);
-        }
-
-        startLifecycleSubscriber();
-        startAudioSubscriber();
-        plugin.getLogger().info("Voice bus started; Redis will be retried asynchronously if unavailable.");
-    }
-
-    private void startLifecycleSubscriber() {
-        lifecyclePubSub = new JedisPubSub() {
-            @Override
-            public void onMessage(String channel, String message) {
-                try {
-                    lifecycleHandler.accept(message);
-                } catch (Throwable t) {
-                    plugin.getLogger().fine("Voice lifecycle handler threw: " + t.getMessage());
-                }
-            }
-        };
-        lifecycleSubscriberThread = new Thread(() -> {
-            boolean warned = false;
-            while (!Thread.currentThread().isInterrupted()) {
-                JedisPool pool = jedisPool;
-                if (pool == null || pool.isClosed()) break;
-                try (Jedis jedis = pool.getResource()) {
-                    if (warned) {
-                        plugin.getLogger().info("Voice lifecycle Redis subscriber reconnected.");
-                        warned = false;
-                    }
-                    jedis.subscribe(lifecyclePubSub,
-                            VoiceMessages.LIFECYCLE_CHANNEL, VoiceMessages.ROSTER_CHANNEL);
-                } catch (NoClassDefFoundError e) {
-                    break;
-                } catch (Exception e) {
-                    if (Thread.currentThread().isInterrupted()) break;
-                    if (!warned) {
-                        plugin.getLogger().warning(
-                                "Voice lifecycle Redis subscriber unavailable; reconnecting in 3s: " + e.getMessage());
-                        warned = true;
-                    } else {
-                        plugin.getLogger().fine("Voice lifecycle subscriber disconnected: " + e.getMessage());
-                    }
-                    try { Thread.sleep(3000L); } catch (InterruptedException ie) {
-                        Thread.currentThread().interrupt();
-                        break;
-                    }
-                }
-            }
-        }, "CrabUtilities-VoiceBus-Lifecycle");
-        lifecycleSubscriberThread.setDaemon(true);
-        lifecycleSubscriberThread.start();
-    }
-
-    private void startAudioSubscriber() {
-        audioPubSub = new BinaryJedisPubSub() {
-            @Override
-            public void onPMessage(byte[] pattern, byte[] channel, byte[] message) {
-                String channelName = new String(channel, StandardCharsets.UTF_8);
-                if (!channelName.startsWith(VoiceMessages.AUDIO_CHANNEL_PREFIX)) return;
-                try {
-                    UUID groupId = UUID.fromString(
-                            channelName.substring(VoiceMessages.AUDIO_CHANNEL_PREFIX.length()));
-                    audioHandler.accept(groupId, message);
-                } catch (IllegalArgumentException ignored) {
-                    // Ignore malformed or unrelated channels.
-                } catch (Throwable t) {
-                    plugin.getLogger().fine("Voice audio handler threw: " + t.getMessage());
-                }
-            }
-        };
-        audioSubscriberThread = new Thread(() -> {
-            byte[] pattern = (VoiceMessages.AUDIO_CHANNEL_PREFIX + "*")
-                    .getBytes(StandardCharsets.UTF_8);
-            boolean warned = false;
-            while (!Thread.currentThread().isInterrupted()) {
-                JedisPool pool = jedisPool;
-                if (pool == null || pool.isClosed()) break;
-                try (Jedis jedis = pool.getResource()) {
-                    if (warned) {
-                        plugin.getLogger().info("Voice audio Redis subscriber reconnected.");
-                        warned = false;
-                    }
-                    jedis.psubscribe(audioPubSub, pattern);
-                } catch (NoClassDefFoundError e) {
-                    break;
-                } catch (Exception e) {
-                    if (Thread.currentThread().isInterrupted()) break;
-                    if (!warned) {
-                        plugin.getLogger().warning(
-                                "Voice audio Redis subscriber unavailable; reconnecting in 3s: "
-                                        + e.getMessage());
-                        warned = true;
-                    } else {
-                        plugin.getLogger().fine("Voice audio subscriber disconnected: " + e.getMessage());
-                    }
-                    try { Thread.sleep(3000L); } catch (InterruptedException ie) {
-                        Thread.currentThread().interrupt();
-                        break;
-                    }
-                }
-            }
-        }, "CrabUtilities-VoiceBus-Audio");
-        audioSubscriberThread.setDaemon(true);
-        audioSubscriberThread.start();
+        jedisPool = RedisPools.open(plugin.getConfig(), 8);
+        lifecycleSubscriber = new RedisSubscription(jedisPool, plugin.getLogger(), lifecycleHandler,
+                VoiceMessages.LIFECYCLE_CHANNEL, VoiceMessages.ROSTER_CHANNEL);
+        audioSubscriber = RedisSubscription.binaryPattern(jedisPool, plugin.getLogger(),
+                VoiceMessages.AUDIO_CHANNEL_PREFIX + "*", (channel, message) -> {
+                    int prefix = VoiceMessages.AUDIO_CHANNEL_PREFIX.length();
+                    if (channel.length != prefix + 36) return;
+                    UUID group = UUID.fromString(new String(channel, prefix, 36, StandardCharsets.US_ASCII));
+                    audioHandler.accept(group, message);
+                });
+        plugin.getLogger().info("Voice bus started. Redis will be retried asynchronously if unavailable.");
     }
 
     void publishAudio(UUID groupId, UUID speakerId, byte[] frame, boolean resetMarker) {
@@ -598,18 +470,8 @@ class RedisVoiceBus {
             Thread.currentThread().interrupt();
             controlExecutor.shutdownNow();
         }
-        if (lifecyclePubSub != null) {
-            try { lifecyclePubSub.unsubscribe(); } catch (Exception ignored) {}
-        }
-        if (lifecycleSubscriberThread != null) {
-            lifecycleSubscriberThread.interrupt();
-        }
-        if (audioPubSub != null) {
-            try { audioPubSub.punsubscribe(); } catch (Exception ignored) {}
-        }
-        if (audioSubscriberThread != null) {
-            audioSubscriberThread.interrupt();
-        }
+        if (lifecycleSubscriber != null) lifecycleSubscriber.close();
+        if (audioSubscriber != null) audioSubscriber.close();
         audioPublishExecutor.shutdownNow();
         pendingControlTasks.clear();
         if (jedisPool != null && !jedisPool.isClosed()) {

@@ -6,7 +6,7 @@ import net.minecraft.nbt.NbtIo;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.OptionalInt;
+import java.util.Optional;
 
 final class XpLevelReaderRegressionTest {
 
@@ -20,28 +20,46 @@ final class XpLevelReaderRegressionTest {
 
         try {
             writeLevel(valid, 42);
-            check(XpLevelReader.read(valid).orElse(-1) == 42,
+            check(SavedPlayerData.read(valid).xpLevel().orElse(-1) == 42,
                     "valid XP level was not read");
 
             writeLevel(zero, 0);
-            OptionalInt zeroLevel = XpLevelReader.read(zero);
-            check(zeroLevel.isPresent() && zeroLevel.getAsInt() == 0,
+            Optional<Integer> zeroLevel = SavedPlayerData.read(zero).xpLevel();
+            check(zeroLevel.isPresent() && zeroLevel.get() == 0,
                     "level zero was treated as missing");
 
-            NbtIo.writeCompressed(new CompoundTag(), missingTag);
-            check(XpLevelReader.read(missingTag).isEmpty(),
-                    "missing XpLevel was treated as zero");
+            var nested = new CompoundTag();
+            nested.putInt("XpLevel", 9000);
+            var root = new CompoundTag();
+            root.put("InventoryItem", nested);
+            root.put("BukkitValues", nested.copy());
+            NbtIo.writeCompressed(root, missingTag);
+            check(SavedPlayerData.read(missingTag).xpLevel().isEmpty(),
+                    "nested XP leaked into a player missing XpLevel");
+            check(SavedPlayerData.read(missingTag).values().orElseThrow().getInt("XpLevel").orElse(-1) == 9000,
+                    "missing player XP caused stored award values to be discarded");
 
             writeLevel(negative, -1);
-            check(XpLevelReader.read(negative).isEmpty(),
+            check(SavedPlayerData.read(negative).xpLevel().isEmpty(),
                     "negative XP level was accepted");
 
-            check(XpLevelReader.read(directory.resolve("absent.dat")).isEmpty(),
+            check(SavedPlayerData.read(directory.resolve("absent.dat")).xpLevel().isEmpty(),
                     "missing player data returned a level");
 
             Files.writeString(malformed, "not compressed NBT");
-            check(XpLevelReader.read(malformed).isEmpty(),
+            check(SavedPlayerData.read(malformed).xpLevel().isEmpty(),
                     "malformed player data escaped the reader");
+
+            root.putInt("XpLevel", 4);
+            byte[] payload = new byte[8192];
+            new java.util.Random(42L).nextBytes(payload);
+            root.putByteArray("UnrelatedData", payload);
+            NbtIo.writeCompressed(root, malformed);
+            var compressed = Files.readAllBytes(malformed);
+            Files.write(malformed, java.util.Arrays.copyOf(compressed, compressed.length / 2));
+            var incomplete = SavedPlayerData.read(malformed);
+            check(incomplete.xpLevel().isEmpty() && incomplete.values().isEmpty(),
+                    "truncated player save published partial scores");
         } finally {
             for (Path file : List.of(valid, zero, missingTag, negative, malformed)) {
                 Files.deleteIfExists(file);

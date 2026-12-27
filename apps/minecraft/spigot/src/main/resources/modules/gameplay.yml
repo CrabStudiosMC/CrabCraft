@@ -1,13 +1,8 @@
-# CrabUtilities - Gameplay
-
-# Per-player phantom control via /settings (on / off / safe). Set
-# suppress-for-opted-out false to force vanilla phantoms for everyone.
 phantoms:
+  # Set false to ignore /settings and use vanilla spawning.
   suppress-for-opted-out: true
 
-# Prevent unverified players from griefing blocks, containers, and entities in every world.
-# Operators and players with bypass-permission are exempt.
-# Legacy bounds, world, and return-location entries are ignored.
+# Restrict unverified players in every world. Operators are exempt.
 restricted-area:
   enabled: false
   bypass-permission: "crabutilities.restricted-area.bypass"

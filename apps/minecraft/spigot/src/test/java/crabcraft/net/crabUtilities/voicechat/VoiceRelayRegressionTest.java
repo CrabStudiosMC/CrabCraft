@@ -18,8 +18,12 @@ final class VoiceRelayRegressionTest {
         check(AudioRelay.isRelayPayload(new byte[0]), "stop marker must be relayed");
 
         String route = "backend-b\0proxy:7";
-        VoiceMessages.AudioFrame stop = VoiceMessages.decodeAudioFrame(
-                VoiceMessages.encodeAudioFrame(route, speaker, false, new byte[0]));
+        byte[] encoded = VoiceMessages.encodeAudioFrame(route, speaker, false, new byte[0]);
+        check(VoiceMessages.decodeRemoteFrame(encoded, "backend-b") == null, "own frame replayed");
+        check(VoiceMessages.routeFrom("backend-b", "backend-b") && !VoiceMessages.routeFrom(null, "backend-b"),
+                "plain backend or absent route was misclassified");
+        VoiceMessages.AudioFrame stop = VoiceMessages.decodeRemoteFrame(encoded, "backend");
+        check(stop != null, "a different backend sharing our prefix was ignored");
         check(stop.speaker().equals(speaker), "stop-frame speaker changed");
         check(stop.opus().length == 0, "zero-length stop frame was not preserved");
         check(route.equals(stop.route()), "audio frame lost its hop token");
@@ -84,6 +88,14 @@ final class VoiceRelayRegressionTest {
         UUID secondGroupId = UUID.randomUUID();
 
         membership.setLocalGroup(playerId, firstGroupId);
+        var first = membership.getLocalMembers(firstGroupId);
+        membership.setLocalGroup(playerId, firstGroupId);
+        check(first == membership.getLocalMembers(firstGroupId), "unchanged roster copied per update or frame");
+        UUID peer = UUID.randomUUID();
+        membership.setLocalGroup(peer, firstGroupId);
+        check(first.size() == 1 && membership.getLocalMembers(firstGroupId).size() == 2,
+                "moving players mutated an in-flight audio roster");
+        membership.setLocalGroup(peer, null);
         membership.setLocalGroup(playerId, secondGroupId);
 
         check(membership.getLocalMembers(firstGroupId).isEmpty(),

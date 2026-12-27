@@ -1,6 +1,5 @@
 package crabcraft.net.crabUtilities.media.event;
 
-import io.papermc.paper.event.block.JukeboxPlaylistAdvanceEvent;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
@@ -14,11 +13,7 @@ public final class HopperSecurityRegressionTest {
       "cancelled standard hopper transfers still reach the custom insertion handler");
     check(annotation.priority() == EventPriority.MONITOR,
       "hopper insertion runs before protection listeners have made their final decision");
-    EventHandler playlist = JukeboxPlaybackListener.class
-      .getMethod("onPlaylistAdvance", JukeboxPlaylistAdvanceEvent.class)
-      .getAnnotation(EventHandler.class);
-    check(playlist != null && playlist.ignoreCancelled() && playlist.priority() == EventPriority.MONITOR,
-      "playlist playback must respect the final protection decision");
+    // JukeboxPlaylistChecks verifies MONITOR and ignoreCancelled on the dynamically registered event.
 
     check(!JukeboxPlaybackListener.transferCompleted(true, false),
       "a cancelled transfer can trigger a delayed playback side effect");

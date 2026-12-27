@@ -17,6 +17,7 @@ public final class ModuleConfigManagerRegressionTest {
         verifyDefaultMergePreservesCustomValues();
         verifyValueStagingDoesNotMutateCachedConfiguration();
         verifyPathOwnership();
+        verifyCustomCommentsArePreserved();
     }
 
     private static void verifyValueStagingDoesNotMutateCachedConfiguration() {
@@ -73,6 +74,28 @@ public final class ModuleConfigManagerRegressionTest {
                 "custom media value was overwritten by a default");
         check(custom.getString("media.providers.yt-dlp-path", "").equals("auto"),
                 "missing media provider default was not added");
+        check("auto".equals(custom.getString("media.providers.yt-dlp-js-runtime")),
+                "existing installs without a runtime setting did not enable automatic Deno");
+        custom.set("media.providers.yt-dlp-js-runtime", "node");
+        check(!ModuleConfigManager.mergeDefaults(custom, load("modules/media.yml"))
+                        && "node".equals(custom.getString("media.providers.yt-dlp-js-runtime")),
+                "operator runtime was replaced");
+    }
+
+    private static void verifyCustomCommentsArePreserved() throws Exception {
+        YamlConfiguration defaults = load("modules/media.yml");
+        YamlConfiguration custom = load("modules/media.yml");
+        String path = "media.providers.yt-dlp-js-runtime";
+        custom.setInlineComments(path, List.of());
+        custom.setComments("media.providers.yt-dlp-path", List.of(" Our local binary"));
+        check(!ModuleConfigManager.mergeDefaults(custom, defaults), "reload rewrote existing settings");
+        check(custom.getInlineComments(path).isEmpty(), "reload restored stripped comments");
+        check(custom.getComments("media.providers.yt-dlp-path").equals(List.of(" Our local binary")),
+                "operator comment overwritten");
+        custom.set(path, null);
+        check(ModuleConfigManager.mergeDefaults(custom, defaults), "missing key ignored");
+        check(!custom.getInlineComments(path).isEmpty(), "missing key added without its guidance");
+        check(!ModuleConfigManager.mergeDefaults(custom, defaults), "repeat load rewrote the file");
     }
 
     private static void verifyPathOwnership() {
@@ -88,7 +111,7 @@ public final class ModuleConfigManagerRegressionTest {
                 "restricted area path was routed to the wrong module");
         check(moduleName("tweaks.view-distance.enabled").equals("tweaks"),
                 "tweak path was routed to the wrong module");
-        check(ModuleConfigManager.moduleForPathStatic("redis.host") == null,
+        check(ModuleConfigManager.moduleForPath("redis.host") == null,
                 "core Redis path was routed to a module");
 
         List<String> names = ModuleConfigManager.MODULES.stream()
@@ -106,7 +129,7 @@ public final class ModuleConfigManagerRegressionTest {
 
     private static String moduleName(String path) {
         ModuleConfigManager.ModuleSpec module =
-                ModuleConfigManager.moduleForPathStatic(path);
+                ModuleConfigManager.moduleForPath(path);
         check(module != null, "module path is not owned: " + path);
         return module.name();
     }

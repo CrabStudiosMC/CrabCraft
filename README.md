@@ -153,6 +153,12 @@ and the plugin versions to check on a restored copy. PacketEvents must
 recognize protocol **779** for accurate placement, cross-version Jade item
 encoding and custom disc and horn interactions.
 
+The Paper plugin keeps `api-version: '26.3'` as its minimum. The same source
+also builds against **26.3 build 176** and **26.4.1 build 92 beta**.
+Use [PacketEvents 2.15.1](https://github.com/retrooper/packetevents/releases/tag/v2.15.1)
+on 26.3. Its 26.4 mappings do not identify the 26.4.1 protocol correctly.
+Test with matching clients and server plugins before switching versions.
+
 ### Set up the workspace
 
 ```sh
@@ -200,7 +206,15 @@ bun run --cwd apps/bot build
 # Paper and Velocity
 cd apps/minecraft
 ./gradlew check
+
+# Other supported Paper builds
+./gradlew -PpaperBundle=26.3.build.176-stable :spigot:build
+./gradlew -PpaperBundle=26.4.1.build.92-beta :spigot:build
 ```
+
+Set `CRABCRAFT_TEST_FFMPEG`, `CRABCRAFT_TEST_YTDLP` and `CRABCRAFT_TEST_REDIS`
+to executable paths to include loopback playback and Redis restart tests in
+`check`. The media fixture generates its own PCM and needs no external video.
 
 Useful root commands:
 
@@ -247,6 +261,45 @@ checked, including invites and automatic rejoining after a server switch.
 Active members are rechecked every second and removed if their permission is revoked.
 The group icon beside player name tags remains visible; selectively hiding it
 requires a client-side mod.
+
+### Custom discs and horns
+
+Use Simple Voice Chat and PacketEvents builds compatible with your server.
+On [Minecraft 26.4](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-4)
+and [26.4.1](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-4-1),
+place a single chest, trapped chest or copper chest above the jukebox. Minecraft
+swaps discs in slot order, skips non-discs and loops. Eject to skip a track.
+An empty chest repeats the current disc. Custom and vanilla discs can share a
+playlist. Unavailable tracks are skipped. If the jukebox returns to a failed
+source without playing anything, it waits 30 seconds before trying again.
+On 26.3, use individual discs or hoppers.
+
+Configure `media.providers` in `modules/media.yml`. FFmpeg decodes the audio.
+Direct public audio files such as MP3, Ogg and WAV skip yt-dlp and avoid video
+provider limits. Generic URLs require `crabutilities.media.create.remote.http`
+(operators by default). URLs are stored on items, so keep secrets out of them.
+
+On Linux x64 and arm64 with glibc, `auto` checks `PATH` first and downloads
+missing FFmpeg, yt-dlp and Deno binaries into `plugins/CrabUtilities/media/bin`.
+The server needs outbound HTTPS to GitHub and permission to run files there.
+The plugin verifies checksums before running downloads and reuses verified
+copies on restart. Direct audio can play while Deno installs. At startup, the
+plugin checks for managed yt-dlp updates if the last successful check was
+over a day ago.
+
+For YouTube, `yt-dlp-js-runtime` defaults to `"auto"`. A blank value also
+selects auto. The plugin uses Deno 2.3+ on `PATH` or installs the pinned
+[Deno release](https://github.com/denoland/deno/releases/tag/v2.9.10).
+To skip the Deno download, set `"node"` (Node.js 22+), `"deno"` (PATH only)
+or an explicit runtime such as `"deno:/opt/deno/bin/deno"`. Official yt-dlp
+executables include [EJS](https://github.com/yt-dlp/yt-dlp/wiki/EJS).
+Access restrictions still apply. HTTP 429 pauses new lookups for that provider
+for one minute. Restart after changing binary paths. Use
+`/crabutilities reload media` for runtime settings.
+
+Only the operator-configured `voicechat.lofi.youtube-url` can reach private
+networks. CrabFM releases the decoder after a minute without listeners and
+reopens the source on the next join.
 
 ### Network vanish
 

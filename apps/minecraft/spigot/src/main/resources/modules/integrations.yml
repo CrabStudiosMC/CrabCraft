@@ -1,46 +1,29 @@
-# CrabUtilities - Client and Map Integrations
-
-# Server-side companions for client-side mods. Harmless for players without
-# the matching mod installed.
 mod-protocols:
-  # Carpet protocol v2 support for Litematica and Tweakeroo EasyPlace.
-  # Requires PacketEvents.
+  # EasyPlace requires PacketEvents.
   accurate-block-placement:
     enabled: false
-    # Permit candles to be placed without a supporting block when requested by
-    # an accurate-placement client.
     air-placement:
       candles: false
   jade:
     enabled: true
-    # Inventory-bearing providers bypass Bukkit protection/ownership hooks when
-    # reading NMS containers, so keep them disabled until that can be authorised.
+    # Direct inventory reads bypass protection plugins.
     inventory-data-enabled: false
   appleskin:
     enabled: true
-  # Synchronise each player's Simple Voice Animations head style, split height,
-  # and intensity with other players on the server.
   simple-voice-animations:
     enabled: true
   xaero-map:
     enabled: true
-    # Backend id sent to Xaero clients so each server behind a proxy has separate
-    # saved map data. 0 generates a random id once and writes it back here.
-    server-id: 0
+    server-id: 0  # Generates and saves a unique backend ID on first use.
 
-# BlueMap integration. Soft dependency; skipped when BlueMap isn't installed.
 bluemap:
-  # Writing the keyword on a sign's top line adds a POI marker at the sign;
-  # breaking or editing the sign removes it. Markers persist in
-  # bluemap-sign-markers.yml.
   sign-markers:
     enabled: false
-    keyword: "[map]"
+    keyword: "[map]"  # First line of a sign.
     marker-set-label: "Player Markers"
     toggleable: true
     default-hidden: false
-    # Optional custom icon path/URL resolved against BlueMap's web root. The
-    # anchor is the icon pixel that sits on the marker position.
+    # Icon URLs resolve against BlueMap's web root. Anchors are in pixels.
     icon: ""
     icon-anchor-x: 0
     icon-anchor-y: 0

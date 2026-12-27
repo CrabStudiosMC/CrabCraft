@@ -28,7 +28,6 @@ dependencies {
     annotationProcessor("com.velocitypowered:velocity-api:4.4.1")
     testCompileOnly("com.velocitypowered:velocity-api:4.4.1")
     compileOnly("org.spongepowered:configurate-yaml:4.1.2")
-    compileOnly("com.google.code.gson:gson:2.10.1")
     compileOnly("net.luckperms:api:5.5")
     compileOnly("com.gitlab.ruany:LiteBansAPI:0.6.1")
 
@@ -42,9 +41,6 @@ shadowJar {
     archiveClassifier.set('')
     archiveVersion.set('')
     addMultiReleaseAttribute.set(false)
-    relocate 'redis.clients.jedis', 'crabcraft.net.libs.jedis'
-    relocate 'org.apache.commons.pool2', 'crabcraft.net.libs.pool2'
-    relocate 'org.json', 'crabcraft.net.libs.json'
     relocate 'com.zaxxer.hikari', 'crabcraft.net.libs.hikari'
     // NB: org.postgresql is intentionally NOT relocated. Shadow can't
     // reliably rewrite the JDBC driver's ServiceLoader entry when the

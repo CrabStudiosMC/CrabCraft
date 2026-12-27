@@ -2,6 +2,7 @@ package crabcraft.net.crabUtilities.chat;
 
 import crabcraft.net.crabUtilities.NicknameComponentResolver;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
@@ -36,7 +37,7 @@ import java.util.stream.Collectors;
  */
 public class MentionProcessor {
 
-    private final boolean enabled;
+    private final Pattern prefixPattern;
     private final String prefix;
     private final String highlightFormat;
     private final MiniMessage miniMessage;
@@ -44,7 +45,9 @@ public class MentionProcessor {
 
     public MentionProcessor(boolean enabled, String prefix, String highlightFormat,
                             MiniMessage miniMessage, Predicate<Player> isVanished) {
-        this.enabled = enabled;
+        this.prefixPattern = enabled && prefix != null && !prefix.isEmpty()
+                ? Pattern.compile(prefix, Pattern.LITERAL | Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE)
+                : null;
         this.prefix = prefix;
         this.highlightFormat = highlightFormat;
         this.miniMessage = miniMessage;
@@ -73,15 +76,11 @@ public class MentionProcessor {
      * disabled the supplied component is returned unchanged.
      */
     public Result process(Component input, UUID senderUuid) {
-        if (!enabled) {
-            return new Result(input, new HashSet<>());
-        }
+        if (prefixPattern == null || !hasPrefix(input)) return new Result(input, Set.of());
 
         AliasIndex aliases = aliasIndex(Bukkit.getOnlinePlayers().stream()
                 .filter(isVanished.negate()).toList());
-        if (aliases.aliases().isEmpty()) {
-            return new Result(input, new HashSet<>());
-        }
+        if (aliases.aliases().isEmpty()) return new Result(input, Set.of());
 
         Set<UUID> mentioned = new HashSet<>();
         Pattern mentionPattern = mentionPattern(prefix, aliases.aliases());
@@ -102,6 +101,15 @@ public class MentionProcessor {
                     return builder;
                 }));
         return new Result(message, mentioned);
+    }
+
+    // Text replacement also matches within individual components, never across style boundaries.
+    private boolean hasPrefix(Component message) {
+        if (!(message instanceof TextComponent text) || prefixPattern.matcher(text.content()).find()) return true;
+        for (Component child : message.children()) {
+            if (hasPrefix(child)) return true;
+        }
+        return false;
     }
 
     static AliasIndex aliasIndex(Iterable<? extends Player> players) {
@@ -154,7 +162,7 @@ public class MentionProcessor {
         }
 
         return new AliasIndex(
-                Collections.unmodifiableMap(new LinkedHashMap<>(targets)),
+                Collections.unmodifiableMap(targets),
                 List.copyOf(aliasSpellings.values()),
                 Collections.unmodifiableMap(completionNames));
     }

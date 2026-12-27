@@ -44,8 +44,9 @@ dependencies {
     compileOnly("me.clip:placeholderapi:2.11.6")
     testCompileOnly("me.clip:placeholderapi:2.11.6")
     compileOnly("de.bluecolored:bluemap-api:2.7.7")
-    compileOnly("com.github.retrooper:packetevents-spigot:2.15.1")
-    testCompileOnly("com.github.retrooper:packetevents-spigot:2.15.1")
+    def packetEvents = "com.github.retrooper:packetevents-spigot:2.15.1"
+    compileOnly(packetEvents)
+    testCompileOnly(packetEvents)
     compileOnly("com.nexomc:nexo:1.31.0")
     compileOnly("org.projectlombok:lombok:1.18.46")
     annotationProcessor("org.projectlombok:lombok:1.18.46")
@@ -54,19 +55,9 @@ dependencies {
 
 shadowJar {
     configurations = [project.configurations.runtimeClasspath]
-    // Paper provides these. Jedis pulls in an older Gson without the strict
-    // parsing API used by the 26.4.1 server.
-    dependencies {
-        exclude(dependency('com.google.code.gson:gson:.*'))
-        exclude(dependency('org.slf4j:slf4j-api:.*'))
-    }
     archiveClassifier.set('')
     archiveVersion.set('')
     addMultiReleaseAttribute.set(false)
-    exclude 'META-INF/versions/9/org/yaml/snakeyaml/internal/Logger*.class'
-    relocate 'redis.clients.jedis', 'crabcraft.net.libs.jedis'
-    relocate 'org.apache.commons.pool2', 'crabcraft.net.libs.pool2'
-    relocate 'org.json', 'crabcraft.net.libs.json'
 }
 
 tasks.jar {
@@ -92,6 +83,7 @@ def regressionTests = [
     inventoryInspectionManagerRegressionTest: 'crabcraft.net.crabUtilities.inventory.InventoryInspectionManagerRegressionTest',
     voiceRelayRegressionTest: 'crabcraft.net.crabUtilities.voicechat.VoiceRelayRegressionTest',
     rosterLifecycleRegressionTest: 'crabcraft.net.crabUtilities.voicechat.RosterLifecycleRegressionTest',
+    redisSubscriptionRegressionTest: 'crabcraft.net.crabUtilities.redis.RedisSubscriptionRegressionTest',
     loginStreakCacheRegressionTest: 'crabcraft.net.crabUtilities.LoginStreakCacheRegressionTest',
     tagCacheRegressionTest: 'crabcraft.net.crabUtilities.tags.TagCacheRegressionTest',
     paperTagServiceRegressionTest: 'crabcraft.net.crabUtilities.tags.PaperTagServiceRegressionTest',
@@ -114,6 +106,7 @@ def regressionTests = [
     nicknamePlaceholderRegressionTest: 'crabcraft.net.crabUtilities.NicknamePlaceholderRegressionTest',
     nicknameSoftDependencyRegressionTest: 'crabcraft.net.crabUtilities.NicknameSoftDependencyRegressionTest',
     playerVisibilityRegressionTest: 'crabcraft.net.crabUtilities.PlayerVisibilityRegressionTest',
+    playerSettingsRegressionTest: 'crabcraft.net.crabUtilities.settings.PlayerSettingsRegressionTest',
     paperVanishRegressionTest: 'crabcraft.net.crabUtilities.PaperVanishRegressionTest',
     lofiVoicechatRegressionTest: 'crabcraft.net.crabUtilities.voicechat.LofiVoicechatRegressionTest',
     staffVoicechatRegressionTest: 'crabcraft.net.crabUtilities.voicechat.StaffVoicechatRegressionTest',
@@ -134,9 +127,12 @@ def regressionTests = [
     customPortalDestinationRegressionTest: 'crabcraft.net.crabUtilities.netherportals.CustomPortalDestinationRegressionTest',
     mediaFeatureSecurityRegressionTest: 'crabcraft.net.crabUtilities.media.util.MediaFeatureSecurityRegressionTest',
     mediaCompatibilityRegressionTest: 'crabcraft.net.crabUtilities.media.MediaCompatibilityRegressionTest',
+    mediaCommandRegressionTest: 'crabcraft.net.crabUtilities.media.command.MediaCommandRegressionTest',
     mediaClearRegressionTest: 'crabcraft.net.crabUtilities.media.item.MediaClearRegressionTest',
     legacyHornMigrationRegressionTest: 'crabcraft.net.crabUtilities.media.item.LegacyHornMigrationRegressionTest',
     mediaSecurityRegressionTest: 'crabcraft.net.crabUtilities.media.audio.MediaSecurityRegressionTest',
+    mediaPlaybackRegressionTest: 'crabcraft.net.crabUtilities.media.audio.MediaPlaybackRegressionTest',
+    jukeboxPlaybackRegressionTest: 'crabcraft.net.crabUtilities.media.audio.JukeboxPlaybackRegressionTest',
     literalTitleRegressionTest: 'crabcraft.net.crabUtilities.media.language.LiteralTitleRegressionTest',
     hopperSecurityRegressionTest: 'crabcraft.net.crabUtilities.media.event.HopperSecurityRegressionTest',
     binaryProvisionerRegressionTest: 'crabcraft.net.crabUtilities.media.audio.BinaryProvisionerRegressionTest',
@@ -203,8 +199,8 @@ tasks.register('pluginJarContentsRegressionTest') {
         Set<String> packaged = new HashSet<>()
         File archive = tasks.named('shadowJar').get().archiveFile.get().asFile
         def metadata = zipTree(archive).matching { include 'plugin.yml' }.singleFile.readLines('UTF-8')
-        if (!metadata.contains("api-version: '${rootProject.paperMinecraftVersion}'".toString())) {
-            throw new GradleException("Production plugin has the wrong Paper api-version")
+        if (!metadata.contains("api-version: '26.3'")) {
+            throw new GradleException("Production plugin must retain the supported minimum Paper API")
         }
         if (!metadata.contains("version: '${project.version}'".toString())) {
             throw new GradleException("Production plugin has the wrong CrabUtilities version")
@@ -237,7 +233,7 @@ tasks.named('check') {
 }
 
 processResources {
-    def props = [version: version, minecraftVersion: rootProject.paperMinecraftVersion]
+    def props = [version: version]
     inputs.properties props
     filteringCharset = 'UTF-8'
     from(rootProject.file('../../LICENSE')) {

@@ -2,10 +2,7 @@ package crabcraft.net.crabUtilities.media.source;
 
 import crabcraft.net.crabUtilities.media.file.MediaConfig;
 
-import java.util.regex.Pattern;
-import java.util.regex.PatternSyntaxException;
-
-/** Classifies a submitted link using the administrator's provider rules. */
+/** Order matters. The generic HTTP permission is the last resort. */
 public enum MediaSourceKind {
   YOUTUBE("youtube"),
   SOUNDCLOUD("soundcloud"),
@@ -21,28 +18,12 @@ public enum MediaSourceKind {
     return permissionSuffix;
   }
 
-  public int itemModel(MediaConfig config) {
-    return switch (this) {
-      case YOUTUBE -> config.getRemoteCustomModelDataYoutube();
-      case SOUNDCLOUD -> config.getRemoteCustomModelDataSoundcloud();
-      case HTTP -> config.getRemoteCustomModelDataHttp();
-    };
-  }
-
   public static MediaSourceKind classify(String source, MediaConfig config) {
-    if (source == null) return null;
-    if (matchesEntireSource(source, config.getRemoteFilterYoutube())) return YOUTUBE;
-    if (matchesEntireSource(source, config.getRemoteFilterSoundcloud())) return SOUNDCLOUD;
-    if (matchesEntireSource(source, config.getRemoteFilterHttp())) return HTTP;
-    return null;
-  }
-
-  public static boolean matchesEntireSource(String source, String expression) {
-    if (source == null || expression == null) return false;
-    try {
-      return Pattern.compile(expression).matcher(source).matches();
-    } catch (PatternSyntaxException ignored) {
-      return false;
+    if (source == null || source.isBlank()) return null;
+    for (MediaSourceKind kind : values()) {
+      var rule = config.rules().get(kind);
+      if (rule != null && rule.filter().matcher(source).matches()) return kind;
     }
+    return null;
   }
 }

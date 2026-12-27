@@ -1,116 +1,52 @@
 package crabcraft.net.crabUtilities.media.file;
 
-import crabcraft.net.crabUtilities.CrabUtilities;
+import crabcraft.net.crabUtilities.media.source.MediaSourceKind;
+import org.bukkit.configuration.ConfigurationSection;
 
-import java.util.List;
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
-/**
- * Typed view of the {@code media} section in Crab Utilities' main
- * {@code modules/media.yml}.
- */
-public final class MediaConfig {
-  private static final String PREFIX = "media.";
-  private final CrabUtilities plugin;
+/** Immutable snapshot. Audio workers never read Bukkit's mutable configuration. */
+public record MediaConfig(boolean debug, Disc discs, Horn horns, Providers providers,
+                          Map<MediaSourceKind, Rule> rules) {
+  public record Disc(float volume, boolean allowHoppers, int min, int max, int defaultRange) {}
+  public record Horn(float volume, int range, int maxSeconds, int cooldownTicks, int cacheSize) {}
+  public record Providers(String ytDlpPath, String ffmpegPath, String cookies, String proxy,
+                          String jsRuntime) {}
+  public record Rule(Pattern filter, int model) {}
 
-  public MediaConfig(CrabUtilities plugin) {
-    this.plugin = plugin;
-  }
+  public static MediaConfig load(ConfigurationSection config) {
+    var rules = new EnumMap<MediaSourceKind, Rule>(MediaSourceKind.class);
+    for (MediaSourceKind kind : MediaSourceKind.values()) {
+      String path = "media.creation.remote." + kind.permissionSuffix();
+      String filter = config.getString(path + ".filter", "");
+      try {
+        rules.put(kind, new Rule(Pattern.compile(filter), config.getInt(path + ".custom-model")));
+      } catch (PatternSyntaxException ignored) {
+        // A broken filter cannot authorise its provider.
+      }
+    }
 
-  public boolean isDebug() {
-    return plugin.getConfig().getBoolean(PREFIX + "debug", false);
-  }
-
-  public List<String> getRemoteTabComplete() {
-    return plugin.getConfig().getStringList(PREFIX + "creation.remote.suggestions");
-  }
-
-  public int getRemoteCustomModelDataYoutube() {
-    return plugin.getConfig().getInt(PREFIX + "creation.remote.youtube.custom-model", 0);
-  }
-
-  public String getRemoteFilterYoutube() {
-    return plugin.getConfig().getString(
-      PREFIX + "creation.remote.youtube.filter",
-      "https?:\\/\\/(?:www\\.youtube\\.com\\/watch\\?v=|youtu\\.be\\/).+");
-  }
-
-  public int getRemoteCustomModelDataSoundcloud() {
-    return plugin.getConfig().getInt(PREFIX + "creation.remote.soundcloud.custom-model", 0);
-  }
-
-  public String getRemoteFilterSoundcloud() {
-    return plugin.getConfig().getString(
-      PREFIX + "creation.remote.soundcloud.filter",
-      "https?:\\/\\/soundcloud\\.com\\/[^\\s]+");
-  }
-
-  public int getRemoteCustomModelDataHttp() {
-    return plugin.getConfig().getInt(PREFIX + "creation.remote.http.custom-model", 0);
-  }
-
-  public String getRemoteFilterHttp() {
-    return plugin.getConfig().getString(
-      PREFIX + "creation.remote.http.filter",
-      "https?:\\/\\/.+");
-  }
-
-  public float getMusicDiscVolume() {
-    return (float) plugin.getConfig().getDouble(PREFIX + "discs.volume", 1.0);
-  }
-
-  public boolean isAllowHoppers() {
-    return plugin.getConfig().getBoolean(PREFIX + "discs.allow-hoppers", true);
-  }
-
-  public int getDiscRangeMin() {
-    return plugin.getConfig().getInt(PREFIX + "discs.range.min", 4);
-  }
-
-  public int getDiscRangeMax() {
-    return plugin.getConfig().getInt(PREFIX + "discs.range.max", 32);
-  }
-
-  public int getDiscRangeDefault() {
-    return plugin.getConfig().getInt(PREFIX + "discs.range.default", 24);
-  }
-
-  public float getHornVolume() {
-    return (float) plugin.getConfig().getDouble(PREFIX + "horns.volume", 1.0);
-  }
-
-  public int getHornRange() {
-    return plugin.getConfig().getInt(PREFIX + "horns.range", 128);
-  }
-
-  public int getHornMaxLengthSeconds() {
-    return plugin.getConfig().getInt(PREFIX + "horns.max-length-seconds", 7);
-  }
-
-  public int getHornCooldownTicks() {
-    return plugin.getConfig().getInt(PREFIX + "horns.cooldown-ticks", 140);
-  }
-
-  public boolean isHornCacheEnabled() {
-    return plugin.getConfig().getBoolean(PREFIX + "horns.cache.enabled", true);
-  }
-
-  public int getHornCacheSize() {
-    return plugin.getConfig().getInt(PREFIX + "horns.cache.size", 50);
-  }
-
-  public String getYtDlpPath() {
-    return plugin.getConfig().getString(PREFIX + "providers.yt-dlp-path", "auto");
-  }
-
-  public String getFfmpegPath() {
-    return plugin.getConfig().getString(PREFIX + "providers.ffmpeg-path", "auto");
-  }
-
-  public String getYtDlpCookies() {
-    return plugin.getConfig().getString(PREFIX + "providers.yt-dlp-cookies", "");
-  }
-
-  public String getYtDlpProxy() {
-    return plugin.getConfig().getString(PREFIX + "providers.yt-dlp-proxy", "");
+    int min = Math.max(0, config.getInt("media.discs.range.min", 4));
+    int max = Math.max(min, config.getInt("media.discs.range.max", 32));
+    return new MediaConfig(
+      config.getBoolean("media.debug"),
+      new Disc((float) config.getDouble("media.discs.volume", 1),
+        config.getBoolean("media.discs.allow-hoppers", true), min, max,
+        Math.clamp(config.getInt("media.discs.range.default", 24), min, max)),
+      new Horn((float) config.getDouble("media.horns.volume", 1),
+        Math.max(1, config.getInt("media.horns.range", 128)),
+        Math.max(1, config.getInt("media.horns.max-length-seconds", 7)),
+        Math.max(0, config.getInt("media.horns.cooldown-ticks", 140)),
+        config.getBoolean("media.horns.cache.enabled", true)
+          ? Math.max(0, config.getInt("media.horns.cache.size", 50)) : 0),
+      new Providers(config.getString("media.providers.yt-dlp-path", "auto"),
+        config.getString("media.providers.ffmpeg-path", "auto"),
+        config.getString("media.providers.yt-dlp-cookies", ""),
+        config.getString("media.providers.yt-dlp-proxy", ""),
+        config.getString("media.providers.yt-dlp-js-runtime", "auto").strip()),
+      Map.copyOf(rules));
   }
 }

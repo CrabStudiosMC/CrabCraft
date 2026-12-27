@@ -14,7 +14,8 @@ import com.google.gson.JsonPrimitive;
  * <p>Defaults: phantoms {@link PhantomMode#OFF} (no spawn, no attack), mention
  * pings ON, private messages accepted, locator bar OFF, and bingo messages ON.
  */
-public final class PlayerSettings {
+public record PlayerSettings(PhantomMode phantomMode, boolean mentionPings, boolean acceptMessages,
+                             boolean locatorBar, boolean bingoMessages, boolean coordinateHud) {
 
     public static final PhantomMode DEFAULT_PHANTOM_MODE = PhantomMode.OFF;
     public static final boolean DEFAULT_MENTION_PINGS = true;
@@ -27,45 +28,8 @@ public final class PlayerSettings {
             new PlayerSettings(DEFAULT_PHANTOM_MODE, DEFAULT_MENTION_PINGS,
                     DEFAULT_ACCEPT_MESSAGES, DEFAULT_LOCATOR_BAR, DEFAULT_BINGO_MESSAGES, DEFAULT_COORDINATE_HUD);
 
-    private final PhantomMode phantomMode;
-    private final boolean mentionPings;
-    private final boolean acceptMessages;
-    private final boolean locatorBar;
-    private final boolean bingoMessages;
-    private final boolean coordinateHud;
-
-    public PlayerSettings(PhantomMode phantomMode, boolean mentionPings,
-                          boolean acceptMessages, boolean locatorBar, boolean bingoMessages, boolean coordinateHud) {
-        this.phantomMode = phantomMode == null ? DEFAULT_PHANTOM_MODE : phantomMode;
-        this.mentionPings = mentionPings;
-        this.acceptMessages = acceptMessages;
-        this.locatorBar = locatorBar;
-        this.bingoMessages = bingoMessages;
-        this.coordinateHud = coordinateHud;
-    }
-
-    public PhantomMode getPhantomMode() {
-        return phantomMode;
-    }
-
-    public boolean isMentionPings() {
-        return mentionPings;
-    }
-
-    public boolean isAcceptMessages() {
-        return acceptMessages;
-    }
-
-    public boolean isLocatorBar() {
-        return locatorBar;
-    }
-
-    public boolean isBingoMessages() {
-        return bingoMessages;
-    }
-
-    public boolean isCoordinateHud() {
-        return coordinateHud;
+    public PlayerSettings {
+        if (phantomMode == null) phantomMode = DEFAULT_PHANTOM_MODE;
     }
 
     public PlayerSettings withPhantomMode(PhantomMode mode) {

@@ -1,166 +1,192 @@
 package crabcraft.net.crabUtilities.media.audio;
 
+import crabcraft.net.crabUtilities.media.audio.TrackResolver.ResolvedTrack;
+
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/**
- * Decodes a stream URL to 48 kHz / mono / s16le PCM via ffmpeg and exposes 20 ms (960-sample)
- * frames as a {@link Supplier} for Simple Voice Chat's createAudioPlayer.
- * The supplier returns {@code null} at end-of-stream. {@link #close()} kills ffmpeg.
- */
-public final class FfmpegPcmStream {
-  private static final int FRAME_SAMPLES = 960;     // 20ms @ 48kHz
-  private static final int FRAME_BYTES = FRAME_SAMPLES * 2; // s16le mono
-  private static final short[] END = new short[0];  // queue sentinel
+/** 48 kHz mono PCM, in the 20 ms frames expected by Simple Voice Chat. */
+public final class FfmpegPcmStream implements AutoCloseable {
+  static final int FRAME_SAMPLES = 960;
+  static final int FRAME_BYTES = FRAME_SAMPLES * Short.BYTES;
+  static final int FRAMES_PER_SECOND = 50;
+  private static final int START_FRAMES = 5;
+  private static final long STALL_NANOS = TimeUnit.SECONDS.toNanos(15);
+  private static final short[] END = new short[0];
 
   private final Process process;
-  private final BlockingQueue<short[]> queue = new ArrayBlockingQueue<>(50); // ~1s buffer
-  private volatile boolean closed = false;
-  private volatile boolean readerFinished;
-  private boolean decodedSuccessfully;
-  private volatile boolean finishedSuccessfully;
+  private final Thread reader;
+  private final ArrayBlockingQueue<short[]> queue = new ArrayBlockingQueue<>(FRAMES_PER_SECOND);
+  private final CountDownLatch ready = new CountDownLatch(1);
+  private volatile boolean closed;
+  private boolean successful;
+  private volatile boolean atEnd;
+  private long stalledSince;
 
-  public FfmpegPcmStream(String ffmpegPath, String streamUrl, float volume,
-                         MediaDestinationPolicy destinationPolicy, MediaPolicyProxy policyProxy)
-      throws IOException {
-    this(ffmpegPath, streamUrl, volume, destinationPolicy, policyProxy, 0);
-  }
-
-  /**
-   * @param maxSeconds when {@code > 0}, caps the decoded audio to this many seconds (ffmpeg {@code -t}).
-   *                   Used by goat horns to truncate playback at the cooldown length.
-   */
-  public FfmpegPcmStream(String ffmpegPath, String streamUrl, float volume,
-                         MediaDestinationPolicy destinationPolicy, MediaPolicyProxy policyProxy,
-                         int maxSeconds) throws IOException {
-    this(startDecoder(ffmpegPath, streamUrl, volume, destinationPolicy, policyProxy, maxSeconds));
+  FfmpegPcmStream(String ffmpegPath, ResolvedTrack track, float volume,
+                  MediaDestinationPolicy policy, MediaPolicyProxy proxy, int maxSeconds) throws IOException {
+    this(start(ffmpegPath, track, volume, policy, proxy, maxSeconds));
   }
 
   FfmpegPcmStream(Process process) {
     this.process = process;
-    Thread reader = new Thread(this::readLoop, "CD-ffmpeg-reader");
-    reader.setDaemon(true);
-    reader.start();
+    reader = Thread.ofVirtual().name("CD-ffmpeg-reader").start(this::readLoop);
   }
 
-  private static Process startDecoder(String ffmpegPath, String streamUrl, float volume,
-                                      MediaDestinationPolicy destinationPolicy, MediaPolicyProxy policyProxy,
-                                      int maxSeconds) throws IOException {
-    destinationPolicy.approve(streamUrl);
+  private static Process start(String path, ResolvedTrack track, float volume, MediaDestinationPolicy policy,
+                               MediaPolicyProxy proxy, int maxSeconds) throws IOException {
+    policy.approve(track.streamUrl());
     if (!Float.isFinite(volume)) throw new IOException("audio volume must be finite");
-    List<String> command = command(ffmpegPath, streamUrl, volume, policyProxy.url(), maxSeconds);
-    ProcessBuilder pb = new ProcessBuilder(command)
-      .redirectError(ProcessBuilder.Redirect.DISCARD); // drain stderr to avoid pipe deadlock
-    pb.environment().keySet().removeIf(key ->
-      key.equalsIgnoreCase("http_proxy")
-        || key.equalsIgnoreCase("https_proxy")
-        || key.equalsIgnoreCase("all_proxy")
-        || key.equalsIgnoreCase("no_proxy"));
-    pb.environment().put("http_proxy", policyProxy.url());
-    pb.environment().put("https_proxy", policyProxy.url());
-    return pb.start();
+    String proxyUrl = proxy.url();
+    ProcessBuilder builder = MediaProcess.builder(command(path, track, volume, proxyUrl, maxSeconds))
+      .redirectError(ProcessBuilder.Redirect.DISCARD);
+    builder.environment().put("http_proxy", proxyUrl);
+    builder.environment().put("https_proxy", proxyUrl);
+    return builder.start();
   }
 
-  static List<String> command(String ffmpegPath, String streamUrl, float volume,
+  static List<String> command(String ffmpegPath, ResolvedTrack track, float volume,
                               String policyProxyUrl, int maxSeconds) {
     List<String> command = new ArrayList<>(List.of(
-      ffmpegPath,
+      ffmpegPath, "-nostdin", "-hide_banner", "-loglevel", "error",
       "-protocol_whitelist", "http,https,tls,tcp,crypto,httpproxy,data",
-      "-rw_timeout", "15000000",
-      "-http_proxy", policyProxyUrl,
-      "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
-      "-i", streamUrl,
-      "-vn",
-      "-af", "volume=" + Math.max(0f, Math.min(2f, volume)),
-      "-f", "s16le", "-ar", "48000", "-ac", "1"));
+      "-rw_timeout", "15000000", "-http_proxy", policyProxyUrl,
+      "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"));
+    if (track.userAgent() != null) command.addAll(List.of("-user_agent", track.userAgent()));
+    command.addAll(List.of("-i", track.streamUrl(), "-map", "0:a:0", "-vn", "-sn", "-dn"));
+    if (volume != 1f) {
+      command.add("-af");
+      command.add("volume=" + Math.clamp(volume, 0f, 2f));
+    }
     if (maxSeconds > 0) {
       command.add("-t");
       command.add(String.valueOf(maxSeconds));
     }
-    command.add("pipe:1");
+    command.addAll(List.of("-f", "s16le", "-ar", "48000", "-ac", "1", "pipe:1"));
     return command;
   }
 
-  /** Frame supplier for SVC: returns a 960-sample frame, or null when the stream ends. */
+  /** Wait off the server and voice threads for 100 ms of audio, or a shorter complete clip. */
+  boolean awaitReady(BooleanSupplier cancelled) throws InterruptedException {
+    long deadline = System.nanoTime() + STALL_NANOS;
+    while (!cancelled.getAsBoolean() && !closed && System.nanoTime() < deadline) {
+      if (ready.await(100, TimeUnit.MILLISECONDS)) {
+        short[] first = queue.peek();
+        return !closed && first != null && first != END;
+      }
+    }
+    return false;
+  }
+
+  /** Prewarming has no playback clock. Block for real frames and bound the total decode time. */
+  List<short[]> readClip(int maxFrames) throws InterruptedException {
+    long deadline = System.nanoTime() + STALL_NANOS + TimeUnit.MILLISECONDS.toNanos(maxFrames * 20L);
+    List<short[]> clip = new ArrayList<>(maxFrames);
+    while (!closed && clip.size() <= maxFrames) {
+      short[] frame = queue.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+      if (frame == null) break;
+      if (frame == END) return successful && !closed ? clip : List.of();
+      clip.add(frame);
+    }
+    return List.of();
+  }
+
+  public boolean endedCleanly() {
+    return atEnd && successful && !closed;
+  }
+
   public Supplier<short[]> frames() {
-    return () -> {
-      if (closed) return null;
-      try {
-        short[] frame = readerFinished ? queue.poll() : queue.poll(2, TimeUnit.SECONDS);
-        if (frame == END || (frame == null && readerFinished && queue.isEmpty())) {
-          // Only the consumer can confirm that every decoded frame was played.
-          finishedSuccessfully = !closed && decodedSuccessfully;
-          return null;
+    return () -> nextFrame(null);
+  }
+
+  /** Tee real decoded frames into a horn clip. Never cache underrun silence or an aborted stream. */
+  Supplier<short[]> recording(int maxFrames, Consumer<List<short[]>> onComplete) {
+    return new Supplier<>() {
+      private List<short[]> clip = new ArrayList<>();
+
+      @Override public short[] get() {
+        short[] frame = nextFrame(clip);
+        if (clip != null && clip.size() > maxFrames) clip = null;
+        if (frame == null && clip != null) {
+          List<short[]> completed = clip;
+          clip = null;
+          if (endedCleanly() && !completed.isEmpty()) onComplete.accept(completed);
         }
-        if (frame != null) return frame;
-        return new short[FRAME_SAMPLES]; // transient underrun
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-        return null;
+        return frame;
       }
     };
   }
 
-  boolean finishedSuccessfully() {
-    return finishedSuccessfully;
+  private short[] nextFrame(List<short[]> clip) {
+    if (closed || atEnd) return null;
+    try {
+      short[] frame = queue.poll(20, TimeUnit.MILLISECONDS);
+      if (closed) return null;
+      if (frame == END) {
+        atEnd = true;
+        return null;
+      }
+      if (frame == null) {
+        long now = System.nanoTime();
+        if (stalledSince == 0) stalledSince = now;
+        return now - stalledSince < STALL_NANOS ? new short[FRAME_SAMPLES] : null;
+      }
+      stalledSince = 0;
+      if (clip != null) clip.add(frame);
+      return frame;
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return null;
+    }
   }
 
   private void readLoop() {
-    byte[] buf = new byte[FRAME_BYTES];
-    boolean producedAudio = false;
-    try (InputStream in = process.getInputStream()) {
+    byte[] buffer = new byte[FRAME_BYTES];
+    var samples = ByteBuffer.wrap(buffer).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+    try (InputStream input = process.getInputStream()) {
+      int count = 0;
       while (!closed) {
-        int read = readFully(in, buf);
-        if (read <= 0) {
-          // A failed decoder can still emit a short burst of PCM. Repeating
-          // that burst would restart the failing process on every loop.
-          decodedSuccessfully = producedAudio && process.waitFor(2, TimeUnit.SECONDS)
-            && process.exitValue() == 0;
-          break;
-        }
-        if ((read & 1) != 0) break; // incomplete s16le sample
+        int bytes = input.readNBytes(buffer, 0, buffer.length);
+        if (bytes == 0) break;
+        // FFmpeg supplies whole little-endian samples. A partial sample means a truncated stream.
+        if (bytes % Short.BYTES != 0) return;
         short[] frame = new short[FRAME_SAMPLES];
-        int samples = read / 2;
-        for (int i = 0; i < samples; i++) {
-          frame[i] = (short) ((buf[i * 2] & 0xFF) | (buf[i * 2 + 1] << 8)); // little-endian
-        }
-        // remaining samples (short final frame) stay zero -> silence padding
-        producedAudio = true;
+        samples.get(0, frame, 0, bytes / Short.BYTES);
         queue.put(frame);
+        if (++count == START_FRAMES) ready.countDown();
       }
+      successful = count > 0 && !closed && process.waitFor(1, TimeUnit.SECONDS) && process.exitValue() == 0;
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
     } catch (IOException ignored) {
-      // process killed / pipe closed
+      // Stopping playback closes the pipe.
     } finally {
-      // Wake a blocked consumer. A full queue needs no sentinel because the
-      // consumer checks readerFinished again after draining buffered frames.
-      readerFinished = true;
-      queue.offer(END);
+      ready.countDown();
+      // Queue EOF after every real frame even when the buffer is full. close() interrupts a blocked put.
+      try {
+        if (!closed) queue.put(END);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
     }
   }
 
-  /** Reads up to buf.length bytes; returns bytes read (may be a short final frame), or -1 at immediate EOF. */
-  private static int readFully(InputStream in, byte[] buf) throws IOException {
-    int off = 0;
-    while (off < buf.length) {
-      int n = in.read(buf, off, buf.length - off);
-      if (n < 0) return off == 0 ? -1 : off;
-      off += n;
-    }
-    return off;
-  }
-
-  public void close() {
+  @Override public void close() {
     closed = true;
-    try { process.destroyForcibly(); } catch (Exception ignored) {}
+    reader.interrupt();
+    process.destroyForcibly();
     queue.clear();
     queue.offer(END);
+    ready.countDown();
   }
 }

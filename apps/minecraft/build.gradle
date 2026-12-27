@@ -4,7 +4,11 @@ plugins {
     id 'xyz.jpenilla.run-paper' version '3.0.2' apply false
 }
 
-ext.paperBundleVersion = "${paperMinecraftVersion}.build.${paperBuildNumber}-${paperBuildChannel}"
+// The bundle override must also select matching descriptors for the two test servers.
+ext.paperBundleVersion = providers.gradleProperty('paperBundle').get()
+def (release, number) = paperBundleVersion.split(/\.build\.|-/, 3)
+ext.paperMinecraftVersion = release
+ext.paperBuildNumber = number
 
 subprojects {
     apply plugin: 'java'
@@ -30,6 +34,19 @@ subprojects {
 
     repositories {
         mavenCentral()
+    }
+
+    pluginManager.withPlugin('com.gradleup.shadow') {
+        tasks.named('shadowJar') {
+            // Paper and Velocity provide these APIs at newer versions than Jedis.
+            dependencies {
+                exclude(dependency('com.google.code.gson:gson:.*'))
+                exclude(dependency('org.slf4j:slf4j-api:.*'))
+            }
+            relocate 'redis.clients.jedis', 'crabcraft.net.libs.jedis'
+            relocate 'org.apache.commons.pool2', 'crabcraft.net.libs.pool2'
+            relocate 'org.json', 'crabcraft.net.libs.json'
+        }
     }
 }
 

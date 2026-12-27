@@ -79,6 +79,10 @@ import org.bukkit.projectiles.ProjectileSource;
  */
 public final class RestrictedAreaListener implements Listener {
 
+    // The same plugin supports Paper 26.3, before either material existed.
+    private static final Material ICE_BALL = Material.getMaterial("ICE_BALL");
+    private static final Material BRITTLE_ICE = Material.getMaterial("BRITTLE_ICE");
+
     private final CrabUtilities plugin;
     private final VerificationReminder reminder = new VerificationReminder();
     private final BrittleIceProtection brittleIce = new BrittleIceProtection();
@@ -121,7 +125,7 @@ public final class RestrictedAreaListener implements Listener {
         // An air click already denies block interaction, but item use can still
         // go ahead. On 26.4.1 IceBallItem consumes the stack and awards a use
         // even if ProjectileLaunchEvent is cancelled. Deny it before use().
-        if (action.isRightClick() && event.getMaterial() == Material.ICE_BALL) {
+        if (action.isRightClick() && ICE_BALL != null && event.getMaterial() == ICE_BALL) {
             event.setUseInteractedBlock(Event.Result.DENY);
             if (event.useItemInHand() != Event.Result.DENY) {
                 event.setUseItemInHand(Event.Result.DENY);
@@ -167,14 +171,14 @@ public final class RestrictedAreaListener implements Listener {
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onBrittleIceCrack(final EntityChangeBlockEvent event) {
         // For ages 0–2 Paper reports the stepping entity, including mobs.
-        if (event.getBlock().getType() != Material.BRITTLE_ICE) return;
+        if (BRITTLE_ICE == null || event.getBlock().getType() != BRITTLE_ICE) return;
         brittleIce.clearPropagation();
         if (event.getEntity() instanceof Player player) cancelSilently(event, player);
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onBrittleIceFade(final BlockFadeEvent event) {
-        if (settings.enabled() && event.getBlock().getType() == Material.BRITTLE_ICE
+        if (settings.enabled() && BRITTLE_ICE != null && event.getBlock().getType() == BRITTLE_ICE
                 && brittleIce.protects(event, this::isRestricted)) event.setCancelled(true);
     }
 

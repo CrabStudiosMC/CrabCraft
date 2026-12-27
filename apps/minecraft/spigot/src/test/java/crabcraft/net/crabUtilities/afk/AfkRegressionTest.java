@@ -58,6 +58,8 @@ final class AfkRegressionTest {
         check(AfkManager.isAfkCommand("/CrabUtilities:AFK"), "namespaced AFK did not preserve its toggle");
         check(!AfkManager.isAfkCommand("/msg Afk hello"), "an ordinary command was treated as /afk");
 
+        check(AfkManager.isAfkCommand("/AFK  extra"), "AFK with arguments was misidentified");
+        check(!AfkManager.isAfkCommand("/notafk"), "suffix was treated as the AFK command");
         checkBridgedActivity();
     }
 

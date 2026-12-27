@@ -15,7 +15,8 @@ import crabcraft.net.crabUtilities.cauldron.CauldronRecipeListener;
 import crabcraft.net.crabUtilities.chat.*;
 import crabcraft.net.crabUtilities.chat.bridge.PaperChatBridge;
 import crabcraft.net.crabUtilities.config.ModuleConfigManager;
-import crabcraft.net.crabUtilities.coordinates.CoordinateHelperCommand;import crabcraft.net.crabUtilities.enderman.EndermanGriefListener;
+import crabcraft.net.crabUtilities.coordinates.CoordinateHelperCommand;
+import crabcraft.net.crabUtilities.enderman.EndermanGriefListener;
 import crabcraft.net.crabUtilities.endportals.EndPortalBlockerListener;
 import crabcraft.net.crabUtilities.happyghast.HappyGhastSpeedManager;
 import crabcraft.net.crabUtilities.heads.PersistentHeadsListener;
@@ -25,7 +26,8 @@ import crabcraft.net.crabUtilities.moderation.ModerationToolsManager;
 import crabcraft.net.crabUtilities.netherportals.CustomNetherPortalListener;
 import crabcraft.net.crabUtilities.recipes.UnlockAllRecipesManager;
 import crabcraft.net.crabUtilities.restrictedarea.RestrictedAreaListener;
-import crabcraft.net.crabUtilities.settings.*;import crabcraft.net.crabUtilities.shulker.ShulkerShellListener;
+import crabcraft.net.crabUtilities.settings.*;
+import crabcraft.net.crabUtilities.shulker.ShulkerShellListener;
 import crabcraft.net.crabUtilities.slime.SlimeCommand;
 import crabcraft.net.crabUtilities.slime.SlimeMapListener;
 import crabcraft.net.crabUtilities.sleep.SleepBroadcastListener;
@@ -606,7 +608,6 @@ public final class CrabUtilities extends JavaPlugin {
         Bukkit.getPluginManager().registerEvents(locatorBarManager, this);
         Bukkit.getPluginManager().registerEvents(coordinateHudManager, this);
 
-        coordinateHudManager.start();
         locatorBarManager.start();
         playerSettingsService.start();
         phantomManager.start();
@@ -864,7 +865,6 @@ public final class CrabUtilities extends JavaPlugin {
         stopSignMarkers();
         stopHappyGhastSpeed();
         stopViewDistanceManager(true);
-        stopAccurateBlockPlacement();
         JadeBootstrap.disable(this);
         AppleSkinIntegration.disable(this);
     }

@@ -1,10 +1,5 @@
-# CrabUtilities - Core Plugin Configuration
-#
-# Feature settings live in the modules/ folder. CrabUtilities loads those files
-# together with this one and reloads all of them with /crabutilities reload.
-
-# Season this server writes data to (e.g. "6"). Empty disables stats,
-# awards, and advancement syncing.
+# Reload config.yml and modules/ with /crabutilities reload.
+# Leave season blank to disable stats, awards and advancement sync.
 season: ""
 
 redis:
@@ -12,8 +7,7 @@ redis:
   port: 6379
   password: ""
 
-# Weekly bingo. The Discord bot publishes the active card through Redis; this
-# backend only listens for eligible Survival actions and streams completions.
+# Match the Discord bot's Redis keys and backend name.
 bingo:
   enabled: false
   source-backend: ""
@@ -21,13 +15,10 @@ bingo:
   active-card-key: "crabcraft:bingo:active-card"
   excluded-worlds: []
 
-# Halloween runs alongside bingo. Dates and the reward role are owned by the bot.
 halloween:
   enabled: false
   excluded-worlds: []
 
-# How often the world's stats/ and advancements/ folders are scanned and
-# published to Redis for the proxy to process.
 stats-push:
   interval-minutes: 5
 

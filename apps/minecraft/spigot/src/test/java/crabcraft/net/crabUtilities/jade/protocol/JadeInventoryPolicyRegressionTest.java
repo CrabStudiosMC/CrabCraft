@@ -57,15 +57,17 @@ public final class JadeInventoryPolicyRegressionTest {
     }
 
     private static void verifyRegistryPolicy(Set<String> nativeOnly) {
-        var nativeHandshake = JadeProtocol.createHandshake(779, List.of(Blocks.VINE));
+        int server = JadeProtocol.getServerProtocol();
+        var nativeHandshake = JadeProtocol.createHandshake(server, List.of(Blocks.VINE));
         check(nativeHandshake.shearableBlocks().equals(List.of(Blocks.VINE)),
                 "native Jade lost the server's shearable blocks");
         List<ServerDataProvider<?>> providers = new ArrayList<>();
         JadeProtocol.blockDataProviders.entries().forEach(entry -> providers.addAll(entry.getValue()));
         JadeProtocol.entityDataProviders.entries().forEach(entry -> providers.addAll(entry.getValue()));
-        check(providers.stream().allMatch(provider -> provider.supportsProtocol(779)),
+        check(providers.stream().allMatch(provider -> provider.supportsProtocol(server)),
                 "a native Jade provider was suppressed");
-        for (int protocol : new int[] {777, 778, 780}) {
+        for (int protocol : new int[] {776, 777, 778, 779, 780}) {
+            if (protocol == server) continue;
             var translated = JadeProtocol.createHandshake(protocol, List.of(Blocks.VINE));
             check(translated.shearableBlocks().isEmpty(), "sent native block registry IDs to " + protocol);
             check(translated.blockProviderIds().equals(nativeHandshake.blockProviderIds())
