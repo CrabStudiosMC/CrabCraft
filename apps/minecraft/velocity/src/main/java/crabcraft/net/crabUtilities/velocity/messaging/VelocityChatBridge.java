@@ -67,10 +67,21 @@ public final class VelocityChatBridge {
 
     @Subscribe
     public void onServerPostConnect(ServerPostConnectEvent event) {
+        syncMute(event.getPlayer());
         StaffChatManager manager = plugin.getStaffChatManager();
         boolean enabled = manager == null
                 || manager.isEnabled(event.getPlayer().getUniqueId());
         syncStaffState(event.getPlayer(), enabled);
+    }
+
+    // Keep snapshot and send ordered when a server switch overlaps a mute change.
+    public synchronized void syncMute(Player player) {
+        player.getCurrentServer().ifPresent(connection -> {
+            var mute = plugin.getModeration().mute(player.getUniqueId());
+            connection.sendPluginMessage(CHANNEL, ChatBridgeProtocol.muteState(
+                    player.getUniqueId(), mute == null ? null : mute.reason(),
+                    mute == null ? null : mute.expiresAt()));
+        });
     }
 
     public boolean deliver(Player player, Component component) {
@@ -96,6 +107,7 @@ public final class VelocityChatBridge {
 
     private void handle(Player player, ChatBridgeProtocol.Packet packet) {
         switch (packet.type()) {
+            case MUTE_REQUEST -> syncMute(player);
             case PRIVATE_REQUEST ->
                     plugin.getMessageManager().sendToName(
                             player, packet.target(), Component.text(packet.content()));
@@ -108,6 +120,7 @@ public final class VelocityChatBridge {
     }
 
     private void handleStaffRequest(Player player, String componentJson) {
+        if (plugin.getMessageManager().denyMutedSender(player)) return;
         if (!plugin.getStaffChatManager().hasPermission(player)) {
             plugin.getMessageManager().deliver(player,
                     Component.text(

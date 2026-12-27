@@ -79,6 +79,8 @@ and Velocity proxy. Some of its more distinctive features are:
   pipeline and Simple Voice Chat;
 - cross-server voice state, global chat, staff chat and synchronised player
   identity;
+- [network moderation](docs/moderation.md) with an in-game punishment editor,
+  maintenance mode and Discord logs;
 - automatic stat collection, award evaluation, medal assignment, advancement
   tracking and login streaks;
 - per-player controls for phantoms, mentions, private messages and the locator

@@ -2001,33 +2001,60 @@ export async function getSyncablePlayerAltIdentities(): Promise<SyncablePlayerAl
     .from(playerAlts);
 }
 
-export interface PunishmentRoleSyncAccount {
-  discord_id: string;
-  minecraft_uuid: string;
+/** postgres-js also calls onListen when its dedicated listener reconnects. */
+export async function listenForPunishments(
+  onChange: (uuid: string) => void,
+  onListen: () => void,
+): Promise<void> {
+  await db.$client.listen("crabcraft_punishments", onChange, onListen);
 }
 
-export async function getPunishmentRoleSyncAccounts(): Promise<PunishmentRoleSyncAccount[]> {
-  const primaryRows = await db
-    .select({
-      discord_id: players.discord_id,
-      minecraft_uuid: players.minecraft_uuid,
-    })
-    .from(players)
-    .where(isNotNull(players.minecraft_uuid));
+/**
+ * A full reconciliation only needs active, linked bans/mutes. For a change,
+ * check every account of the affected Discord users, including those whose
+ * final punishment just ended. Use the same snapshot for links and sanctions.
+ */
+export async function getPunishmentRoleSyncAccounts(changedUuidKeys?: string[]) {
+  // Start from the smaller side in each case. LATERAL probes both UUID indexes
+  // per active punishment, while ANY looks up each affected owner's accounts
+  // by Discord ID without scanning the entire combined roster.
+  const source = changedUuidKeys ? sql`
+    FROM links
+    LEFT JOIN active p ON p.minecraft_uuid =
+      CASE WHEN links.uuid ~ '^[0-9a-f]{32}$' THEN links.uuid::uuid::text END
+    WHERE links.discord_id = ANY(ARRAY(
+      SELECT discord_id FROM links WHERE uuid IN ${changedUuidKeys}
+    ))` : sql`
+    FROM active p
+    CROSS JOIN LATERAL (
+      SELECT discord_id, minecraft_uuid AS uuid FROM players
+      WHERE lower(replace(minecraft_uuid, '-', '')) = replace(p.minecraft_uuid, '-', '')
+      UNION ALL
+      SELECT discord_id, minecraft_uuid AS uuid FROM player_alts
+      WHERE lower(replace(minecraft_uuid, '-', '')) = replace(p.minecraft_uuid, '-', '')
+    ) links`;
 
-  const altRows = await db
-    .select({
-      discord_id: playerAlts.discord_id,
-      minecraft_uuid: playerAlts.minecraft_uuid,
-    })
-    .from(playerAlts);
-
-  return [
-    ...primaryRows.filter(
-      (row): row is PunishmentRoleSyncAccount => row.minecraft_uuid !== null,
-    ),
-    ...altRows,
-  ];
+  return db.execute<{
+    discordId: string;
+    minecraftUuid: string;
+    punishedUuid: string | null;
+    remainingMs: number | null;
+  }>(sql`
+    WITH active AS (
+      SELECT minecraft_uuid, expires_at FROM punishments
+      WHERE type IN ('ban', 'mute') AND removed_at IS NULL
+        AND (expires_at IS NULL OR expires_at > FLOOR(EXTRACT(EPOCH FROM NOW()))::bigint)
+    ), links AS NOT MATERIALIZED (
+      SELECT discord_id, lower(replace(minecraft_uuid, '-', '')) AS uuid FROM players
+      WHERE minecraft_uuid IS NOT NULL
+      UNION ALL
+      SELECT discord_id, lower(replace(minecraft_uuid, '-', '')) AS uuid FROM player_alts
+    )
+    SELECT links.discord_id AS "discordId", links.uuid AS "minecraftUuid",
+           p.minecraft_uuid AS "punishedUuid",
+           ((p.expires_at - EXTRACT(EPOCH FROM NOW())) * 1000)::float8 AS "remainingMs"
+    ${source}
+  `);
 }
 
 export async function updatePlayerDiscordUsername(

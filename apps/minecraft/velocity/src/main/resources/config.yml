@@ -3,8 +3,11 @@ redis:
   port: 6379
   password: ""
   channel: "crabutilities:staffchat"
-  punishment-stream: "crabcraft:punishments"
-  punishment-watch-interval-seconds: 10
+
+punishments:
+  # Staff-only Discord log for issued, edited and removed punishments.
+  # An empty URL disables embeds. Never use the public join/leave webhook.
+  webhook-url: ""
 
 # Simple Voice Chat cross-server bridge - proxy side. Tracks which backend
 # each player is on so backends can validate inbound voice frames.
