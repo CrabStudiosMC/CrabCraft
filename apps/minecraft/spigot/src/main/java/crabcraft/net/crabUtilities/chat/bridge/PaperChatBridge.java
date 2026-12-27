@@ -85,7 +85,7 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
         if (state == null) {
             // Never treat a missing join packet as permission to chat. Request a fresh
             // snapshot through this player's own backend connection.
-            sendToProxy(player, ChatBridgeProtocol.muteRequest());
+            sendToProxy(player, ChatBridgeProtocol.muteRequest(), false);
             player.sendMessage(Component.text("Chat is still connecting. Please try again.", NamedTextColor.RED));
         } else {
             player.sendMessage(ModerationMessages.muted(state.content(), state.expiresAt()));
@@ -222,6 +222,10 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
     }
 
     private void sendToProxy(Player player, byte[] payload) {
+        sendToProxy(player, payload, true);
+    }
+
+    private void sendToProxy(Player player, byte[] payload, boolean recordActivity) {
         runOnMain(() -> {
             if (!player.isOnline()) return;
             try {
@@ -232,7 +236,7 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
                         "Network chat is temporarily unavailable.", NamedTextColor.RED));
                 return;
             }
-            activityRecorder.accept(player);
+            if (recordActivity) activityRecorder.accept(player);
         });
     }
 
