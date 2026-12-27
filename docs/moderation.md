@@ -19,15 +19,19 @@ Each command requires `crabutilities.<command>` on Velocity, for example `crabut
 | `/kick <player> <reason>` | Disconnects an online player once. They can immediately rejoin. |
 | `/mute <player> <reason>` and `/tempmute <player> <time> <reason>` | Blocks public, private and staff text chat and outgoing Simple Voice Chat audio, including proximity, group and cross-server speech. Players can still listen. |
 | `/unmute <player> [reason]` | Lifts a permanent or temporary mute. |
-| `/ban <player> <reason>` and `/tempban <player> <time> <reason>` | Disconnects the account and blocks logins by UUID, including the first join. |
-| `/unban <player> [reason]` | Lifts the account ban. |
-| `/banip <player> <reason>` and `/tempbanip <player> <time> <reason>` | Blocks the named account and everyone using its current or last recorded IP address. This can affect other people on a shared connection. |
-| `/unbanip <player> [reason]` | Lifts the IP ban using the original target's name. A separate account ban still applies. |
+| `/ban <player> <reason>` and `/tempban <player> <time> <reason>` | Disconnects and blocks the main account and all linked alts by UUID, including on first join. |
+| `/unban <player> [reason]` | Lifts the shared account ban using any affected account. |
+| `/banip <player> <reason>` and `/tempbanip <player> <time> <reason>` | Blocks the account group and everyone using the named account’s current or last recorded IP address. This can affect other people on a shared connection. |
+| `/unbanip <player> [reason]` | Lifts the IP ban using any account in the group. A separate account ban still applies. |
 | `/history <player>` | Opens all punishments for an online or offline player, newest first. Select a record to see its details, edit it or confirm an undo with an optional reason. |
 | `/editpunishment <id>` | Opens the in-game editor for an unremoved record. Use the numeric ID from the staff hover card, Discord embed or appeal history. |
 | `/maintenance [on\|off\|status]` | Toggles maintenance with no argument. Enabling it disconnects everyone without `crabutilities.maintenance.bypass`, including staff. The marker file in the proxy plugin directory keeps it enabled across restarts. |
 
 Grant `crabutilities.punishments.notify` to receive staff announcements. The operator always gets a response. Grant `crabutilities.editpunishment` only to trusted administrators. It allows corrections to any reason and changes to any active ban or mute, including making it permanent.
+
+Banning a main or an alt creates one ban for all Minecraft accounts linked to the same Discord user at that moment. The proxy captures the group for imported active bans on first load. Unlinking cannot evade the ban. Accounts linked later are outside that snapshot. Only the named account’s address is blocked by an IP ban. Mutes, warnings and kicks remain individual.
+
+The same ban ID appears in every affected account’s history. Editing, expiry or undo applies to the whole group. If separate bans overlap, removing one leaves the others in force. Use history to choose a specific ban.
 
 For unknown names, account bans look up the Minecraft Java profile with Mojang. An unavailable lookup leaves the account unbanned. Offline-mode test proxies use Velocity's case-sensitive offline UUID instead. IP bans still require a recorded address.
 

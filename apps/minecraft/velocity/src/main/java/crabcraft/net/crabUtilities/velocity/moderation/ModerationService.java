@@ -18,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -37,8 +38,8 @@ public final class ModerationService {
     private final Path maintenanceFile;
     private volatile boolean maintenance;
     private final ConcurrentSkipListMap<Integer, Punishment> recent = new ConcurrentSkipListMap<>();
-    private final Map<UUID, Punishment> bans = new ConcurrentHashMap<>();
-    private final Map<UUID, Punishment> ipBans = new ConcurrentHashMap<>();
+    private final Map<UUID, List<Punishment>> bans = new ConcurrentHashMap<>();
+    private final Map<UUID, List<Punishment>> ipBans = new ConcurrentHashMap<>();
     private final Map<String, Punishment> addresses = new ConcurrentHashMap<>();
     private final Map<UUID, Punishment> mutes = new ConcurrentHashMap<>();
 
@@ -59,7 +60,16 @@ public final class ModerationService {
         if (p.type().equals("mute")) {
             update(mutes, p.uuid(), p);
         } else if (p.type().equals("ban")) {
-            update(p.ipBan() ? ipBans : bans, p.uuid(), p);
+            var index = p.ipBan() ? ipBans : bans;
+            // Separate bans can overlap, particularly after an import.
+            for (UUID uuid : p.banUuids()) {
+                index.compute(uuid, (key, current) -> {
+                    var next = current == null ? new ArrayList<Punishment>() : new ArrayList<>(current);
+                    next.removeIf(old -> old.id() == p.id() || !old.active());
+                    if (p.active()) next.add(p);
+                    return next.isEmpty() ? null : List.copyOf(next);
+                });
+            }
             if (p.ipBan()) update(addresses, p.ipAddress(), p);
         }
     }
@@ -76,12 +86,22 @@ public final class ModerationService {
         return null;
     }
 
+    private static Punishment activeBan(Map<UUID, List<Punishment>> index, UUID uuid) {
+        var entries = index.get(uuid);
+        if (entries == null) return null;
+        for (var p : entries) {
+            if (p.active()) return p;
+        }
+        index.remove(uuid, entries);
+        return null;
+    }
+
     public Punishment mute(UUID uuid) {
         return active(mutes, uuid);
     }
 
     public boolean isPunished(UUID uuid) {
-        return active(bans, uuid) != null || active(ipBans, uuid) != null || mute(uuid) != null;
+        return activeBan(bans, uuid) != null || activeBan(ipBans, uuid) != null || mute(uuid) != null;
     }
 
     private static String address(Player player) {
@@ -92,8 +112,8 @@ public final class ModerationService {
         if (maintenance && !player.hasPermission("crabutilities.maintenance.bypass")) {
             return ModerationMessages.maintenance();
         }
-        Punishment ban = active(bans, player.getUniqueId());
-        if (ban == null) ban = active(ipBans, player.getUniqueId());
+        Punishment ban = activeBan(bans, player.getUniqueId());
+        if (ban == null) ban = activeBan(ipBans, player.getUniqueId());
         if (ban == null && !addresses.isEmpty()) ban = active(addresses, address(player));
         return ban == null ? null : notice(ban);
     }
@@ -109,8 +129,8 @@ public final class ModerationService {
 
     Stream<Punishment> suggestions(String command) {
         return switch (command) {
-            case "unban" -> bans.values().stream().filter(Punishment::active);
-            case "unbanip" -> ipBans.values().stream().filter(Punishment::active);
+            case "unban" -> bans.values().stream().flatMap(List::stream).filter(Punishment::active).distinct();
+            case "unbanip" -> ipBans.values().stream().flatMap(List::stream).filter(Punishment::active).distinct();
             case "unmute" -> mutes.values().stream().filter(Punishment::active);
             case "unwarn" -> recent.values().stream().filter(p -> p.type().equals("warning") && p.active());
             case "editpunishment" -> recent.descendingMap().values().stream().filter(p -> p.removedAt() == null);
@@ -216,8 +236,8 @@ public final class ModerationService {
         if (target == null) throw new IllegalArgumentException("Player does not exist.");
         if (undo) {
             String actor = source instanceof Player player ? player.getUsername() : "Console";
-            if (type.equals("ban") && active(ip ? ipBans : bans, target.uuid()) == null
-                    && active(ip ? bans : ipBans, target.uuid()) != null) {
+            if (type.equals("ban") && activeBan(ip ? ipBans : bans, target.uuid()) == null
+                    && activeBan(ip ? bans : ipBans, target.uuid()) != null) {
                 source.sendMessage(error("Use /" + (ip ? "unban " : "unbanip "))
                         .append(ModerationMessages.name(target.name())).append(error(".")));
                 return;
@@ -261,7 +281,7 @@ public final class ModerationService {
     private void issue(CommandSource source, Target target, String type, String reason, Long duration,
                        boolean ip, boolean offline) throws SQLException {
         if (ip && target.address() == null) throw new IllegalArgumentException("No recorded address for this player.");
-        if (type.equals("ban") && (active(ip ? ipBans : bans, target.uuid()) != null
+        if (type.equals("ban") && (activeBan(ip ? ipBans : bans, target.uuid()) != null
                 || ip && active(addresses, target.address()) != null)) {
             throw new IllegalArgumentException("Player is already banned!");
         }
@@ -289,7 +309,7 @@ public final class ModerationService {
         int size = PunishmentEdit.PAGE_SIZE;
         var rows = repository.history(uuid, page * size, size + 1);
         boolean hasNext = rows.size() > size;
-        plugin.getPunishmentEditor().openHistory(player, name, page, hasNext,
+        plugin.getPunishmentEditor().openHistory(player, uuid, name, page, hasNext,
                 hasNext ? rows.subList(0, size) : rows);
     }
 
@@ -302,7 +322,7 @@ public final class ModerationService {
         };
     }
 
-    void historyAction(Player player, String name, int page, boolean hasNext, List<Punishment> entries,
+    void historyAction(Player player, UUID uuid, String name, int page, boolean hasNext, List<Punishment> entries,
                        PunishmentEdit.Save choice) {
         submit(player, () -> {
             if (!player.hasPermission("crabutilities.history")) {
@@ -311,7 +331,7 @@ public final class ModerationService {
             if (entries.isEmpty()) return;
             if (choice.action().equals("next") && hasNext || choice.action().equals("previous") && page > 0) {
                 int destination = choice.action().equals("next") ? page + 1 : page - 1;
-                showHistory(player, entries.getFirst().uuid(), name, destination);
+                showHistory(player, uuid, name, destination);
                 return;
             }
             if (choice.index() < 0 || choice.index() >= entries.size()) return;
@@ -328,7 +348,7 @@ public final class ModerationService {
                 var removed = repository.remove(original, player.getUsername(), reason);
                 if (removed == null) throw new IllegalArgumentException("This punishment has changed. Reopen its history.");
                 announce(player, removed, player.getUsername());
-                showHistory(player, original.uuid(), name, page);
+                showHistory(player, uuid, name, page);
             }
         });
     }
@@ -381,10 +401,12 @@ public final class ModerationService {
             });
         } else if (p.type().equals("ban") && p.active()) {
             var message = notice(p);
-            server.getPlayer(p.uuid()).ifPresent(player -> player.disconnect(message));
+            for (UUID uuid : p.banUuids()) {
+                server.getPlayer(uuid).ifPresent(player -> player.disconnect(message));
+            }
             if (p.ipBan()) {
                 for (Player player : server.getAllPlayers()) {
-                    if (!player.getUniqueId().equals(p.uuid()) && address(player).equals(p.ipAddress())) {
+                    if (address(player).equals(p.ipAddress()) && !p.banUuids().contains(player.getUniqueId())) {
                         player.disconnect(message);
                     }
                 }

@@ -10,6 +10,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -17,11 +18,32 @@ import java.util.function.Consumer;
 public final class PunishmentRepository {
     public static final int RECENT_LIMIT = 50;
 
+    // Snapshot the verified links in the same statement as the ban. Unlinking
+    // later cannot change its scope, including after a proxy restart.
+    private static final String LINKS = """
+            WITH links AS NOT MATERIALIZED (
+                SELECT discord_id, lower(replace(minecraft_uuid, '-', '')) AS uuid FROM players
+                UNION ALL
+                SELECT discord_id, lower(replace(minecraft_uuid, '-', '')) FROM player_alts
+            )
+            """;
+    private static final String BAN_GROUP = """
+            ARRAY(
+                SELECT target.minecraft_uuid
+                UNION
+                SELECT peer.uuid::uuid::text FROM links peer
+                WHERE peer.uuid ~ '^[0-9a-f]{32}$' AND peer.discord_id IN (
+                    SELECT discord_id FROM links WHERE uuid = replace(target.minecraft_uuid, '-', '')
+                )
+            )
+            """;
+
     // PostgreSQL delivers the notification on commit. The bot rechecks the account
     // and its alts, so a change to one punishment cannot clear another one's role.
     private static final String RETURNING = """
             RETURNING *, CASE WHEN type IN ('ban', 'mute')
-                THEN pg_notify('crabcraft_punishments', minecraft_uuid) END
+                THEN ARRAY(SELECT pg_notify('crabcraft_punishments', member)::text
+                           FROM unnest(coalesce(ban_uuids, ARRAY[minecraft_uuid])) AS member) END
             """;
     private final DataSource dataSource;
 
@@ -48,6 +70,8 @@ public final class PunishmentRepository {
                         removal_reason TEXT,
                         CONSTRAINT punishments_type_check CHECK (type IN ('ban','mute','warning','kick'))
                     );
+                    ALTER TABLE punishments ADD COLUMN IF NOT EXISTS ban_uuids TEXT[];
+                    CREATE INDEX IF NOT EXISTS punishments_ban_uuids_idx ON punishments USING gin (ban_uuids);
                     CREATE INDEX IF NOT EXISTS punishments_history_idx ON punishments (minecraft_uuid, created_at, id);
                     CREATE INDEX IF NOT EXISTS punishments_active_idx ON punishments (expires_at, minecraft_uuid)
                         WHERE removed_at IS NULL AND type IN ('ban','mute');
@@ -63,6 +87,11 @@ public final class PunishmentRepository {
                     CREATE INDEX IF NOT EXISTS mc_login_username_idx ON mc_login_history (lower(minecraft_username));
                     CREATE INDEX IF NOT EXISTS players_uuid_key_idx ON players (lower(replace(minecraft_uuid, '-', '')));
                     CREATE INDEX IF NOT EXISTS palt_uuid_key_idx ON player_alts (lower(replace(minecraft_uuid, '-', '')));
+                    """);
+            // Existing active bans, including manual imports, get one snapshot.
+            stmt.executeUpdate(LINKS + "UPDATE punishments target SET ban_uuids = " + BAN_GROUP + """
+                    WHERE type = 'ban' AND ban_uuids IS NULL AND removed_at IS NULL
+                      AND (expires_at IS NULL OR expires_at > floor(extract(epoch FROM now()))::bigint)
                     """);
             try (var rs = stmt.executeQuery("""
                     SELECT * FROM punishments WHERE removed_at IS NULL AND type IN ('ban','mute')
@@ -126,13 +155,14 @@ public final class PunishmentRepository {
 
     public List<Punishment> history(UUID uuid, int offset, int limit) throws SQLException {
         String sql = """
-                SELECT * FROM punishments WHERE minecraft_uuid = ?
+                SELECT * FROM punishments WHERE minecraft_uuid = ? OR ban_uuids @> ARRAY[?]::text[]
                 ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?
                 """;
         try (var conn = dataSource.getConnection(); var stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, uuid.toString());
-            stmt.setInt(2, limit);
-            stmt.setInt(3, offset);
+            stmt.setString(2, uuid.toString());
+            stmt.setInt(3, limit);
+            stmt.setInt(4, offset);
             var entries = new ArrayList<Punishment>();
             try (var rs = stmt.executeQuery()) {
                 while (rs.next()) entries.add(read(rs));
@@ -143,10 +173,13 @@ public final class PunishmentRepository {
 
     public Punishment issue(Target target, String type, String reason, String actor, Long duration,
                             boolean ipBan, boolean pendingWarning) throws SQLException {
-        String sql = """
+        String sql = LINKS + """
                 INSERT INTO punishments (minecraft_uuid, minecraft_username, type, reason, staff,
-                    created_at, expires_at, ip_address, pending_warning)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    created_at, expires_at, ip_address, pending_warning, ban_uuids)
+                SELECT target.*, CASE WHEN target.type = 'ban' THEN
+                """ + BAN_GROUP + """
+                END FROM (VALUES (?::text, ?, ?::text, ?, ?, ?, ?::bigint, ?, ?))
+                    AS target(minecraft_uuid, username, type, reason, staff, created, expires, ip, pending)
                 """ + RETURNING;
         try (var conn = dataSource.getConnection(); var stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, target.uuid().toString());
@@ -167,7 +200,7 @@ public final class PunishmentRepository {
         String sql = """
                 UPDATE punishments SET removed_by = ?, removed_at = ?, removal_reason = ?, pending_warning = false
                 WHERE id = (
-                    SELECT id FROM punishments WHERE minecraft_uuid = ? AND type = ?
+                    SELECT id FROM punishments WHERE (minecraft_uuid = ? OR ban_uuids @> ARRAY[?]::text[]) AND type = ?
                         AND (ip_address IS NOT NULL) = ? AND removed_at IS NULL
                         AND (expires_at IS NULL OR expires_at > ?)
                     ORDER BY created_at DESC, id DESC LIMIT 1
@@ -179,9 +212,10 @@ public final class PunishmentRepository {
             stmt.setLong(2, now);
             stmt.setString(3, reason);
             stmt.setString(4, uuid.toString());
-            stmt.setString(5, type);
-            stmt.setBoolean(6, ipBan);
-            stmt.setLong(7, now);
+            stmt.setString(5, uuid.toString());
+            stmt.setString(6, type);
+            stmt.setBoolean(7, ipBan);
+            stmt.setLong(8, now);
             return one(stmt);
         }
     }
@@ -247,12 +281,14 @@ public final class PunishmentRepository {
     public JsonObject getInfractionsJson(String uuid, int limit) throws SQLException {
         String sql = """
                 SELECT id, type, reason, staff, created_at, expires_at, removed_by, removed_at
-                FROM punishments WHERE minecraft_uuid = ? ORDER BY created_at DESC, id DESC LIMIT ?
+                FROM punishments WHERE minecraft_uuid = ? OR ban_uuids @> ARRAY[?]::text[]
+                ORDER BY created_at DESC, id DESC LIMIT ?
                 """;
         JsonArray entries = new JsonArray();
         try (var conn = dataSource.getConnection(); var stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, uuid);
-            stmt.setInt(2, limit);
+            stmt.setString(2, uuid);
+            stmt.setInt(3, limit);
             try (var rs = stmt.executeQuery()) {
                 while (rs.next()) {
                     var row = new JsonObject();
@@ -287,10 +323,13 @@ public final class PunishmentRepository {
     }
 
     private static Punishment read(ResultSet rs) throws SQLException {
+        var group = rs.getArray("ban_uuids");
+        List<UUID> members = group == null ? List.of()
+                : Arrays.stream((String[]) group.getArray()).map(UUID::fromString).toList();
         return new Punishment(rs.getInt("id"), UUID.fromString(rs.getString("minecraft_uuid")),
                 rs.getString("minecraft_username"), rs.getString("type"), rs.getString("reason"),
                 rs.getString("staff"), rs.getLong("created_at"), rs.getObject("expires_at", Long.class),
                 rs.getString("ip_address"), rs.getString("removed_by"), rs.getObject("removed_at", Long.class),
-                rs.getString("removal_reason"));
+                rs.getString("removal_reason"), members);
     }
 }

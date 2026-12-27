@@ -54,6 +54,7 @@ public final class PunishmentLog {
             description += "\n• Reason: " + reason(removed ? current.removalReason() : current.reason());
         }
 
+        if (current.banUuids().size() > 1) description += "\n• Accounts: " + current.banUuids().size();
         JsonObject embed = new JsonObject();
         embed.addProperty("title", title);
         embed.addProperty("description", description);

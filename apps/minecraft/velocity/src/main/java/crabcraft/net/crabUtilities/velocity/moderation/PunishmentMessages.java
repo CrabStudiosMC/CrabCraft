@@ -78,6 +78,9 @@ public final class PunishmentMessages {
             if (temporary) message.append(text(" for ", GRAY)).append(text(length, PEACH));
             else if (!p.ipBan()) message.append(text(" permanently", GRAY));
         }
+        if (p.banUuids().size() > 1) {
+            message.append(text(" (" + p.banUuids().size() + " accounts)", GRAY));
+        }
         message.append(text(".", GRAY));
         String reason = removed ? p.removalReason() : p.reason();
         if (reason != null && !reason.isBlank()) message.append(text(" " + reason, PEACH));

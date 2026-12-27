@@ -63,7 +63,7 @@ public final class PunishmentEditor {
         });
     }
 
-    void openHistory(Player player, String name, int page, boolean hasNext, List<Punishment> entries) {
+    void openHistory(Player player, UUID uuid, String name, int page, boolean hasNext, List<Punishment> entries) {
         boolean canEdit = player.hasPermission("crabutilities.editpunishment");
         var rows = entries.stream().map(p -> {
             String status = p.removedAt() != null ? "Undone" : p.type().equals("kick") ? "Completed"
@@ -77,10 +77,11 @@ public final class PunishmentEditor {
         }).toList();
         var history = new PunishmentEdit.History(page, hasNext, rows);
         var request = new PunishmentEdit.Open(UUID.randomUUID(), 0, name, null, null, null, history);
-        send(player, request, choice -> plugin.getModeration().historyAction(player, name, page, hasNext, entries, choice));
+        send(player, request, choice -> plugin.getModeration().historyAction(player, uuid, name, page, hasNext, entries, choice));
     }
 
     private static String type(Punishment p) {
+        if (p.banUuids().size() > 1) return (p.ipBan() ? "IP ban" : "Ban") + " (" + p.banUuids().size() + " accounts)";
         return p.ipBan() ? "IP ban" : Character.toUpperCase(p.type().charAt(0)) + p.type().substring(1);
     }
 

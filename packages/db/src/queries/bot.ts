@@ -2020,12 +2020,16 @@ export async function getPunishmentRoleSyncAccounts(changedUuidKeys?: string[]) 
   // by Discord ID without scanning the entire combined roster.
   const source = changedUuidKeys ? sql`
     FROM links
-    LEFT JOIN active p ON p.minecraft_uuid =
-      CASE WHEN links.uuid ~ '^[0-9a-f]{32}$' THEN links.uuid::uuid::text END
+    LEFT JOIN LATERAL (
+      SELECT links.account AS minecraft_uuid, expires_at FROM active
+      WHERE minecraft_uuid = links.account OR ban_uuids @> ARRAY[links.account]
+    ) p ON true
     WHERE links.discord_id = ANY(ARRAY(
       SELECT discord_id FROM links WHERE uuid IN ${changedUuidKeys}
     ))` : sql`
-    FROM active p
+    FROM (
+      SELECT unnest(coalesce(ban_uuids, ARRAY[minecraft_uuid])) AS minecraft_uuid, expires_at FROM active
+    ) p
     CROSS JOIN LATERAL (
       SELECT discord_id, minecraft_uuid AS uuid FROM players
       WHERE lower(replace(minecraft_uuid, '-', '')) = replace(p.minecraft_uuid, '-', '')
@@ -2041,14 +2045,17 @@ export async function getPunishmentRoleSyncAccounts(changedUuidKeys?: string[]) 
     remainingMs: number | null;
   }>(sql`
     WITH active AS (
-      SELECT minecraft_uuid, expires_at FROM punishments
+      SELECT minecraft_uuid, ban_uuids, expires_at FROM punishments
       WHERE type IN ('ban', 'mute') AND removed_at IS NULL
         AND (expires_at IS NULL OR expires_at > FLOOR(EXTRACT(EPOCH FROM NOW()))::bigint)
     ), links AS NOT MATERIALIZED (
-      SELECT discord_id, lower(replace(minecraft_uuid, '-', '')) AS uuid FROM players
-      WHERE minecraft_uuid IS NOT NULL
-      UNION ALL
-      SELECT discord_id, lower(replace(minecraft_uuid, '-', '')) AS uuid FROM player_alts
+      SELECT discord_id, uuid, CASE WHEN uuid ~ '^[0-9a-f]{32}$' THEN uuid::uuid::text END AS account
+      FROM (
+        SELECT discord_id, lower(replace(minecraft_uuid, '-', '')) AS uuid FROM players
+        WHERE minecraft_uuid IS NOT NULL
+        UNION ALL
+        SELECT discord_id, lower(replace(minecraft_uuid, '-', '')) AS uuid FROM player_alts
+      ) accounts
     )
     SELECT links.discord_id AS "discordId", links.uuid AS "minecraftUuid",
            p.minecraft_uuid AS "punishedUuid",

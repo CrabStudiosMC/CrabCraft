@@ -311,6 +311,7 @@ export const punishments = pgTable(
     created_at: bigint("created_at", { mode: "number" }).notNull(),
     expires_at: bigint("expires_at", { mode: "number" }),
     ip_address: text("ip_address"),
+    ban_uuids: text("ban_uuids").array(),
     pending_warning: boolean("pending_warning").notNull().default(false),
     removed_by: text("removed_by"),
     removed_at: bigint("removed_at", { mode: "number" }),
@@ -318,6 +319,7 @@ export const punishments = pgTable(
   },
   (table) => [
     check("punishments_type_check", sql`${table.type} IN ('ban', 'mute', 'warning', 'kick')`),
+    index("punishments_ban_uuids_idx").using("gin", table.ban_uuids),
     index("punishments_history_idx").on(table.minecraft_uuid, table.created_at, table.id),
     index("punishments_active_idx").on(table.expires_at, table.minecraft_uuid)
       .where(sql`${table.removed_at} IS NULL AND ${table.type} IN ('ban', 'mute')`),
