@@ -50,6 +50,8 @@ public class VelocityConfig {
     private final float msgIncomingSoundVolume;
     private final float msgIncomingSoundPitch;
     private final int apiPort;
+    private final String metricsBind;
+    private final int metricsPort;
     private final boolean publicChatEnabled;
     private final String publicChatStream;
     private final int publicChatReplayMessages;
@@ -88,7 +90,7 @@ public class VelocityConfig {
                            String msgSelfError,
                            boolean msgIncomingSoundEnabled, String msgIncomingSoundKey,
                            float msgIncomingSoundVolume, float msgIncomingSoundPitch,
-                           int apiPort,
+                           int apiPort, String metricsBind, int metricsPort,
                            boolean publicChatEnabled, String publicChatStream,
                            int publicChatReplayMessages, int publicChatMaxConnections,
                            int publicChatMaxConnectionsPerIp,
@@ -126,6 +128,8 @@ public class VelocityConfig {
         this.msgIncomingSoundVolume = msgIncomingSoundVolume;
         this.msgIncomingSoundPitch = msgIncomingSoundPitch;
         this.apiPort = apiPort;
+        this.metricsBind = metricsBind;
+        this.metricsPort = metricsPort;
         this.publicChatEnabled = publicChatEnabled;
         this.publicChatStream = publicChatStream;
         this.publicChatReplayMessages = publicChatReplayMessages;
@@ -301,6 +305,8 @@ public class VelocityConfig {
                     staffChatDiscordWebhookUrl, staffChatDiscordAvatarUrl,
                     msgOutgoing, msgIncoming, msgSpy, msgNotFound, msgNoReply, msgSelf,
                     soundEnabled, soundKey, soundVolume, soundPitch, apiPort,
+                    root.node("metrics", "bind").getString("127.0.0.1"),
+                    root.node("metrics", "port").getInt(0),
                     publicChatEnabled, publicChatStream, publicChatReplayMessages,
                     publicChatMaxConnections, publicChatMaxConnectionsPerIp,
                     List.copyOf(publicChatAllowedOrigins),
@@ -318,7 +324,7 @@ public class VelocityConfig {
                     "", "https://api.crabstudios.net/v1/renders/{uuid}/head?size=128",
                     DEFAULT_MSG_OUTGOING, DEFAULT_MSG_INCOMING, DEFAULT_MSG_SPY,
                     DEFAULT_MSG_PLAYER_NOT_FOUND, DEFAULT_MSG_NO_REPLY_TARGET, DEFAULT_MSG_SELF,
-                    true, "minecraft:entity.experience_orb.pickup", 1.0f, 1.0f, 8080,
+                    true, "minecraft:entity.experience_orb.pickup", 1.0f, 1.0f, 8080, "127.0.0.1", 0,
                     false, "crabcraft:public-chat", 6, 64, 2,
                     List.of("https://crabcraft.net", "https://www.crabcraft.net"),
                     List.of(), List.of("mods.crabcraft.net"),
@@ -351,6 +357,8 @@ public class VelocityConfig {
     public String getMsgIncomingSoundKey() { return msgIncomingSoundKey; }
     public float getMsgIncomingSoundVolume() { return msgIncomingSoundVolume; }
     public float getMsgIncomingSoundPitch() { return msgIncomingSoundPitch; }
+    public String getMetricsBind() { return metricsBind; }
+    public int getMetricsPort() { return metricsPort; }
     public int getApiPort() { return apiPort; }
     public boolean isPublicChatEnabled() { return publicChatEnabled; }
     public String getPublicChatStream() { return publicChatStream; }

@@ -15,6 +15,11 @@ voicechat:
     # window. Refreshed on every switch and periodically while connected.
     player-home-ttl-seconds: 300
 
+# Private Prometheus /metrics listener. Port 0 disables it. Keep off the public network.
+metrics:
+  bind: "127.0.0.1"
+  port: 0
+
 api:
   port: 8080
 

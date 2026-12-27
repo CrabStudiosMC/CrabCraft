@@ -59,6 +59,7 @@ public final class CrabUtilities extends JavaPlugin {
 
     private Plugin essentials; // Optional: present when EssentialsX is installed
     private StatsPushTask statsPushTask;
+    private PaperMetrics metrics;
     private UpdateService updateService;
     private AutoCloseable voicechatRegistration;
     private LoginStreakCache loginStreakCache;
@@ -259,6 +260,7 @@ public final class CrabUtilities extends JavaPlugin {
         chatBridge.start();
 
         startStatsPushTask();
+        reloadMetrics();
 
         // Login streaks: read-only mirror of the Velocity-owned data,
         // populated via Redis. Soft dependency on PlaceholderAPI — if
@@ -403,6 +405,7 @@ public final class CrabUtilities extends JavaPlugin {
     private void reloadCoreRuntime(List<String> messages) {
         stopStatsPushTask();
         startStatsPushTask();
+        reloadMetrics();
         messages.add("Stats push restarted with current season, Redis, and interval settings.");
 
         stopLoginStreakCache();
@@ -532,6 +535,12 @@ public final class CrabUtilities extends JavaPlugin {
         if (updateService != null && getConfig().getBoolean("auto-update.enabled", true)) {
             updateService.start();
         }
+    }
+
+    private void reloadMetrics() {
+        if (metrics != null) metrics.close();
+        String server = getConfig().getString("metrics.server", "").trim();
+        metrics = server.isEmpty() ? null : new PaperMetrics(this, afkManager, server);
     }
 
     private void startStatsPushTask() {
@@ -821,6 +830,7 @@ public final class CrabUtilities extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (metrics != null) metrics.close();
         if (inventoryInspectionManager != null) {
             inventoryInspectionManager.shutdown();
             inventoryInspectionManager = null;
