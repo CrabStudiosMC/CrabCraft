@@ -23,8 +23,6 @@ public final class LegacyMediaMigration {
     Map.entry("command.create.remote.youtube.filter", "media.creation.remote.youtube.filter"),
     Map.entry("command.create.remote.soundcloud.custom-model", "media.creation.remote.soundcloud.custom-model"),
     Map.entry("command.create.remote.soundcloud.filter", "media.creation.remote.soundcloud.filter"),
-    Map.entry("command.create.remote.http.custom-model", "media.creation.remote.http.custom-model"),
-    Map.entry("command.create.remote.http.filter", "media.creation.remote.http.filter"),
     Map.entry("disc.volume", "media.discs.volume"),
     Map.entry("disc.allow-hoppers", "media.discs.allow-hoppers"),
     Map.entry("disc.range.min", "media.discs.range.min"),

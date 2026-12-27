@@ -25,6 +25,7 @@ public final class FfmpegPcmStream implements AutoCloseable {
   private static final short[] END = new short[0];
 
   private final Process process;
+  private final DiscAudioCache.Recording recording;
   private final Thread reader;
   private final ArrayBlockingQueue<short[]> queue = new ArrayBlockingQueue<>(FRAMES_PER_SECOND);
   private final CountDownLatch ready = new CountDownLatch(1);
@@ -33,26 +34,52 @@ public final class FfmpegPcmStream implements AutoCloseable {
   private volatile boolean atEnd;
   private long stalledSince;
 
-  FfmpegPcmStream(String ffmpegPath, ResolvedTrack track, float volume,
-                  MediaDestinationPolicy policy, MediaPolicyProxy proxy, int maxSeconds) throws IOException {
-    this(start(ffmpegPath, track, volume, policy, proxy, maxSeconds));
+  FfmpegPcmStream(Process process) {
+    this(process, null);
   }
 
-  FfmpegPcmStream(Process process) {
+  private FfmpegPcmStream(Process process, DiscAudioCache.Recording recording) {
     this.process = process;
+    this.recording = recording;
+    if (recording != null) recording.start(process.getErrorStream());
     reader = Thread.ofVirtual().name("CD-ffmpeg-reader").start(this::readLoop);
   }
 
-  private static Process start(String path, ResolvedTrack track, float volume, MediaDestinationPolicy policy,
-                               MediaPolicyProxy proxy, int maxSeconds) throws IOException {
+  static FfmpegPcmStream stream(String path, ResolvedTrack track, float volume, MediaDestinationPolicy policy,
+                                MediaPolicyProxy proxy, int maxSeconds, DiscAudioCache.Recording recording)
+      throws IOException {
     policy.approve(track.streamUrl());
     if (!Float.isFinite(volume)) throw new IOException("audio volume must be finite");
     String proxyUrl = proxy.url();
-    ProcessBuilder builder = MediaProcess.builder(command(path, track, volume, proxyUrl, maxSeconds))
-      .redirectError(ProcessBuilder.Redirect.DISCARD);
+    var args = command(path, track, volume, proxyUrl, maxSeconds);
+    if (recording != null) {
+      // FD 2 carries only compressed audio. Copy the input before the per-disc volume filter.
+      args.set(args.indexOf("-loglevel") + 1, "quiet");
+      args.addAll(List.of("-map", "0:a:0", "-map_metadata", "-1", "-map_metadata:s:a", "-1",
+        "-map_chapters", "-1", "-c:a", "copy", "-f", recording.container.format, "pipe:2"));
+    }
+    ProcessBuilder builder = MediaProcess.builder(args);
+    if (recording == null) builder.redirectError(ProcessBuilder.Redirect.DISCARD);
     builder.environment().put("http_proxy", proxyUrl);
     builder.environment().put("https_proxy", proxyUrl);
-    return builder.start();
+    return new FfmpegPcmStream(builder.start(), recording);
+  }
+
+  static FfmpegPcmStream replay(String path, DiscAudioCache.Hit hit, float volume) throws IOException {
+    if (!Float.isFinite(volume)) throw new IOException("audio volume must be finite");
+    // Cached audio can only read the already opened pipe. Never enable file URLs on a remote decoder.
+    var args = new ArrayList<>(List.of(path, "-nostdin", "-hide_banner", "-loglevel", "error",
+      "-protocol_whitelist", "pipe", "-f", hit.container().format, "-i", "pipe:0"));
+    pcmOutput(args, volume, 0);
+    var decoder = MediaProcess.builder(args).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+    Thread.ofVirtual().name("CD-disc-replay").start(() -> {
+      try (var audio = hit.audio(); var input = decoder.getOutputStream()) {
+        audio.transferTo(input);
+      } catch (IOException ignored) {
+        // Ejecting a disc closes the input pipe.
+      }
+    });
+    return new FfmpegPcmStream(decoder);
   }
 
   static List<String> command(String ffmpegPath, ResolvedTrack track, float volume,
@@ -63,7 +90,13 @@ public final class FfmpegPcmStream implements AutoCloseable {
       "-rw_timeout", "15000000", "-http_proxy", policyProxyUrl,
       "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"));
     if (track.userAgent() != null) command.addAll(List.of("-user_agent", track.userAgent()));
-    command.addAll(List.of("-i", track.streamUrl(), "-map", "0:a:0", "-vn", "-sn", "-dn"));
+    command.addAll(List.of("-i", track.streamUrl()));
+    pcmOutput(command, volume, maxSeconds);
+    return command;
+  }
+
+  private static void pcmOutput(List<String> command, float volume, int maxSeconds) {
+    command.addAll(List.of("-map", "0:a:0", "-vn", "-sn", "-dn"));
     if (volume != 1f) {
       command.add("-af");
       command.add("volume=" + Math.clamp(volume, 0f, 2f));
@@ -73,7 +106,6 @@ public final class FfmpegPcmStream implements AutoCloseable {
       command.add(String.valueOf(maxSeconds));
     }
     command.addAll(List.of("-f", "s16le", "-ar", "48000", "-ac", "1", "pipe:1"));
-    return command;
   }
 
   /** Wait off the server and voice threads for 100 ms of audio, or a shorter complete clip. */
@@ -153,8 +185,8 @@ public final class FfmpegPcmStream implements AutoCloseable {
   private void readLoop() {
     byte[] buffer = new byte[FRAME_BYTES];
     var samples = ByteBuffer.wrap(buffer).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+    int count = 0;
     try (InputStream input = process.getInputStream()) {
-      int count = 0;
       while (!closed) {
         int bytes = input.readNBytes(buffer, 0, buffer.length);
         if (bytes == 0) break;
@@ -171,6 +203,7 @@ public final class FfmpegPcmStream implements AutoCloseable {
     } catch (IOException ignored) {
       // Stopping playback closes the pipe.
     } finally {
+      if (recording != null) recording.finish(successful && !closed ? count : 0);
       ready.countDown();
       // Queue EOF after every real frame even when the buffer is full. close() interrupts a blocked put.
       try {

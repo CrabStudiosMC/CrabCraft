@@ -13,7 +13,8 @@ import java.util.regex.Pattern;
 /** A bounded cache per destination policy. Concurrent misses share one extraction. */
 final class TrackCache {
   private static final Pattern YOUTUBE_LINK = Pattern.compile(
-    "https?://(?:www\\.youtube\\.com/watch\\?v=|youtu\\.be/)([\\w-]{11})(?:[?&](?:si|feature)=[\\w-]+)*");
+    "https?://(?:(?:(?:www|music|m)\\.)?youtube\\.com/(?:watch\\?v=|shorts/|live/)|youtu\\.be/)"
+      + "([\\w-]{11})(?:[?&](?:si|feature)=[\\w-]+)*");
   private static final Pattern EXPIRY = Pattern.compile("[?&]expire=(\\d{10})(?:&|$)");
   private static final long RETRY_MILLIS = TimeUnit.SECONDS.toMillis(30);
 

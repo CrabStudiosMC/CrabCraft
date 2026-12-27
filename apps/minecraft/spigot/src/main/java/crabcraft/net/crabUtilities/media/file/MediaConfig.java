@@ -11,7 +11,9 @@ import java.util.regex.PatternSyntaxException;
 /** Immutable snapshot. Audio workers never read Bukkit's mutable configuration. */
 public record MediaConfig(boolean debug, Disc discs, Horn horns, Providers providers,
                           Map<MediaSourceKind, Rule> rules) {
-  public record Disc(float volume, boolean allowHoppers, int min, int max, int defaultRange) {}
+  public record Disc(float volume, boolean allowHoppers, int min, int max, int defaultRange,
+                     DiscCache cache) {}
+  public record DiscCache(boolean enabled, long maxBytes, int expireDays, int maxSeconds) {}
   public record Horn(float volume, int range, int maxSeconds, int cooldownTicks, int cacheSize) {}
   public record Providers(String ytDlpPath, String ffmpegPath, String cookies, String proxy,
                           String jsRuntime) {}
@@ -35,7 +37,11 @@ public record MediaConfig(boolean debug, Disc discs, Horn horns, Providers provi
       config.getBoolean("media.debug"),
       new Disc((float) config.getDouble("media.discs.volume", 1),
         config.getBoolean("media.discs.allow-hoppers", true), min, max,
-        Math.clamp(config.getInt("media.discs.range.default", 24), min, max)),
+        Math.clamp(config.getInt("media.discs.range.default", 24), min, max),
+        new DiscCache(config.getBoolean("media.discs.cache.enabled", true),
+          Math.clamp(config.getLong("media.discs.cache.max-size-mb", 2048), 0, 1_048_576) * 1024L * 1024L,
+          Math.clamp(config.getInt("media.discs.cache.expire-after-days", 14), 1, 3650),
+          Math.clamp(config.getInt("media.discs.cache.max-track-duration-minutes", 15), 1, 1440) * 60)),
       new Horn((float) config.getDouble("media.horns.volume", 1),
         Math.max(1, config.getInt("media.horns.range", 128)),
         Math.max(1, config.getInt("media.horns.max-length-seconds", 7)),

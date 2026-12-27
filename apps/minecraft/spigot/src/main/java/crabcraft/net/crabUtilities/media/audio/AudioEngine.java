@@ -19,6 +19,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
 import java.io.IOException;
+import java.time.Clock;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -48,6 +49,7 @@ public final class AudioEngine {
   private volatile AudioPipeline media;
   private volatile AudioPipeline lofi;
   private HornAudioCache hornCache;
+  private DiscAudioCache discCache;
 
   public AudioEngine(MediaFeature plugin) {
     this.plugin = plugin;
@@ -104,6 +106,8 @@ public final class AudioEngine {
     if (executor.isShutdown()) return;
     var config = plugin.getMediaConfig();
     hornCache = new HornAudioCache(new File(plugin.getDataFolder(), "horn-cache"), config.horns().cacheSize());
+    discCache = new DiscAudioCache(plugin.getDataFolder().toPath().resolve("disc-cache"),
+      config.discs().cache(), Clock.systemUTC());
     var playerMedia = new AudioPipeline(binaries.getFfmpegPath(), binaries.extractor(),
       new MediaDestinationPolicy(), config.providers());
     try {
@@ -120,6 +124,8 @@ public final class AudioEngine {
     if (media == null) return true;
     var config = plugin.getMediaConfig();
     hornCache.setMaxFiles(config.horns().cacheSize());
+    discCache.configure(config.discs().cache());
+    executeIfCapacity(executor, discCache::maintain);
     try {
       // Resolve the operator's proxy once before changing either live route.
       var upstream = MediaPolicyProxy.parseUpstream(new MediaDestinationPolicy(), config.providers().proxy());
@@ -325,7 +331,9 @@ public final class AudioEngine {
           begin(null, cached);
           return;
         }
-        var opened = media.open(source, volume, maxSeconds, false, () -> !active());
+        var opened = display == null
+          ? media.open(source, volume, maxSeconds, false, () -> !active())
+          : media.openDisc(source, volume, discCache, () -> !active());
         if (opened == null) {
           finish("error.play.no-matches");
           return;

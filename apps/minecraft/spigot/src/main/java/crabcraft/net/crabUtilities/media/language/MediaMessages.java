@@ -16,6 +16,7 @@ public final class MediaMessages {
     Map.entry("error.command.disc-name-empty", "<#f77069>Please give the disc a name."),
     Map.entry("error.command.horn-name-empty", "<#f77069>Please give the horn a name."),
     Map.entry("error.command.url-empty", "<#f77069>Please paste a link first."),
+    Map.entry("error.command.unsupported-source", "<#f77069>Use a YouTube or SoundCloud link."),
     Map.entry("error.command.invalid-settings",
       "<#f77069>The volume or range is outside the allowed limits."),
     Map.entry("error.play.no-matches", "<#f77069>Couldn't find that track."),
@@ -27,7 +28,7 @@ public final class MediaMessages {
     Map.entry("command.create.description", "<#F4F1EA>Create a playable disc."),
     Map.entry("command.create.dialog.title", "<#FCD05C>Create a Music Disc"),
     Map.entry("command.create.dialog.body",
-      "<#b0b0b0>Paste a link to YouTube, SoundCloud, Twitch, or a direct audio file."),
+      "<#b0b0b0>Paste a YouTube or SoundCloud link."),
     Map.entry("command.create.dialog.input.url", "<#FCD05C>Link"),
     Map.entry("command.create.dialog.input.name", "<#FCD05C>Disc name"),
     Map.entry("command.create.dialog.input.volume", "<#FCD05C>Volume"),
@@ -55,7 +56,7 @@ public final class MediaMessages {
     Map.entry("command.horn.create.description", "<#F4F1EA>Create a playable horn."),
     Map.entry("command.horn.create.dialog.title", "<#FCD05C>Create a Goat Horn"),
     Map.entry("command.horn.create.dialog.body",
-      "<#b0b0b0>Paste a link to YouTube, SoundCloud, Twitch, or a direct audio file. "
+      "<#b0b0b0>Paste a YouTube or SoundCloud link. "
         + "Horn audio is limited to {0}s."),
     Map.entry("command.horn.create.dialog.input.url", "<#FCD05C>Link"),
     Map.entry("command.horn.create.dialog.input.name", "<#FCD05C>Horn name"),

@@ -51,7 +51,12 @@ public final class TrackResolver {
   }
 
   /** Duration is unknown for live streams and direct audio files. */
-  public record ResolvedTrack(String streamUrl, String title, Integer durationSeconds, String userAgent) {
+  public record ResolvedTrack(String streamUrl, String title, Integer durationSeconds, String userAgent,
+                              String audioCodec) {
+    public ResolvedTrack(String streamUrl, String title, Integer durationSeconds, String userAgent) {
+      this(streamUrl, title, durationSeconds, userAgent, "");
+    }
+
     ResolvedTrack(String streamUrl, String title, Integer durationSeconds) {
       this(streamUrl, title, durationSeconds, null);
     }
@@ -61,17 +66,25 @@ public final class TrackResolver {
     return lookup(url, false).track();
   }
 
+  TrackCache.Key key(String url) {
+    return new TrackCache.Key(url, effectiveCookies());
+  }
+
   TrackCache.Lookup lookup(String url, boolean refresh) {
-    var key = new TrackCache.Key(url, effectiveCookies());
+    var key = key(url);
+    return lookup(key, url, refresh);
+  }
+
+  TrackCache.Lookup lookup(TrackCache.Key key, String url, boolean refresh) {
     return cache.lookup(key, refresh, () -> resolveUncached(url, key.cookies()));
   }
 
-  void invalidate(String url, ResolvedTrack failed) {
-    cache.invalidate(new TrackCache.Key(url, effectiveCookies()), failed);
+  void invalidate(TrackCache.Key key, ResolvedTrack failed) {
+    cache.invalidate(key, failed);
   }
 
-  void backoff(String url, ResolvedTrack failed) {
-    cache.backoff(new TrackCache.Key(url, effectiveCookies()), failed);
+  void backoff(TrackCache.Key key, ResolvedTrack failed) {
+    cache.backoff(key, failed);
   }
 
   private ResolvedTrack resolveUncached(String url, String cookies) {
@@ -154,7 +167,7 @@ public final class TrackResolver {
       command.add(cookies);
     }
     command.add("--print");
-    command.add("%(.{title,url,duration,http_headers})j");
+    command.add("%(.{title,url,duration,is_live,live_status,acodec,http_headers})j");
     command.add("--");
     command.add(url);
     return command;
@@ -173,7 +186,13 @@ public final class TrackResolver {
       String title = object.has("title") && !object.get("title").isJsonNull()
         ? object.get("title").getAsString() : "Unknown";
       Integer duration = null;
-      if (object.has("duration") && !object.get("duration").isJsonNull()) {
+      // A live stream can report the elapsed time as its duration.
+      boolean live = object.has("is_live") && !object.get("is_live").isJsonNull() && object.get("is_live").getAsBoolean();
+      if (object.has("live_status") && !object.get("live_status").isJsonNull()) {
+        String status = object.get("live_status").getAsString();
+        live |= status.equals("is_live") || status.equals("is_upcoming") || status.equals("post_live");
+      }
+      if (!live && object.has("duration") && !object.get("duration").isJsonNull()) {
         double raw = object.get("duration").getAsDouble();
         if (Double.isFinite(raw) && raw >= 0 && raw <= Integer.MAX_VALUE) {
           duration = (int) Math.floor(raw);
@@ -184,7 +203,9 @@ public final class TrackResolver {
       JsonElement agent = headers instanceof JsonObject values ? values.get("User-Agent") : null;
       String userAgent = agent != null && agent.isJsonPrimitive() && USER_AGENT.matcher(agent.getAsString()).matches()
         ? agent.getAsString() : null;
-      return new ResolvedTrack(streamUrl, title, duration, userAgent);
+      JsonElement codec = object.get("acodec");
+      return new ResolvedTrack(streamUrl, title, duration, userAgent,
+        codec != null && codec.isJsonPrimitive() ? codec.getAsString().toLowerCase(Locale.ROOT) : "");
     } catch (IOException e) {
       throw e;
     } catch (RuntimeException e) {

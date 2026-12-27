@@ -31,15 +31,31 @@ public final class MediaFeatureSecurityRegressionTest {
       "short YouTube links must remain publicly classifiable");
     check(MediaSourceKind.classify("https://soundcloud.com/artist/track", config) == MediaSourceKind.SOUNDCLOUD,
       "valid SoundCloud URLs must remain publicly classifiable");
-    check(MediaSourceKind.classify("http://127.0.0.1/?next=https://www.youtube.com/watch?v=abc", config)
-        == MediaSourceKind.HTTP, "a YouTube-looking substring classified an internal HTTP URL as YouTube");
-    check(MediaSourceKind.classify("http://169.254.169.254/https://soundcloud.com/artist/track", config)
-        == MediaSourceKind.HTTP, "a SoundCloud-looking substring classified an internal HTTP URL as SoundCloud");
+    check(MediaSourceKind.classify("https://on.soundcloud.com/shared", config) == MediaSourceKind.SOUNDCLOUD,
+      "SoundCloud share links were rejected");
+    check(MediaSourceKind.classify("https://music.youtube.com/watch?v=abc", config) == MediaSourceKind.YOUTUBE,
+      "YouTube Music links were rejected");
+    check(config.discs().cache().equals(new MediaConfig.DiscCache(true, 2048L * 1024 * 1024, 14, 900)),
+      "unexpected disc cache defaults");
+    yaml.set("media.creation.remote.http.filter", ".+");
+    yaml.set("media.creation.remote.youtube.filter", ".+");
+    var legacy = MediaConfig.load(yaml);
+    for (String other : Set.of("https://example.org/track.mp3", "https://www.twitch.tv/someone",
+        "http://127.0.0.1/?next=https://www.youtube.com/watch?v=abc",
+        "http://169.254.169.254/https://soundcloud.com/artist/track", "https://youtube.com.example.org/watch?v=abc")) {
+      check(MediaSourceKind.classify(other, legacy) == null, "old filters allowed another provider");
+    }
     yaml.set("media.creation.remote.youtube.filter", "[");
     yaml.set("media.horns.cache.enabled", false);
+    yaml.set("media.discs.cache.enabled", false);
+    yaml.set("media.discs.cache.max-size-mb", 64);
+    yaml.set("media.discs.cache.expire-after-days", 3);
+    yaml.set("media.discs.cache.max-track-duration-minutes", 5);
     MediaConfig reloaded = MediaConfig.load(yaml);
-    check(MediaSourceKind.classify("https://youtu.be/abc", reloaded) == MediaSourceKind.HTTP,
+    check(MediaSourceKind.classify("https://youtu.be/abc", reloaded) == null,
       "invalid provider regex granted public creation");
+    check(reloaded.discs().cache().equals(new MediaConfig.DiscCache(false, 64L * 1024 * 1024, 3, 300)),
+      "disc cache settings did not reload");
     check(reloaded.horns().cacheSize() == 0 && config.horns().cacheSize() == 50,
       "reload mutated the previous settings or ignored cache disable");
   }
@@ -56,8 +72,8 @@ public final class MediaFeatureSecurityRegressionTest {
       "YouTube creation must remain public by default");
     check(permissionDefault(pluginYml, "crabutilities.media.create.remote.soundcloud").equals("true"),
       "SoundCloud creation must remain public by default");
-    check(permissionDefault(pluginYml, "crabutilities.media.create.remote.http").equals("op"),
-      "generic HTTP creation must be op-only by default");
+    check(!pluginYml.contains("crabutilities.media.create.remote.http")
+        && !loadMedia().contains("media.creation.remote.http"), "generic HTTP creation is still advertised");
     check(!pluginYml.contains("customdiscs."),
       "legacy permission nodes must not remain public");
     check(!pluginYml.contains("provides: [CustomDiscs]"),

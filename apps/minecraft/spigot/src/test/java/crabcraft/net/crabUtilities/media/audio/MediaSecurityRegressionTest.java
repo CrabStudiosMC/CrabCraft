@@ -66,6 +66,10 @@ public final class MediaSecurityRegressionTest {
     check(track.streamUrl().equals("https://93.184.216.34/audio"),
       "URL-shaped remote title was confused with the structured stream URL");
     check(track.durationSeconds() == 12, "structured duration was not parsed");
+    for (String marker : List.of("\"is_live\":true", "\"live_status\":\"is_live\"")) {
+      var live = TrackResolver.parseOutput("{\"url\":\"https://example.org/stream\",\"duration\":12," + marker + "}");
+      check(live.durationSeconds() == null, "live stream presented a finite duration");
+    }
 
     List<String> command = TrackResolver.command(
       "yt-dlp", "", "http://127.0.0.1:12345", "https://www.youtube.com/watch?v=abc", "node");
@@ -77,7 +81,7 @@ public final class MediaSecurityRegressionTest {
     check(managed.get(managed.indexOf("--js-runtimes") + 1).equals(deno), "Deno path split or lost");
     int printOption = command.indexOf("--print");
     check(printOption >= 0
-        && command.get(printOption + 1).equals("%(.{title,url,duration,http_headers})j"),
+        && command.get(printOption + 1).equals("%(.{title,url,duration,is_live,live_status,acodec,http_headers})j"),
       "yt-dlp is not constrained to one provenance-preserving JSON object");
     int proxyOption = command.indexOf("--proxy");
     check(proxyOption >= 0 && command.get(proxyOption + 1).equals("http://127.0.0.1:12345"),

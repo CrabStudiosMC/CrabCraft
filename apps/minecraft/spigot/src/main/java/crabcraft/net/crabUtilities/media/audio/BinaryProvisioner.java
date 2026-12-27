@@ -89,7 +89,7 @@ public final class BinaryProvisioner {
     if (ffmpegPath == null) {
       MediaFeature.error("Media playback needs FFmpeg. Check media.providers.ffmpeg-path in modules/media.yml.");
     } else if (ytDlpPath == null) {
-      MediaFeature.warn("Only direct audio files can play. Check media.providers.yt-dlp-path in modules/media.yml.");
+      MediaFeature.warn("Only cached tracks and direct audio files can play. Check media.providers.yt-dlp-path in modules/media.yml.");
     } else {
       MediaFeature.info("Audio binaries ready (yt-dlp={}, ffmpeg={})", ytDlpPath, ffmpegPath);
     }

@@ -122,6 +122,10 @@ Deno setup. Keep any existing HTTP proxy and cookie configuration private.
 The server needs HTTPS access to GitHub for managed downloads. An explicit
 runtime choice keeps Deno installation under operator control.
 
+Allow up to 2 GiB per backend for the default disc cache or change
+`media.discs.cache` in `modules/media.yml`. Only new or replacement links
+are limited to YouTube and SoundCloud. Existing items need no URL migration.
+
 | Integration | 26.4.1 deployment notes |
 | --- | --- |
 | PacketEvents | [2.15.1](https://github.com/retrooper/packetevents/releases/tag/v2.15.1) is the compile dependency and detects 778. Use a server build with [779 support](https://github.com/retrooper/packetevents/commit/6be44db815921f2a66b0f063afaf245518e01f86). The tested Spigot build is [2.15.2 snapshot 987](https://ci.codemc.io/job/retrooper/job/packetevents/987/), version `2.15.2+cad883308-SNAPSHOT`. |

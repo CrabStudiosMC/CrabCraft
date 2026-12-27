@@ -33,8 +33,6 @@ public final class PlayableItemWriter {
     int range
   ) {
     MediaFeature feature = MediaFeature.get();
-    MediaSourceKind sourceKind = authorisedSource(player, source);
-    if (sourceKind == null) return;
     if (!RemoteMediaSecurity.isValidDiscSettings(
       volume,
       range,
@@ -51,12 +49,20 @@ public final class PlayableItemWriter {
     if (!hasName(player, name, "error.command.disc-name-empty")) return;
 
     ItemStack held = player.getInventory().getItemInMainHand();
+    // A name, range or volume edit keeps the source and model already on the item.
+    int model = 0;
+    if (MediaItemCodec.isDisc(held) && MediaItemCodec.readDisc(held).source().equals(source)) {
+      if (!canModify(player)) return;
+    } else {
+      MediaSourceKind kind = authorisedSource(player, source);
+      if (kind == null) return;
+      model = feature.getMediaConfig().rules().get(kind).model();
+    }
     ItemMeta meta = MediaItemCodec.requireMeta(held);
     decorate(meta, name);
     MediaItemCodec.writeDisc(meta, source, name, volume, range);
     held.setItemMeta(meta);
 
-    int model = feature.getMediaConfig().rules().get(sourceKind).model();
     if (model != 0) {
       held.setData(DataComponentTypes.CUSTOM_MODEL_DATA,
         CustomModelData.customModelData().addFloat(model).build());
@@ -67,7 +73,6 @@ public final class PlayableItemWriter {
   @SuppressWarnings("UnstableApiUsage")
   public static void writeHorn(Player player, String source, String name, float volume) {
     MediaFeature feature = MediaFeature.get();
-    if (authorisedSource(player, source) == null) return;
     if (!RemoteMediaSecurity.isValidVolume(volume)) {
       reject(player, "error.command.invalid-settings");
       return;
@@ -79,6 +84,9 @@ public final class PlayableItemWriter {
     if (!hasName(player, name, "error.command.horn-name-empty")) return;
 
     ItemStack held = player.getInventory().getItemInMainHand();
+    if (MediaItemCodec.isHorn(held) && MediaItemCodec.readHorn(held).source().equals(source)) {
+      if (!canModify(player)) return;
+    } else if (authorisedSource(player, source) == null) return;
     String originalInstrument = originalInstrument(held);
     ItemMeta meta = MediaItemCodec.requireMeta(held);
     decorate(meta, name);
@@ -100,7 +108,7 @@ public final class PlayableItemWriter {
 
   @SuppressWarnings("UnstableApiUsage")
   public static void clearDisc(Player player) {
-    if (!canClear(player)) return;
+    if (!canModify(player)) return;
     ItemStack held = player.getInventory().getItemInMainHand();
     if (!MediaItemCodec.isMusicDiscHeld(player) || !MediaItemCodec.isDisc(held)) {
       reject(player, "command.clear.messages.error.not-media-disc");
@@ -117,7 +125,7 @@ public final class PlayableItemWriter {
 
   @SuppressWarnings("UnstableApiUsage")
   public static void clearHorn(Player player) {
-    if (!canClear(player)) return;
+    if (!canModify(player)) return;
     ItemStack held = player.getInventory().getItemInMainHand();
     if (!MediaItemCodec.isHorn(held)) {
       reject(player, "command.horn.clear.messages.error.not-media-horn");
@@ -140,6 +148,10 @@ public final class PlayableItemWriter {
     }
     MediaFeature feature = MediaFeature.get();
     MediaSourceKind kind = MediaSourceKind.classify(source, feature.getMediaConfig());
+    if (kind == null) {
+      reject(player, "error.command.unsupported-source");
+      return null;
+    }
     if (!RemoteMediaSecurity.canCreate(player::hasPermission, kind)) {
       reject(player, "error.command.no-permission");
       return null;
@@ -180,7 +192,7 @@ public final class PlayableItemWriter {
     return instrument != null ? instrument : instruments.getOrThrow(InstrumentKeys.PONDER_GOAT_HORN);
   }
 
-  private static boolean canClear(Player player) {
+  private static boolean canModify(Player player) {
     if (player.hasPermission("crabutilities.media.create")) return true;
     reject(player, "error.command.no-permission");
     return false;

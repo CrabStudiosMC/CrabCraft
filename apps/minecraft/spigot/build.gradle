@@ -132,6 +132,7 @@ def regressionTests = [
     legacyHornMigrationRegressionTest: 'crabcraft.net.crabUtilities.media.item.LegacyHornMigrationRegressionTest',
     mediaSecurityRegressionTest: 'crabcraft.net.crabUtilities.media.audio.MediaSecurityRegressionTest',
     mediaPlaybackRegressionTest: 'crabcraft.net.crabUtilities.media.audio.MediaPlaybackRegressionTest',
+    discAudioCacheRegressionTest: 'crabcraft.net.crabUtilities.media.audio.DiscAudioCacheRegressionTest',
     jukeboxPlaybackRegressionTest: 'crabcraft.net.crabUtilities.media.audio.JukeboxPlaybackRegressionTest',
     literalTitleRegressionTest: 'crabcraft.net.crabUtilities.media.language.LiteralTitleRegressionTest',
     hopperSecurityRegressionTest: 'crabcraft.net.crabUtilities.media.event.HopperSecurityRegressionTest',

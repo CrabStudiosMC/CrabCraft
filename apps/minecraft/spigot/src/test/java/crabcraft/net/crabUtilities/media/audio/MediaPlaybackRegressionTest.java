@@ -114,8 +114,11 @@ public final class MediaPlaybackRegressionTest {
       check(supplier.get() == null, "partial frame did not terminate");
     }
     var capture = new AtomicReference<List<short[]>>();
-    try (var stream = decoder("full")) {
+    var producer = new ProcessBuilder(fixture("full")).start();
+    try (var stream = new FfmpegPcmStream(producer)) {
       check(stream.awaitReady(() -> false), "initial buffer failed");
+      // The fixture fits exactly in the queue. Don't race JVM shutdown with the 20 ms underrun clock.
+      check(producer.waitFor(10, TimeUnit.SECONDS) && producer.exitValue() == 0, "fixture did not fill queue");
       var frames = stream.recording(50, capture::set);
       for (short i = 0; i < 50; i++) check(frames.get()[0] == i, "frame reordered or dropped at " + i);
       check(frames.get() == null && stream.endedCleanly(), "full queue lost EOF");

@@ -214,7 +214,7 @@ cd apps/minecraft
 
 Set `CRABCRAFT_TEST_FFMPEG`, `CRABCRAFT_TEST_YTDLP` and `CRABCRAFT_TEST_REDIS`
 to executable paths to include loopback playback and Redis restart tests in
-`check`. The media fixture generates its own PCM and needs no external video.
+`check`. The media fixtures generate their own PCM, Opus, AAC and MP3 samples.
 
 Useful root commands:
 
@@ -274,10 +274,30 @@ playlist. Unavailable tracks are skipped. If the jukebox returns to a failed
 source without playing anything, it waits 30 seconds before trying again.
 On 26.3, use individual discs or hoppers.
 
-Configure `media.providers` in `modules/media.yml`. FFmpeg decodes the audio.
-Direct public audio files such as MP3, Ogg and WAV skip yt-dlp and avoid video
-provider limits. Generic URLs require `crabutilities.media.create.remote.http`
-(operators by default). URLs are stored on items, so keep secrets out of them.
+New or replacement links on discs and horns must come from YouTube or SoundCloud.
+Existing items keep their original links, including when you edit only the name,
+volume or range. Playback never checks the creation filters. The old HTTP
+permission and filter no longer enable new links. Existing provider filters in
+`modules/media.yml` can narrow the accepted links. URLs are stored on items,
+so keep secrets out of them.
+
+FFmpeg saves completed disc audio in `plugins/CrabUtilities/media/disc-cache/`
+as it plays. Each track keeps its compressed audio and can play at different
+volumes across jukeboxes. Replays use local FFmpeg and skip the provider,
+yt-dlp and Deno, even after a restart. Live streams, tracks with unknown
+duration (including direct files) and longer tracks still stream. Ejecting
+early discards an incomplete recording. Horns have a separate clip cache.
+
+Configure `media.discs.cache` in `modules/media.yml`. The default limit is
+2 GiB (`max-size-mb: 2048`) with a 15-minute track limit
+(`max-track-duration-minutes`). The cache evicts the least recently played
+tracks first and removes entries idle for 14 days (`expire-after-days`) on
+startup and during use. Set `enabled: false` and run `/crabutilities reload media`
+to stop cache reads and writes. To clear stored audio, remove the contents of
+`disc-cache/` while the server is stopped. Keep that directory private.
+
+Configure the decoder and extractor under `media.providers` in the same file.
+Older direct audio links such as MP3, Ogg and WAV skip yt-dlp.
 
 On Linux x64 and arm64 with glibc, `auto` checks `PATH` first and downloads
 missing FFmpeg, yt-dlp and Deno binaries into `plugins/CrabUtilities/media/bin`.

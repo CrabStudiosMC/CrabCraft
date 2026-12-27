@@ -1,22 +1,26 @@
 media:
   debug: false
   creation:
-    # Each filter matches the whole URL and selects its permission and item model.
+    # Filters apply only to new or replacement links on discs and horns.
     remote:
       youtube:
         custom-model: 0
-        filter: 'https?://(?:www\.youtube\.com/watch\?v=|youtu\.be/).+'
+        filter: 'https?://(?:(?:(?:www|m|music)\.)?youtube\.com/(?:watch\?v=|shorts/|live/)|youtu\.be/).+'
       soundcloud:
         custom-model: 0
-        filter: 'https?://soundcloud\.com/[^\s]+'
-      http:
-        custom-model: 0
-        filter: 'https?://.+'
+        filter: 'https?://(?:(?:www|m|on)\.)?soundcloud\.com/[^\s]+'
   discs:
     volume: 1.0
     # Allow automatic custom playback via chest playlists and hoppers.
     # Hoppers also require hopper.disable-move-event=false in Paper.
     allow-hoppers: true
+    # Compressed disc audio is shared across jukeboxes and retained across restarts.
+    # Live streams and tracks without a known duration stay uncached.
+    cache:
+      enabled: true
+      max-size-mb: 2048
+      expire-after-days: 14  # Since last play. Least recently used tracks are evicted first.
+      max-track-duration-minutes: 15  # Longer tracks still stream.
     range:
       min: 4
       max: 32

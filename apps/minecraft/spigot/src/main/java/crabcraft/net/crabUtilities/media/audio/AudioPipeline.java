@@ -31,30 +31,78 @@ final class AudioPipeline implements AutoCloseable {
     return resolver.resolve(source);
   }
 
-  /** Retry only a previously cached indirect URL, and only before any audio reached the player. */
+  /** Disc hits precede DNS, extractor and signed-URL lookup, including after a restart. */
+  AudioEngine.OpenedStream openDisc(String source, float volume, DiscAudioCache cache,
+                                   BooleanSupplier cancelled) throws IOException, InterruptedException {
+    return open(source, volume, 0, false, cancelled, cache);
+  }
+
   AudioEngine.OpenedStream open(String source, float volume, int maxSeconds, boolean refresh,
                                BooleanSupplier cancelled) throws IOException, InterruptedException {
+    return open(source, volume, maxSeconds, refresh, cancelled, null);
+  }
+
+  private AudioEngine.OpenedStream open(String source, float volume, int maxSeconds, boolean refresh,
+                                       BooleanSupplier cancelled, DiscAudioCache cache)
+      throws IOException, InterruptedException {
+    if (cancelled.getAsBoolean()) return null;
     TrackResolver current = resolver;
-    var lookup = current.lookup(source, refresh);
+    var key = current.key(source);
+    if (cache != null) {
+      var hit = cache.read(key);
+      if (hit != null) {
+        FfmpegPcmStream pcm;
+        try {
+          pcm = FfmpegPcmStream.replay(ffmpeg, hit, volume);
+        } catch (IOException | RuntimeException e) {
+          hit.audio().close();
+          throw e;
+        }
+        var opened = ready(hit.track(), pcm, cancelled);
+        if (opened != null || cancelled.getAsBoolean()) return opened;
+        cache.invalidate(key);
+      }
+    }
+    if (cancelled.getAsBoolean()) return null;
+    var lookup = current.lookup(key, source, refresh);
     for (int attempt = 0; lookup.track() != null && !cancelled.getAsBoolean(); attempt++) {
       var track = lookup.track();
-      var pcm = new FfmpegPcmStream(ffmpeg, track, volume, policy, proxy, maxSeconds);
-      boolean ready = false;
+      var recording = cache == null ? null : cache.begin(key, track);
+      FfmpegPcmStream pcm;
       try {
-        ready = pcm.awaitReady(cancelled);
-        if (ready) return new AudioEngine.OpenedStream(track, pcm);
-      } finally {
-        if (!ready) pcm.close();
+        pcm = FfmpegPcmStream.stream(ffmpeg, track, volume, policy, proxy, maxSeconds, recording);
+      } catch (IOException | RuntimeException e) {
+        if (recording != null) recording.finish(0);
+        throw e;
       }
-      if (cancelled.getAsBoolean()) return null;
-      if (attempt != 0 || !lookup.cached() || source.equals(track.streamUrl())) {
-        current.backoff(source, track);
-        throw new IOException("FFmpeg produced no audio");
+      var opened = ready(track, pcm, cancelled);
+      if (opened != null || cancelled.getAsBoolean()) return opened;
+      // Only retry stale links or unsupported stream-copy formats before any audio was heard.
+      if (attempt == 0 && lookup.cached() && !source.equals(track.streamUrl())) {
+        current.invalidate(key, track);
+        lookup = current.lookup(key, source, false);
+        continue;
       }
-      current.invalidate(source, track);
-      lookup = current.lookup(source, false);
+      if (recording != null) {
+        var plain = FfmpegPcmStream.stream(ffmpeg, track, volume, policy, proxy, maxSeconds, null);
+        opened = ready(track, plain, cancelled);
+        if (opened != null || cancelled.getAsBoolean()) return opened;
+      }
+      current.backoff(key, track);
+      throw new IOException("FFmpeg produced no audio");
     }
     return null;
+  }
+
+  private static AudioEngine.OpenedStream ready(TrackResolver.ResolvedTrack track, FfmpegPcmStream pcm,
+                                               BooleanSupplier cancelled) throws InterruptedException {
+    boolean ready = false;
+    try {
+      ready = pcm.awaitReady(cancelled);
+      return ready ? new AudioEngine.OpenedStream(track, pcm) : null;
+    } finally {
+      if (!ready) pcm.close();
+    }
   }
 
   @Override public void close() {
