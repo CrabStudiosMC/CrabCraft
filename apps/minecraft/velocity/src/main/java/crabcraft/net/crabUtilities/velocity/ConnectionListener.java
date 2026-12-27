@@ -77,6 +77,7 @@ public class ConnectionListener {
 
     @Subscribe(order = PostOrder.EARLY)
     public void onLogin(LoginEvent event) {
+        if (!event.getResult().isAllowed()) return;
         Player player = event.getPlayer();
         String uuid = player.getUniqueId().toString();
         String virtualHost = player.getVirtualHost()
@@ -192,10 +193,16 @@ public class ConnectionListener {
         }
 
         if (previousServer == null) {
+            var firstJoin = new CompletableFuture<Boolean>();
+            if (!plugin.runDatabaseTask("login-history", () -> {
+                firstJoin.complete(plugin.getPgWriter().recordMcLogin(player.getUniqueId().toString(),
+                        player.getUsername(), player.getRemoteAddress().getAddress().getHostAddress()));
+                plugin.getModeration().deliverWarnings(player);
+            })) firstJoin.complete(false);
             // Do not expose a connection until this backend acknowledges the
             // authoritative proxy state for its current session.
             plugin.getVanishManager().beginSession(player, currentServer,
-                    visible -> handleInitialJoin(player, currentServerName, visible));
+                    visible -> firstJoin.thenAccept(first -> handleInitialJoin(player, currentServerName, visible, first)));
             return;
         }
 
@@ -389,11 +396,11 @@ public class ConnectionListener {
         return System.currentTimeMillis() / 1000L;
     }
 
-    private void handleInitialJoin(Player player, String serverName, boolean visible) {
-        if (isIgnored(serverName)) return;
+    private void handleInitialJoin(Player player, String serverName, boolean visible, boolean firstJoin) {
+        if (!player.isActive() || isIgnored(serverName)) return;
 
         if (plugin.getNicknameCache().isLoaded(player.getUniqueId())) {
-            recordJoin(player, visible && !silentJoinPlayers.contains(player.getUniqueId()));
+            recordJoin(player, visible && !silentJoinPlayers.contains(player.getUniqueId()), firstJoin);
             return;
         }
 
@@ -403,7 +410,7 @@ public class ConnectionListener {
                 .whenComplete((result, throwable) -> plugin.getServer().getScheduler()
                         .buildTask(plugin, () -> recordJoin(
                                 player,
-                                visible && !silentJoinPlayers.contains(player.getUniqueId())))
+                                visible && !silentJoinPlayers.contains(player.getUniqueId()), firstJoin))
                         .schedule());
     }
 
@@ -433,22 +440,13 @@ public class ConnectionListener {
         plugin.getDiscordWebhook().send(discordMsg);
     }
 
-    private void recordJoin(Player player, boolean announce) {
+    private void recordJoin(Player player, boolean announce, boolean firstJoin) {
         if (!player.isActive()) return;
 
-        // Run the DB lookup and per-join writes off-thread so a slow
-        // Postgres response (up to the Hikari connectionTimeout) doesn't
-        // stall the broadcast. Player.sendMessage and MiniMessage are
-        // thread-safe, so we can broadcast directly from the async block.
         final UUID playerId = player.getUniqueId();
         final String playerUuid = playerId.toString();
         final String playerName = player.getUsername();
         plugin.runDatabaseTask("join-broadcast", () -> {
-            boolean firstJoin = !plugin.getPgWriter().hasJoinedBefore(playerUuid);
-
-            // Player may have disconnected during the lookup — skip the
-            // broadcast in that case so we don't announce a join for
-            // someone who's no longer here.
             if (!player.isActive()) return;
 
             if (announce
@@ -472,9 +470,6 @@ public class ConnectionListener {
             }
 
             // Update player info in PostgreSQL (also sets last_mc_login_at).
-            // Order matters: must run after hasJoinedBefore captured the
-            // boolean above, otherwise the player would record their own
-            // first login as a prior visit.
             boolean leaderboardReactivated = plugin.getPgWriter()
                     .upsertPlayer(playerUuid, playerName);
             if (leaderboardReactivated && plugin.getAwardDbWriter() != null) {
@@ -483,7 +478,6 @@ public class ConnectionListener {
                         "Restored leaderboard eligibility after login for {}", playerName);
             }
             plugin.getPgWriter().upsertAltUsername(playerUuid, playerName);
-            plugin.getPgWriter().recordMcLogin(playerUuid);
         });
     }
 

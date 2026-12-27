@@ -14,9 +14,7 @@ Implemented on `feat/player-tags`. Verification passed on 22 October 2026:
 bot build; 14 Bun tests with 88 assertions (including nine PostgreSQL/CLI
 integration tests); Minecraft `test check`; and the explicit Java ↔ TypeScript
 PostgreSQL integration executable. The temporary PostgreSQL instance was used
-only for disposable schemas. See [the rollout guide](../docs/tags.md) for TAB,
-resource-pack checks, deployment order and production backfill commands. No
-production configuration or data was changed.
+only for disposable schemas. No production configuration or data was changed.
 
 The subsequent website administration extension also passed the production web
 build, 69 web tests (757 assertions), 27 combined Halloween/database tests

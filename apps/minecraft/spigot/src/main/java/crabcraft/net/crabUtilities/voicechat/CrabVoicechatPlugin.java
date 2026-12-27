@@ -131,6 +131,7 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
     public void registerEvents(EventRegistration reg) {
         reg.registerEvent(VoicechatServerStartedEvent.class, this::onServerStarted);
         reg.registerEvent(JoinGroupEvent.class, StaffVoicechatCommand::guardGroupEntry, Integer.MAX_VALUE);
+        reg.registerEvent(MicrophonePacketEvent.class, this::onMicrophonePacket);
         if (lofiEnabled) reg.registerEvent(StaticSoundPacketEvent.class, this::onStaticSoundPacket);
         if (crossServerEnabled || lofiEnabled) {
             reg.registerEvent(PlayerConnectedEvent.class, this::onPlayerConnected);
@@ -140,7 +141,6 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
         }
         if (!crossServerEnabled) return;
         reg.registerEvent(CreateGroupEvent.class, this::onCreateGroup, Integer.MIN_VALUE);
-        reg.registerEvent(MicrophonePacketEvent.class, this::onMicrophonePacket);
     }
 
     private void onServerStarted(VoicechatServerStartedEvent event) {
@@ -611,6 +611,11 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
     }
 
     private void onMicrophonePacket(MicrophonePacketEvent event) {
+        var sender = event.getSenderConnection();
+        if (sender == null || !plugin.canSpeak(sender.getPlayer().getUuid())) {
+            event.cancel();
+            return;
+        }
         if (audioRelay != null) audioRelay.onMicrophonePacketEvent(event);
     }
 

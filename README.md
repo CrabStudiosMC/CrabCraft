@@ -79,6 +79,8 @@ and Velocity proxy. Some of its more distinctive features are:
   pipeline and Simple Voice Chat;
 - cross-server voice state, global chat, staff chat and synchronised player
   identity;
+- network moderation with an in-game punishment editor,
+  maintenance mode and Discord logs;
 - automatic stat collection, award evaluation, medal assignment, advancement
   tracking and login streaks;
 - per-player controls for phantoms, mentions, private messages and the locator
@@ -91,9 +93,6 @@ and Velocity proxy. Some of its more distinctive features are:
 
 The Spigot/Paper and Velocity artefacts are built together as
 `CrabUtilities.jar` and `CrabUtilities-Velocity.jar`.
-
-See the [EssentialsX replacement guide](docs/essentials-replacements.md) for
-nickname, game-mode, inventory and AFK commands, permissions and migration settings.
 
 ### A Discord bot that runs the community
 
