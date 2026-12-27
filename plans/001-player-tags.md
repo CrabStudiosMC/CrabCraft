@@ -2,11 +2,11 @@
 
 > Planning document only. No implementation or live-server changes are authorised by this document itself. When implementation is requested, follow the steps and verification gates below. Update `plans/README.md` when complete.
 >
-> Drift check: `git diff --stat eb1fd9a1..HEAD -- packages/db apps/bot apps/minecraft docs/halloween.md`. Compare changed integration points with the current-state evidence before implementing.
+> Drift check: `git diff --stat eb1fd9a1..HEAD -- packages/db apps/bot apps/minecraft`. Compare changed integration points with the current-state evidence before implementing.
 
 ## Status and decisions
 
-- Implementation complete on `feat/player-tags`; live rollout and client/resource-pack staging checks remain pending. See `docs/tags.md` for the deployment runbook.
+- Implementation complete on `feat/player-tags`; live rollout and client/resource-pack staging checks remain pending.
 - Priority: P1; effort: L; risk: MED; category: direction; dependencies: none.
 - Planned at commit `eb1fd9a1`, 22 October 2026; revised the same day following the user's UI, command and placeholder clarification.
 - User-confirmed: earned tags are permanent, including the pumpkin. The Halloween event ending must not remove it.
@@ -17,7 +17,7 @@
   and player grants/revocations at `/admin?tab=tags`, using the same database and
   award history. Website selection for players and Discord management remain
   deferred. Bundled defaults now insert missing tags only, preserving website
-  edits across proxy restarts. See `docs/tags.md` for the implemented workflow.
+  edits across proxy restarts.
 
 ## Intended behaviour
 
@@ -279,7 +279,7 @@ Halloween integration:
 5. Provide a scoped one-off `backfill-halloween-tags.ts` script with `--event halloween-2026`, `--dry-run` and explicit `--apply`. Select stored completed rows, not current online players or Discord role holders. Preserve `completed_at` as the award date. Use the same transaction helper and source keys. Skip an automatic source key already present even after revocation, so re-running the backfill cannot undo a correction. Report eligible/new/already-awarded counts without credentials or private data dumps.
 6. For future events, call the grant helper at their verified completion boundary with an event-specific source key. V1 does not add a generic event/rule interpreter or bulk reward UI.
 
-Include the Halloween award hook and historical backfill in the initial implementation: the event is still active, and its tag delivery is currently missing. Paper detects challenges; the existing bot background worker commits progress, so changing that worker does not introduce Discord tag management. Update `docs/halloween.md`, `HalloweenManager.java:124` and `apps/bot/src/scripts/renderHalloweenCard.ts:121`: the pumpkin is permanent and players equip it through `/tags` or `/settings` → Tags. Regenerate and visually inspect the announcement image using the existing renderer. Do not repost messages or publish replacement artwork without a separate instruction.
+Include the Halloween award hook and historical backfill in the initial implementation: the event is still active, and its tag delivery is currently missing. Paper detects challenges; the existing bot background worker commits progress, so changing that worker does not introduce Discord tag management. Update `HalloweenManager.java:124` and `apps/bot/src/scripts/renderHalloweenCard.ts:121`: the pumpkin is permanent and players equip it through `/tags` or `/settings` → Tags. Regenerate and visually inspect the announcement image using the existing renderer. Do not repost messages or publish replacement artwork without a separate instruction.
 
 ## Files in scope
 
@@ -289,7 +289,7 @@ Existing files:
 - `apps/bot/src/utils/halloweenTransport.ts` and `apps/bot/tests/halloween.test.ts` for post-commit invalidation/event coverage.
 - `apps/minecraft/velocity/src/main/java/crabcraft/net/crabUtilities/velocity/CrabUtilitiesVelocity.java`, `ConnectionListener.java` as needed for lifecycle, `ReloadCommand.java` for staff maintenance subcommands, and `apps/minecraft/velocity/build.gradle`.
 - `apps/minecraft/spigot/src/main/java/crabcraft/net/crabUtilities/CrabUtilities.java`, `LoginStreakExpansion.java`, `settings/SettingsCommand.java`, `settings/SettingsDialog.java`, `halloween/HalloweenManager.java`, `apps/minecraft/spigot/build.gradle`, and `apps/minecraft/spigot/src/main/resources/plugin.yml` to register `/tags` and update command help. Do not edit a legacy Minecraft-root plugin descriptor.
-- `apps/bot/src/scripts/renderHalloweenCard.ts`, `docs/halloween.md`, the plan index.
+- `apps/bot/src/scripts/renderHalloweenCard.ts`, the plan index.
 
 New files/directories:
 
@@ -298,7 +298,7 @@ New files/directories:
 - `apps/minecraft/velocity/src/main/java/crabcraft/net/crabUtilities/velocity/db/TagRepository.java` plus a focused schema class if needed.
 - `apps/minecraft/velocity/src/main/java/crabcraft/net/crabUtilities/velocity/tags/` for service/bridge/staff command.
 - `apps/minecraft/spigot/src/main/java/crabcraft/net/crabUtilities/tags/` for service/cache/dialog/optional Nexo preview adapter.
-- Corresponding Java regression/integration tests and bot tag tests. A short deployment/runbook document may be added under `docs/` when implementation is requested.
+- Corresponding Java regression/integration tests and bot tag tests.
 
 Out of scope: web source, Discord command UI, unrelated preferences internals, nickname/chat rendering, unrelated schema cleanup, event detector correctness/outbox redesign, server restarts/config writes during planning. Existing Halloween transport durability/order issues remain separately documented; this plan guarantees rewards once the completion transaction is durably recorded.
 
