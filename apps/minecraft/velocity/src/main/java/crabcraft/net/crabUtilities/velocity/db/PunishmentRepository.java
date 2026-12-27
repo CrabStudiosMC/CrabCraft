@@ -107,7 +107,28 @@ public final class PunishmentRepository {
     }
 
     public record Target(UUID uuid, String name, String address) {}
-    public enum Lookup { ISSUE, UNDO, HISTORY }
+    public enum Lookup { OFFLINE_MODE, UNDO, HISTORY }
+
+    // Never use a previous name holder's address or account links.
+    public Target knownAccount(Target profile) throws SQLException {
+        String sql = """
+                SELECT last_ip FROM mc_login_history WHERE minecraft_uuid = ?
+                UNION ALL
+                SELECT NULL FROM players WHERE lower(replace(minecraft_uuid, '-', '')) = ?
+                UNION ALL
+                SELECT NULL FROM player_alts WHERE lower(replace(minecraft_uuid, '-', '')) = ?
+                ORDER BY last_ip NULLS LAST LIMIT 1
+                """;
+        try (var conn = dataSource.getConnection(); var stmt = conn.prepareStatement(sql)) {
+            String uuid = profile.uuid().toString();
+            stmt.setString(1, uuid);
+            stmt.setString(2, uuid.replace("-", ""));
+            stmt.setString(3, uuid.replace("-", ""));
+            try (var rs = stmt.executeQuery()) {
+                return rs.next() ? new Target(profile.uuid(), profile.name(), rs.getString(1)) : null;
+            }
+        }
+    }
 
     public Target lookup(String name, Lookup purpose) throws SQLException {
         // Legacy links and imported punishments can predate the first recorded username.
@@ -140,7 +161,7 @@ public final class PunishmentRepository {
                     """)) {
                 fallback.setString(1, name);
                 fallback.setString(2, name);
-                fallback.setBoolean(3, purpose != Lookup.ISSUE);
+                fallback.setBoolean(3, purpose != Lookup.OFFLINE_MODE);
                 fallback.setString(4, name);
                 fallback.setBoolean(5, purpose == Lookup.HISTORY);
                 try (var rs = fallback.executeQuery()) {

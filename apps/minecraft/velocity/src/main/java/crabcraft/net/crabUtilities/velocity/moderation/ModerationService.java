@@ -18,13 +18,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.stream.Stream;
 
@@ -38,10 +35,10 @@ public final class ModerationService {
     private final Path maintenanceFile;
     private volatile boolean maintenance;
     private final ConcurrentSkipListMap<Integer, Punishment> recent = new ConcurrentSkipListMap<>();
-    private final Map<UUID, List<Punishment>> bans = new ConcurrentHashMap<>();
-    private final Map<UUID, List<Punishment>> ipBans = new ConcurrentHashMap<>();
-    private final Map<String, Punishment> addresses = new ConcurrentHashMap<>();
-    private final Map<UUID, Punishment> mutes = new ConcurrentHashMap<>();
+    private final ActivePunishments<UUID> bans = new ActivePunishments<>();
+    private final ActivePunishments<UUID> ipBans = new ActivePunishments<>();
+    private final ActivePunishments<String> addresses = new ActivePunishments<>();
+    private final ActivePunishments<UUID> mutes = new ActivePunishments<>();
 
     public ModerationService(CrabUtilitiesVelocity plugin) throws SQLException {
         this.plugin = plugin;
@@ -58,50 +55,20 @@ public final class ModerationService {
 
     private void cache(Punishment p) {
         if (p.type().equals("mute")) {
-            update(mutes, p.uuid(), p);
+            mutes.update(p.uuid(), p);
         } else if (p.type().equals("ban")) {
             var index = p.ipBan() ? ipBans : bans;
-            // Separate bans can overlap, particularly after an import.
-            for (UUID uuid : p.banUuids()) {
-                index.compute(uuid, (key, current) -> {
-                    var next = current == null ? new ArrayList<Punishment>() : new ArrayList<>(current);
-                    next.removeIf(old -> old.id() == p.id() || !old.active());
-                    if (p.active()) next.add(p);
-                    return next.isEmpty() ? null : List.copyOf(next);
-                });
-            }
-            if (p.ipBan()) update(addresses, p.ipAddress(), p);
+            for (UUID uuid : p.banUuids()) index.update(uuid, p);
+            if (p.ipBan()) addresses.update(p.ipAddress(), p);
         }
-    }
-
-    private static <K> void update(Map<K, Punishment> entries, K key, Punishment p) {
-        if (p.active()) entries.put(key, p);
-        else entries.computeIfPresent(key, (k, current) -> current.id() == p.id() ? null : current);
-    }
-
-    private static <K> Punishment active(Map<K, Punishment> entries, K key) {
-        Punishment current = entries.get(key);
-        if (current == null || current.active()) return current;
-        entries.remove(key, current);
-        return null;
-    }
-
-    private static Punishment activeBan(Map<UUID, List<Punishment>> index, UUID uuid) {
-        var entries = index.get(uuid);
-        if (entries == null) return null;
-        for (var p : entries) {
-            if (p.active()) return p;
-        }
-        index.remove(uuid, entries);
-        return null;
     }
 
     public Punishment mute(UUID uuid) {
-        return active(mutes, uuid);
+        return mutes.get(uuid);
     }
 
     public boolean isPunished(UUID uuid) {
-        return activeBan(bans, uuid) != null || activeBan(ipBans, uuid) != null || mute(uuid) != null;
+        return bans.get(uuid) != null || ipBans.get(uuid) != null || mute(uuid) != null;
     }
 
     private static String address(Player player) {
@@ -112,9 +79,9 @@ public final class ModerationService {
         if (maintenance && !player.hasPermission("crabutilities.maintenance.bypass")) {
             return ModerationMessages.maintenance();
         }
-        Punishment ban = activeBan(bans, player.getUniqueId());
-        if (ban == null) ban = activeBan(ipBans, player.getUniqueId());
-        if (ban == null && !addresses.isEmpty()) ban = active(addresses, address(player));
+        Punishment ban = bans.get(player.getUniqueId());
+        if (ban == null) ban = ipBans.get(player.getUniqueId());
+        if (ban == null && !addresses.isEmpty()) ban = addresses.get(address(player));
         return ban == null ? null : notice(ban);
     }
 
@@ -129,9 +96,9 @@ public final class ModerationService {
 
     Stream<Punishment> suggestions(String command) {
         return switch (command) {
-            case "unban" -> bans.values().stream().flatMap(List::stream).filter(Punishment::active).distinct();
-            case "unbanip" -> ipBans.values().stream().flatMap(List::stream).filter(Punishment::active).distinct();
-            case "unmute" -> mutes.values().stream().filter(Punishment::active);
+            case "unban" -> bans.all();
+            case "unbanip" -> ipBans.all();
+            case "unmute" -> mutes.all();
             case "unwarn" -> recent.values().stream().filter(p -> p.type().equals("warning") && p.active());
             case "editpunishment" -> recent.descendingMap().values().stream().filter(p -> p.removedAt() == null);
             case "history" -> recent.descendingMap().values().stream();
@@ -228,16 +195,20 @@ public final class ModerationService {
         if (reason != null) validateReason(reason);
         Player online = plugin.getServer().getPlayer(parts[0]).orElse(null);
         if (online == null && type.equals("kick")) throw new IllegalArgumentException("Error: Player not found.");
-        Target target = target(parts[0], online, undo ? Lookup.UNDO : Lookup.ISSUE);
-        if (target == null && (command.equals("ban") || command.equals("tempban"))) {
-            banUnseen(source, parts[0], reason, duration);
+        if (!undo && online == null && plugin.getServer().getConfiguration().isOnlineMode()) {
+            verifyOffline(source, command, parts[0], type, reason, duration, ip);
             return;
+        }
+        Target target = target(parts[0], online, undo ? Lookup.UNDO : Lookup.OFFLINE_MODE);
+        if (target == null && !undo && type.equals("ban") && !ip) {
+            validateUsername(parts[0]);
+            target = new Target(UuidUtils.generateOfflinePlayerUuid(parts[0]), parts[0], null);
         }
         if (target == null) throw new IllegalArgumentException("Player does not exist.");
         if (undo) {
             String actor = source instanceof Player player ? player.getUsername() : "Console";
-            if (type.equals("ban") && activeBan(ip ? ipBans : bans, target.uuid()) == null
-                    && activeBan(ip ? bans : ipBans, target.uuid()) != null) {
+            if (type.equals("ban") && (ip ? ipBans : bans).get(target.uuid()) == null
+                    && (ip ? bans : ipBans).get(target.uuid()) != null) {
                 source.sendMessage(error("Use /" + (ip ? "unban " : "unbanip "))
                         .append(ModerationMessages.name(target.name())).append(error(".")));
                 return;
@@ -259,30 +230,39 @@ public final class ModerationService {
         return repository.lookup(name, purpose);
     }
 
-    private void banUnseen(CommandSource source, String name, String reason, Long duration) throws SQLException {
+    private static void validateUsername(String name) {
         if (!name.matches("[a-zA-Z0-9_]{3,16}")) throw new IllegalArgumentException("Invalid Minecraft username.");
-        if (!plugin.getServer().getConfiguration().isOnlineMode()) {
-            var target = new Target(UuidUtils.generateOfflinePlayerUuid(name), name, null);
-            issue(source, target, "ban", reason, duration, false, true);
-            return;
-        }
+    }
 
-        // Never hold the moderation lock or a database connection while waiting for Mojang.
-        MinecraftProfile.lookup(name).whenComplete((target, failure) -> submit(source, () -> {
-            if (!source.hasPermission(duration == null ? "crabutilities.ban" : "crabutilities.tempban")) {
+    private void verifyOffline(CommandSource source, String command, String name, String type,
+                               String reason, Long duration, boolean ip) {
+        validateUsername(name);
+        // A name can be reassigned since the last login. Resolve its current owner
+        // without holding the moderation lock or a database connection.
+        MinecraftProfile.lookup(name).whenComplete((profile, failure) -> submit(source, () -> {
+            if (!source.hasPermission("crabutilities." + command)) {
                 throw new IllegalArgumentException("You don't have permission!");
             }
             if (failure != null) throw new IllegalArgumentException("Could not verify that account. Please try again.");
-            if (target == null) throw new IllegalArgumentException("Minecraft account not found.");
-            issue(source, target, "ban", reason, duration, false, true);
+            if (profile == null) throw new IllegalArgumentException("Minecraft account not found.");
+
+            Player joined = plugin.getServer().getPlayer(profile.uuid()).orElse(null);
+            Target target = profile;
+            if (joined != null) {
+                target = new Target(joined.getUniqueId(), joined.getUsername(), address(joined));
+            } else if (ip || !type.equals("ban")) {
+                target = repository.knownAccount(profile);
+                if (target == null) throw new IllegalArgumentException("Player does not exist.");
+            }
+            issue(source, target, type, reason, duration, ip, joined == null);
         }));
     }
 
     private void issue(CommandSource source, Target target, String type, String reason, Long duration,
                        boolean ip, boolean offline) throws SQLException {
         if (ip && target.address() == null) throw new IllegalArgumentException("No recorded address for this player.");
-        if (type.equals("ban") && (activeBan(ip ? ipBans : bans, target.uuid()) != null
-                || ip && active(addresses, target.address()) != null)) {
+        if (type.equals("ban") && ((ip ? ipBans : bans).get(target.uuid()) != null
+                || ip && addresses.get(target.address()) != null)) {
             throw new IllegalArgumentException("Player is already banned!");
         }
         if (type.equals("mute") && mute(target.uuid()) != null) {
@@ -397,7 +377,8 @@ public final class ModerationService {
         if (p.type().equals("mute")) {
             server.getPlayer(p.uuid()).ifPresent(player -> {
                 plugin.getChatBridge().syncMute(player);
-                if (p.active()) player.sendMessage(notice(p));
+                var effective = mute(p.uuid());
+                if (p.active() && effective != null) player.sendMessage(notice(effective));
             });
         } else if (p.type().equals("ban") && p.active()) {
             var message = notice(p);

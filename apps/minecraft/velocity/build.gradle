@@ -106,6 +106,8 @@ def regressionTests = [
                 'crabcraft.net.crabUtilities.velocity.db.LoginStreakLeaderboardEligibilityRegressionTest',
         updateDownloaderRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.update.UpdateDownloaderRegressionTest',
+        activePunishmentsRegressionTest:
+                'crabcraft.net.crabUtilities.velocity.moderation.ActivePunishmentsRegressionTest',
         tagServiceRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.tags.TagServiceRegressionTest',
         tagCommandRegressionTest:
