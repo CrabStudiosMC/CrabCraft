@@ -1,7 +1,6 @@
 package crabcraft.net.crabUtilities.afk;
 
 import crabcraft.net.crabUtilities.CrabMessages;
-import io.papermc.paper.event.player.AsyncChatEvent;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -10,19 +9,9 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
-import org.bukkit.event.block.BlockBreakEvent;
-import org.bukkit.event.block.BlockPlaceEvent;
-import org.bukkit.event.inventory.InventoryClickEvent;
-import org.bukkit.event.inventory.InventoryDragEvent;
-import org.bukkit.event.player.PlayerCommandPreprocessEvent;
-import org.bukkit.event.player.PlayerDropItemEvent;
-import org.bukkit.event.player.PlayerInteractEntityEvent;
-import org.bukkit.event.player.PlayerInteractEvent;
-import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
-import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.jetbrains.annotations.NotNull;
@@ -79,20 +68,19 @@ public final class AfkManager implements Listener, CommandExecutor {
             sender.sendMessage(CrabMessages.error("Usage: /afk"));
             return true;
         }
-        tracker.toggle(player.getUniqueId(), System.nanoTime());
+        sendStatus(player, tracker.toggle(player.getUniqueId(), System.nanoTime()));
         return true;
     }
 
     private void checkIdle() {
         long now = System.nanoTime();
         for (Player player : plugin.getServer().getOnlinePlayers()) {
-            tracker.markIdle(player.getUniqueId(), now);
+            if (tracker.markIdle(player.getUniqueId(), now)) sendStatus(player, true);
         }
     }
 
-    /** Records accepted activity on the server thread, including messages handled by the chat bridge. */
-    public void recordActivity(Player player) {
-        tracker.recordActivity(player.getUniqueId(), System.nanoTime());
+    private static void sendStatus(Player player, boolean afk) {
+        player.sendMessage(CrabMessages.muted(afk ? "You are now AFK." : "You are no longer AFK."));
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -107,74 +95,8 @@ public final class AfkManager implements Listener, CommandExecutor {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onMove(PlayerMoveEvent event) {
-        if (event.hasChangedPosition() || event.hasChangedOrientation()) recordActivity(event.getPlayer());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onCommand(PlayerCommandPreprocessEvent event) {
-        if (!isAfkCommand(event.getMessage())) recordActivity(event.getPlayer());
-    }
-
-    static boolean isAfkCommand(String message) {
-        int end = 0;
-        while (end < message.length() && !Character.isWhitespace(message.charAt(end))) end++;
-        return end == 4 && message.regionMatches(true, 0, "/afk", 0, 4)
-                || end > 4 && message.regionMatches(true, end - 4, ":afk", 0, 4);
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onChat(AsyncChatEvent event) {
-        if (!event.isAsynchronous()) {
-            recordActivity(event.getPlayer());
-            return;
-        }
-        plugin.getServer().getScheduler().runTask(plugin, () -> {
-            if (event.getPlayer().isOnline()) recordActivity(event.getPlayer());
-        });
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onInteract(PlayerInteractEvent event) {
-        recordActivity(event.getPlayer());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onInteractEntity(PlayerInteractEntityEvent event) {
-        recordActivity(event.getPlayer());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onBlockBreak(BlockBreakEvent event) {
-        recordActivity(event.getPlayer());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onBlockPlace(BlockPlaceEvent event) {
-        recordActivity(event.getPlayer());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onInventoryClick(InventoryClickEvent event) {
-        if (event.getWhoClicked() instanceof Player player) recordActivity(player);
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onInventoryDrag(InventoryDragEvent event) {
-        if (event.getWhoClicked() instanceof Player player) recordActivity(player);
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onHeldItem(PlayerItemHeldEvent event) {
-        recordActivity(event.getPlayer());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onSwapHands(PlayerSwapHandItemsEvent event) {
-        recordActivity(event.getPlayer());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onDropItem(PlayerDropItemEvent event) {
-        recordActivity(event.getPlayer());
+        if (!event.hasChangedPosition() && !event.hasChangedOrientation()) return;
+        Player player = event.getPlayer();
+        if (tracker.recordActivity(player.getUniqueId(), System.nanoTime())) sendStatus(player, false);
     }
 }

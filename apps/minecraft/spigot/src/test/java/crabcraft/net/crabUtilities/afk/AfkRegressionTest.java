@@ -5,14 +5,18 @@ import crabcraft.net.crabUtilities.config.MessageTemplates;
 import crabcraft.net.crabUtilities.chatbridge.ChatBridgeProtocol;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.Server;
+import org.bukkit.World;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitScheduler;
 
@@ -20,6 +24,7 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.time.Duration;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -50,22 +55,16 @@ final class AfkRegressionTest {
         tracker.toggle(PLAYER, 4L * FIVE_MINUTES);
         tracker.remove(PLAYER);
         check(!tracker.isAfk(PLAYER), "disconnected players stayed AFK");
-        check(!tracker.recordActivity(PLAYER, 4L * FIVE_MINUTES), "delayed chat resurrected disconnected state");
+        check(!tracker.recordActivity(PLAYER, 4L * FIVE_MINUTES), "movement resurrected disconnected state");
         tracker.add(PLAYER, 4L * FIVE_MINUTES);
         check(!tracker.isAfk(PLAYER), "rejoining restored old AFK state");
         tracker.clear();
         check(!tracker.isAfk(PLAYER), "shutdown retained AFK state");
 
-        check(AfkManager.isAfkCommand("/afk"), "AFK preprocessing broke the command toggle");
-        check(AfkManager.isAfkCommand("/CrabUtilities:AFK"), "namespaced AFK did not preserve its toggle");
-        check(!AfkManager.isAfkCommand("/msg Afk hello"), "an ordinary command was treated as /afk");
-
-        check(AfkManager.isAfkCommand("/AFK  extra"), "AFK with arguments was misidentified");
-        check(!AfkManager.isAfkCommand("/notafk"), "suffix was treated as the AFK command");
-        checkBridgedActivity();
+        checkAfkTransitions();
     }
 
-    private static void checkBridgedActivity() throws ReflectiveOperationException {
+    private static void checkAfkTransitions() throws ReflectiveOperationException {
         var serverField = Bukkit.class.getDeclaredField("server");
         serverField.setAccessible(true);
         Object previousServer = serverField.get(null);
@@ -76,22 +75,35 @@ final class AfkRegressionTest {
             blocked.bridge.onPluginMessageReceived(ChatBridgeProtocol.CHANNEL, blocked.player,
                     ChatBridgeProtocol.muteState(PLAYER, UUID.randomUUID().toString(), null));
             check(blocked.command(reply, false).isCancelled() && blocked.sent == 0
-                    && blocked.activities == 0 && blocked.manager.isAfk(PLAYER), "muted reply counted as activity");
+                    && blocked.manager.isAfk(PLAYER), "muted reply counted as activity");
 
-            BridgeFixture silent = new BridgeFixture();
-            silent.tracker.add(PLAYER, System.nanoTime());
-            silent.manager.onCommand(silent.player, null, "afk", new String[0]);
-            check(silent.manager.isAfk(PLAYER), "/afk did not enable AFK silently");
-            silent.manager.onCommand(silent.player, null, "afk", new String[0]);
-            check(!silent.manager.isAfk(PLAYER), "/afk did not disable AFK silently");
-            silent.tracker.add(PLAYER, System.nanoTime() - FIVE_MINUTES);
+            BridgeFixture status = new BridgeFixture();
+            status.tracker.add(PLAYER, System.nanoTime());
+            status.manager.onCommand(status.player, null, "afk", new String[0]);
+            check(status.manager.isAfk(PLAYER), "/afk did not enable AFK");
+            status.manager.onCommand(status.player, null, "afk", new String[0]);
+            check(!status.manager.isAfk(PLAYER), "/afk did not disable AFK");
+            status.tracker.add(PLAYER, System.nanoTime() - FIVE_MINUTES);
             var checkIdle = AfkManager.class.getDeclaredMethod("checkIdle");
             checkIdle.setAccessible(true);
-            checkIdle.invoke(silent.manager);
-            check(silent.manager.isAfk(PLAYER), "idle polling did not enable AFK silently");
-            silent.manager.recordActivity(silent.player);
-            check(!silent.manager.isAfk(PLAYER), "activity did not clear AFK silently");
-            check(silent.messages == 0, "AFK transitions sent chat or console announcements");
+            checkIdle.invoke(status.manager);
+            checkIdle.invoke(status.manager);
+            check(status.manager.isAfk(PLAYER), "idle polling did not enable AFK");
+            World world = proxy(World.class, (object, method, args) ->
+                    method.getName().equals("equals") && object == args[0]);
+            Location from = new Location(world, 0, 0, 0);
+            status.manager.onMove(new PlayerMoveEvent(status.player, from, from.clone()));
+            check(status.manager.isAfk(PLAYER), "unchanged position and orientation cleared AFK");
+            status.manager.onMove(new PlayerMoveEvent(status.player, from, from.clone().add(1, 0, 0)));
+            check(!status.manager.isAfk(PLAYER), "movement did not clear automatic AFK");
+            status.manager.onCommand(status.player, null, "afk", new String[0]);
+            Location turned = from.clone();
+            turned.setYaw(90);
+            status.manager.onMove(new PlayerMoveEvent(status.player, from, turned));
+            check(!status.manager.isAfk(PLAYER), "looking around did not clear manual AFK");
+            check(status.messages.equals(List.of("You are now AFK.", "You are no longer AFK.",
+                    "You are now AFK.", "You are no longer AFK.", "You are now AFK.", "You are no longer AFK.")),
+                    "expected one private message per AFK change");
 
             for (boolean manual : List.of(false, true)) {
                 for (String command : List.of("/msg Alex hello", "/r hello", "/sc hello")) {
@@ -99,9 +111,9 @@ final class AfkRegressionTest {
                     fixture.markAfk(manual);
                     PlayerCommandPreprocessEvent event = fixture.command(command, false);
                     check(event.isCancelled(), command + " was not intercepted by the bridge");
-                    check(fixture.sent == 1 && fixture.activities == 1,
-                            command + " did not record exactly one accepted communication");
-                    fixture.checkReturned(command);
+                    check(fixture.sent == 1,
+                            command + " was not sent exactly once");
+                    fixture.checkStillAfk(command);
                 }
 
                 BridgeFixture fixture = new BridgeFixture();
@@ -109,14 +121,14 @@ final class AfkRegressionTest {
                 fixture.primaryThread = false;
                 AsyncChatEvent event = fixture.staffChat("# hello", false);
                 check(event.isCancelled(), "staff-prefix chat was not intercepted");
-                check(fixture.sent == 0 && fixture.activities == 0 && fixture.tasks.size() == 1,
-                        "asynchronous staff chat recorded activity before its main-thread send");
+                check(fixture.sent == 0 && fixture.tasks.size() == 1,
+                        "asynchronous staff chat was not queued on the main thread");
                 check(fixture.manager.isAfk(PLAYER), "queued staff chat cleared AFK off the main thread");
                 fixture.primaryThread = true;
                 fixture.tasks.remove().run();
-                check(fixture.sent == 1 && fixture.activities == 1,
-                        "scheduled staff chat did not record one accepted communication");
-                fixture.checkReturned("staff-prefix chat");
+                check(fixture.sent == 1,
+                        "scheduled staff chat was not sent exactly once");
+                fixture.checkStillAfk("staff-prefix chat");
             }
 
             BridgeFixture rejected = new BridgeFixture();
@@ -174,13 +186,11 @@ final class AfkRegressionTest {
         final AfkTracker tracker;
         final PaperChatBridge bridge;
         final Player player;
-        long beforeSend;
         boolean primaryThread = true;
         boolean staffPermission = true;
         boolean online = true;
         int sent;
-        int activities;
-        int messages;
+        final List<String> messages = new ArrayList<>();
 
         BridgeFixture() throws ReflectiveOperationException {
             player = proxy(Player.class, (object, method, args) -> switch (method.getName()) {
@@ -188,7 +198,7 @@ final class AfkRegressionTest {
                 case "hasPermission" -> staffPermission;
                 case "isOnline" -> online;
                 case "sendMessage" -> {
-                    messages++;
+                    messages.add(PlainTextComponentSerializer.plainText().serialize((Component) args[0]));
                     yield null;
                 }
                 case "sendPluginMessage" -> {
@@ -203,7 +213,7 @@ final class AfkRegressionTest {
                 return null;
             });
             ConsoleCommandSender console = proxy(ConsoleCommandSender.class, (object, method, args) -> {
-                if (method.getName().equals("sendMessage")) messages++;
+                if (method.getName().equals("sendMessage")) throw new AssertionError("AFK announced to console");
                 return null;
             });
             Server server = proxy(Server.class, (object, method, args) -> switch (method.getName()) {
@@ -222,13 +232,7 @@ final class AfkRegressionTest {
             var trackerField = AfkManager.class.getDeclaredField("tracker");
             trackerField.setAccessible(true);
             tracker = (AfkTracker) trackerField.get(manager);
-            bridge = new PaperChatBridge(null, activePlayer -> {
-                check(primaryThread, "bridge activity was recorded off the main thread");
-                check(activePlayer == player && sent == activities + 1,
-                        "activity was recorded before successful plugin-message delivery");
-                activities++;
-                manager.recordActivity(activePlayer);
-            }, () -> new MessageTemplates(java.util.Map.of(
+            bridge = new PaperChatBridge(null, () -> new MessageTemplates(java.util.Map.of(
                     "punishments.mute-reminder.permanent", "Muted: <reason>",
                     "punishments.appeal", "Appeal")));
             check(!bridge.canSpeak(PLAYER), "voice allowed before mute synchronisation");
@@ -237,7 +241,7 @@ final class AfkRegressionTest {
         }
 
         void markAfk(boolean manual) {
-            beforeSend = System.nanoTime();
+            long beforeSend = System.nanoTime();
             tracker.add(PLAYER, beforeSend - FIVE_MINUTES);
             if (manual) {
                 tracker.toggle(PLAYER, beforeSend - FIVE_MINUTES);
@@ -251,7 +255,6 @@ final class AfkRegressionTest {
             PlayerCommandPreprocessEvent event = new PlayerCommandPreprocessEvent(player, message, Set.of());
             event.setCancelled(cancelled);
             dispatch(bridge, "onCommand", event);
-            dispatch(manager, "onCommand", event);
             return event;
         }
 
@@ -264,16 +267,14 @@ final class AfkRegressionTest {
             return event;
         }
 
-        void checkReturned(String label) {
-            check(!manager.isAfk(PLAYER), label + " did not clear AFK");
-            check(messages == 0, label + " sent an AFK announcement");
-            check(!tracker.markIdle(PLAYER, beforeSend + FIVE_MINUTES - 1L),
-                    label + " did not restart the five-minute idle timeout");
+        void checkStillAfk(String label) {
+            check(manager.isAfk(PLAYER), label + " cleared AFK");
+            check(messages.isEmpty(), label + " sent an AFK announcement");
         }
 
         void checkNoActivity() {
-            check(sent == 0 && activities == 0 && tasks.isEmpty(),
-                    "rejected or disconnected bridge communication recorded activity");
+            check(sent == 0 && tasks.isEmpty(),
+                    "rejected or disconnected bridge communication was sent");
             check(manager.isAfk(PLAYER), "rejected bridge communication cleared AFK");
         }
     }
