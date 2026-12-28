@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.logging.Logger;
 
 /**
@@ -45,7 +46,7 @@ class AudioRelay {
     private final CrabUtilities plugin;
     private final RedisVoiceBus bus;
     private final MembershipTracker membership;
-    private final String thisBackend;
+    private final Supplier<String> thisBackend;
     private final Logger logger;
     private final Function<UUID, String> localRoute;
     private final UUID attenuatedGroupId;
@@ -73,7 +74,7 @@ class AudioRelay {
     private BukkitTask evictionTask;
 
     AudioRelay(CrabUtilities plugin, RedisVoiceBus bus, MembershipTracker membership,
-               String thisBackend, Logger logger, Function<UUID, String> localRoute,
+               Supplier<String> thisBackend, Logger logger, Function<UUID, String> localRoute,
                UUID attenuatedGroupId, double attenuatedGroupGain) {
         this.plugin = plugin;
         this.bus = bus;
@@ -143,7 +144,7 @@ class AudioRelay {
         if (!isRelayPayload(opus)) return;
 
         String route = localRoute.apply(speakerId);
-        if (!VoiceMessages.routeFrom(route, thisBackend)) return;
+        if (!VoiceMessages.routeFrom(route, thisBackend.get())) return;
         byte[] frame = VoiceMessages.encodeAudioFrame(route, speakerId,
                 packet.isWhispering(), opus);
         if (stopQuittingPacket(event, speakerId)) return;
@@ -174,9 +175,11 @@ class AudioRelay {
      */
     void onAudioFrame(UUID groupId, byte[] data) {
         if (api == null || membership.getLocalMembers(groupId).isEmpty()) return;
+        String backend = thisBackend.get();
+        if (backend.isEmpty()) return;
         VoiceMessages.AudioFrame frame;
         try {
-            frame = VoiceMessages.decodeRemoteFrame(data, thisBackend);
+            frame = VoiceMessages.decodeRemoteFrame(data, backend);
         } catch (Exception e) {
             logger.fine(() -> "Skipping malformed audio frame on " + groupId + ": " + e.getMessage());
             return;
@@ -346,7 +349,7 @@ class AudioRelay {
         sendLocalReset(speakerId, membership.getLocalMembers(groupId));
 
         String route = localRoute.apply(speakerId);
-        if (VoiceMessages.routeFrom(route, thisBackend)) {
+        if (VoiceMessages.routeFrom(route, thisBackend.get())) {
             bus.publishAudio(groupId, speakerId,
                     VoiceMessages.encodeAudioFrame(
                             route, speakerId, false, new byte[0]),

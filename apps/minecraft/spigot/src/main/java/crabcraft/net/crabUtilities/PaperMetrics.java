@@ -4,6 +4,7 @@ import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 import com.google.gson.Gson;
 import crabcraft.net.crabUtilities.afk.AfkManager;
 import crabcraft.net.crabUtilities.metrics.BackendSnapshot;
+import crabcraft.net.crabUtilities.redis.RedisPools;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import org.bukkit.Bukkit;
 import org.bukkit.event.EventHandler;
@@ -12,12 +13,12 @@ import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.scheduler.BukkitTask;
 import redis.clients.jedis.JedisPool;
-import redis.clients.jedis.JedisPoolConfig;
 
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.Supplier;
 
 final class PaperMetrics implements Listener, AutoCloseable {
     private static final Gson GSON = new Gson();
@@ -30,14 +31,10 @@ final class PaperMetrics implements Listener, AutoCloseable {
     private final BukkitTask task;
     private boolean failed;
 
-    PaperMetrics(CrabUtilities plugin, AfkManager afk, String server) {
-        var config = plugin.getConfig();
-        String password = config.getString("redis.password", "");
-        pool = new JedisPool(new JedisPoolConfig(), config.getString("redis.host", "localhost"),
-                config.getInt("redis.port", 6379), 2000, password.isEmpty() ? null : password);
-        String key = BackendSnapshot.key(server);
+    PaperMetrics(CrabUtilities plugin, AfkManager afk, Supplier<String> server) {
+        pool = RedisPools.open(plugin.getConfig(), 1);
         Bukkit.getPluginManager().registerEvents(this, plugin);
-        task = Bukkit.getScheduler().runTaskTimer(plugin, () -> sample(plugin, afk, key), 100L, 100L);
+        task = Bukkit.getScheduler().runTaskTimer(plugin, () -> sample(plugin, afk, server.get()), 100L, 100L);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -56,8 +53,9 @@ final class PaperMetrics implements Listener, AutoCloseable {
         if (ms > 500) over500++;
     }
 
-    private void sample(CrabUtilities plugin, AfkManager afk, String key) {
-        if (count == 0 || publishing.get()) return;
+    private void sample(CrabUtilities plugin, AfkManager afk, String server) {
+        if (server.isEmpty() || count == 0 || publishing.get()) return;
+        String key = BackendSnapshot.key(server);
         var players = Bukkit.getOnlinePlayers();
         int online = players.size();
         int idle = (int) players.stream().filter(p -> afk.isAfk(p.getUniqueId())).count();

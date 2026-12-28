@@ -51,7 +51,7 @@ public final class BinaryProvisioner {
 
   private static final Platform PLATFORM = platform(System.getProperty("os.name", ""), System.getProperty("os.arch", ""));
 
-  private enum Tool {
+  enum Tool {
     FFMPEG("ffmpeg", "-version"), YT_DLP("yt-dlp", "--version"), DENO("deno", "--version");
 
     final String command;
@@ -64,7 +64,7 @@ public final class BinaryProvisioner {
   }
 
   /** Both pipelines share a single Deno check, even when a lookup races startup. */
-  record Extractor(String path, Supplier<String> automaticRuntime) {
+  record Extractor(String path, Path tempDirectory, Supplier<String> automaticRuntime) {
     Extractor {
       automaticRuntime = Suppliers.memoize(automaticRuntime);
     }
@@ -77,15 +77,18 @@ public final class BinaryProvisioner {
   private final Extractor extractor;
   private final String ffmpegPath;
   private final Path bin;
+  private final Path ytDlpTemp;
   private String cachedDigest;
 
   public BinaryProvisioner() {
     var feature = MediaFeature.get();
     var settings = feature.getMediaConfig().providers();
-    bin = feature.getDataFolder().toPath().resolve("bin");
+    Path media = feature.getDataFolder().toPath().toAbsolutePath().normalize();
+    bin = media.resolve("bin");
+    ytDlpTemp = media.resolve("yt-dlp-tmp");
     ffmpegPath = resolve(Tool.FFMPEG, settings.ffmpegPath());
     String ytDlpPath = ffmpegPath == null ? null : resolve(Tool.YT_DLP, settings.ytDlpPath());
-    extractor = ytDlpPath == null ? null : new Extractor(ytDlpPath, this::resolveDeno);
+    extractor = ytDlpPath == null ? null : new Extractor(ytDlpPath, ytDlpTemp, this::resolveDeno);
     if (ffmpegPath == null) {
       MediaFeature.error("Media playback needs FFmpeg. Check media.providers.ffmpeg-path in modules/media.yml.");
     } else if (ytDlpPath == null) {
@@ -243,23 +246,44 @@ public final class BinaryProvisioner {
     return major > 2 || major == 2 && Integer.parseInt(version.group(2)) >= 3;
   }
 
-  private static boolean verify(String path, Tool tool) {
-    for (int attempt = 1; attempt <= SELF_EXTRACT_ATTEMPTS; attempt++) {
-      try {
-        var result = MediaProcess.run(List.of(path, tool.versionFlag), 10);
-        if (result.exitCode() == 0) {
-          return tool != Tool.DENO || supportedDeno(new String(result.output(), StandardCharsets.UTF_8));
-        }
-        if (!isSelfExtractionError(result.error()) || attempt == SELF_EXTRACT_ATTEMPTS) return false;
-        Thread.sleep(200L * attempt);
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-        return false;
-      } catch (IOException e) {
-        return false;
+  private boolean verify(String path, Tool tool) {
+    try {
+      checkVersion(path, tool, ytDlpTemp);
+      return true;
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    } catch (IOException e) {
+      // Missing PATH candidates are routine on hosts that rely on automatic provisioning.
+      if (path.equals(tool.command) && e.getMessage() != null && e.getMessage().contains("error=2,")) {
+        MediaFeature.debug("{} is absent from PATH: {}", path, e.getMessage());
+      } else {
+        MediaFeature.warn("Could not verify {}: {}", path, e.getMessage());
       }
     }
     return false;
+  }
+
+  static void checkVersion(String path, Tool tool, Path ytDlpTemp) throws IOException, InterruptedException {
+    for (int attempt = 1; attempt <= SELF_EXTRACT_ATTEMPTS; attempt++) {
+      var result = MediaProcess.run(List.of(path, tool.versionFlag), 10, tool == Tool.YT_DLP ? ytDlpTemp : null);
+      if (result.exitCode() == 0) {
+        if (tool == Tool.DENO && !supportedDeno(new String(result.output(), StandardCharsets.UTF_8))) {
+          throw new IOException("unsupported Deno version, expected 2.3 or later");
+        }
+        return;
+      }
+      if (!isSelfExtractionError(result.error()) || attempt == SELF_EXTRACT_ATTEMPTS) {
+        // Only report bounded output from a version probe. Playback stderr can contain credentials.
+        String detail = result.error().isBlank()
+          ? new String(result.output(), StandardCharsets.UTF_8) : result.error();
+        detail = detail.replaceAll("(?i)https?://\\S+", "[URL]").replaceAll("[\\p{Cntrl}]+", " ").strip();
+        if (detail.length() > 512) detail = detail.substring(0, 512) + "...";
+        throw new IOException(tool.command + " " + tool.versionFlag + " exited with code " + result.exitCode()
+          + (tool == Tool.YT_DLP ? " (extraction directory " + ytDlpTemp + ")" : "")
+          + (detail.isEmpty() ? "" : ": " + detail));
+      }
+      Thread.sleep(200L * attempt);
+    }
   }
 
   private static InputStream fetch(HttpClient client, String url, Duration timeout)
@@ -273,8 +297,21 @@ public final class BinaryProvisioner {
     throw new IOException("HTTP " + response.statusCode());
   }
 
+  private boolean install(Download download, Path target, Tool tool) {
+    try {
+      installChecked(download, target, tool, ytDlpTemp);
+      return true;
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    } catch (IOException e) {
+      MediaFeature.warn("Could not install {}: {}", target.getFileName(), e.getMessage());
+    }
+    return false;
+  }
+
   /** Check the digest and run the staged binary before atomically replacing a working copy. */
-  private static boolean install(Download download, Path target, Tool tool) {
+  static void installChecked(Download download, Path target, Tool tool, Path ytDlpTemp)
+      throws IOException, InterruptedException {
     Path tmp = null;
     try (HttpClient client = httpClient()) {
       Files.createDirectories(target.getParent());
@@ -283,19 +320,12 @@ public final class BinaryProvisioner {
            var file = Files.newOutputStream(tmp)) {
         if (!download.copyTo(input, file)) throw new IOException("SHA-256 mismatch");
       }
-      if (!tmp.toFile().setExecutable(true) || !verify(tmp.toString(), tool)) {
-        throw new IOException("version check failed");
-      }
+      if (!tmp.toFile().setExecutable(true)) throw new IOException("cannot make " + tmp + " executable");
+      checkVersion(tmp.toString(), tool, ytDlpTemp);
       Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-      return true;
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-    } catch (IOException e) {
-      MediaFeature.warn("Could not install {}: {}", target.getFileName(), e.getMessage());
     } finally {
       if (tmp != null) try { Files.deleteIfExists(tmp); } catch (IOException ignored) {}
     }
-    return false;
   }
 
   private static HttpClient httpClient() {

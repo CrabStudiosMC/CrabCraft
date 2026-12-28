@@ -65,7 +65,7 @@ final class VoiceMessages {
     }
 
     static boolean routeFrom(String route, String backend) {
-        return route != null && route.startsWith(backend)
+        return route != null && !backend.isEmpty() && route.startsWith(backend)
                 && (route.length() == backend.length() || route.startsWith(SEP, backend.length()));
     }
 

@@ -74,6 +74,7 @@ tasks {
 }
 
 def regressionTests = [
+    backendIdentityRegressionTest: 'crabcraft.net.crabUtilities.BackendIdentityRegressionTest',
     blockItemsRegressionTest: 'crabcraft.net.crabUtilities.stats.BlockItemsRegressionTest',
     gameModeCommandRegressionTest: 'crabcraft.net.crabUtilities.gamemode.GameModeCommandRegressionTest',
     afkRegressionTest: 'crabcraft.net.crabUtilities.afk.AfkRegressionTest',

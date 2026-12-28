@@ -186,7 +186,8 @@ public final class MediaPlaybackRegressionTest {
     if (ffmpeg == null) return;
     String ytDlpPath = System.getenv("CRABCRAFT_TEST_YTDLP");
     var runtimeChecks = new AtomicInteger();
-    var extractor = ytDlpPath == null ? null : new BinaryProvisioner.Extractor(ytDlpPath, () -> {
+    Path temp = Files.createTempDirectory(Path.of("."), "crab-extraction");
+    var extractor = ytDlpPath == null ? null : new BinaryProvisioner.Extractor(ytDlpPath, temp, () -> {
       runtimeChecks.incrementAndGet();
       return "";
     });
@@ -278,6 +279,7 @@ public final class MediaPlaybackRegressionTest {
       }
     } finally {
       server.stop(0);
+      Files.deleteIfExists(temp);
     }
   }
 

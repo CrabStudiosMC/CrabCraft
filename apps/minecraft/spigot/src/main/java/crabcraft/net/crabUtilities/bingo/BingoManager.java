@@ -19,6 +19,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.Supplier;
 
 /** Tracks the active card and atomically publishes newly completed tasks to Redis. */
 public final class BingoManager {
@@ -44,7 +45,7 @@ public final class BingoManager {
     private final Set<String> excludedWorlds;
     private final String stream;
     private final String activeCardKey;
-    private final String sourceBackend;
+    private final Supplier<String> sourceBackend;
     private final boolean enabled;
     private JedisPool jedisPool;
     private List<BingoDetector> detectors = List.of();
@@ -54,14 +55,12 @@ public final class BingoManager {
     private volatile boolean redisFailureLogged;
     private volatile boolean running;
 
-    public BingoManager(JavaPlugin plugin) {
+    public BingoManager(JavaPlugin plugin, Supplier<String> sourceBackend) {
         this.plugin = plugin;
         this.enabled = plugin.getConfig().getBoolean("bingo.enabled", false);
         this.stream = plugin.getConfig().getString("bingo.redis-stream", DEFAULT_STREAM);
         this.activeCardKey = plugin.getConfig().getString("bingo.active-card-key", DEFAULT_ACTIVE_CARD_KEY);
-        String configuredBackend = plugin.getConfig().getString("bingo.source-backend", "");
-        this.sourceBackend = configuredBackend == null || configuredBackend.isBlank()
-                ? "unknown" : configuredBackend;
+        this.sourceBackend = sourceBackend;
         this.excludedWorlds = Set.copyOf(plugin.getConfig().getStringList("bingo.excluded-worlds"));
     }
 
@@ -214,6 +213,7 @@ public final class BingoManager {
             try (Jedis jedis = pool.getResource()) {
                 String progressKey = "crabcraft:bingo:progress:" + completion.card().id()
                         + ":" + completion.playerId();
+                String backend = sourceBackend.get();
                 Object result = jedis.eval(
                         RECORD_COMPLETION_SCRIPT,
                         List.of(progressKey, stream),
@@ -223,7 +223,7 @@ public final class BingoManager {
                                 Integer.toString(completion.card().id()),
                                 completion.playerId().toString(),
                                 Long.toString(completion.completedAt()),
-                                sourceBackend));
+                                backend.isEmpty() ? "unknown" : backend));
                 pending.remove(completion);
                 if (Long.valueOf(1L).equals(result)) sendCompletionMessage(completion);
                 redisRecovered();

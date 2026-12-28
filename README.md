@@ -116,6 +116,23 @@ A fresh start creates the files under `plugins/CrabUtilities/` on Paper and
 Configure PostgreSQL on the proxy and choose a season on each participating backend.
 A blank season disables stats, awards and advancement sync.
 
+Leave `backend-name: auto` in Paper's `config.yml` for metrics, cross-server
+voice chat and Bingo. Every 10 seconds Velocity pings each registered backend
+with a one-use ticket. Paper verifies it through shared Redis (6.2 or newer)
+and learns its exact name even when nobody is online. Keep `enable-status=true`
+in `server.properties` and allow Velocity to reach the normal Minecraft port.
+
+If status pings are disabled or several names point to one server, set
+`backend-name: "SMP"` to the exact name from `velocity.toml`. Automatic names
+expire after 40 seconds without a matching ping. While the name is missing
+or ambiguous, metrics and cross-server audio wait. Bingo still records
+completions with `unknown` as the source.
+
+Existing nonblank `metrics.server`, `voicechat.cross-server.this-backend`
+and `bingo.source-backend` values override the shared name for their feature.
+Remove them to use discovery. On the first upgrade, an existing metrics
+name keeps metrics enabled. A blank one keeps them disabled.
+
 | File | Paper | Velocity |
 | --- | --- | --- |
 | `config.yml` | Redis, season, stats, metrics and updates | Redis, database, API, metrics, login streaks and updates |
@@ -196,6 +213,9 @@ Older direct audio links such as MP3, Ogg and WAV skip yt-dlp.
 On Linux x64 and arm64 with glibc, `auto` checks `PATH` first and downloads
 missing FFmpeg, yt-dlp and Deno binaries into `plugins/CrabUtilities/media/bin`.
 The server needs outbound HTTPS to GitHub and permission to run files there.
+During installation and playback, yt-dlp unpacks native libraries under
+`plugins/CrabUtilities/media/yt-dlp-tmp`. Keep that directory writable and
+on a filesystem that permits execution. The system `/tmp` can stay `noexec`.
 The plugin verifies checksums before running downloads and reuses verified
 copies on restart. Direct audio can play while Deno installs. At startup, the
 plugin checks for managed yt-dlp updates if the last successful check was
@@ -259,8 +279,8 @@ the deployed tab list during rollout, since it sends its own player entries.
 <details>
 <summary><strong>Prometheus and Grafana</strong></summary>
 
-Metrics are opt-in. Set `metrics.server` in each Paper `config.yml` to its
-Velocity registration name (e.g. `smp`). Use the same Redis instance and
+Metrics are opt-in. Set `metrics.enabled: true` in each participating Paper
+`config.yml`. Use the same Redis instance and
 synchronised clocks. On Velocity set `port` to `9105` under `metrics` and
 reload both plugins. Only Velocity listens for scrapes. Keep the unauthenticated endpoint private
 because counts include vanished players.
