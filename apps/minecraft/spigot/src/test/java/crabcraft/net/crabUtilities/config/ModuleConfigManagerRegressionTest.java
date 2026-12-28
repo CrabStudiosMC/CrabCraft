@@ -18,11 +18,28 @@ public final class ModuleConfigManagerRegressionTest {
 
     public static void main(String[] args) throws Exception {
         verifyBundledLayoutAndMergedView();
+        verifyMetricsOptIn();
         verifyMessages();
         verifyDefaultMergePreservesCustomValues();
         verifyValueStagingDoesNotMutateCachedConfiguration();
         verifyPathOwnership();
         verifyCustomCommentsArePreserved();
+    }
+
+    private static void verifyMetricsOptIn() throws Exception {
+        var defaults = load("config.yml");
+        check("auto".equals(defaults.getString("backend-name")) && !defaults.getBoolean("metrics.enabled"),
+                "fresh Paper should discover its name with metrics opt-in");
+        for (String name : List.of("", "SMP")) {
+            var config = new YamlConfiguration();
+            config.set("metrics.server", name);
+            ModuleConfigManager.mergeDefaults(config, defaults);
+            check(config.getBoolean("metrics.enabled") == !name.isEmpty()
+                    && name.equals(config.getString("metrics.server")), "lost existing metrics setting");
+            config.set("metrics.enabled", false);
+            ModuleConfigManager.mergeDefaults(config, defaults);
+            check(!config.getBoolean("metrics.enabled"), "overrode an explicit opt-out");
+        }
     }
 
     private static void verifyMessages() throws Exception {
@@ -87,6 +104,8 @@ public final class ModuleConfigManagerRegressionTest {
             ModuleConfigManager.overlayModule(merged, module, config);
         }
 
+        check(!merged.contains("metrics.server") && !merged.contains("voicechat.cross-server.this-backend")
+                && !merged.contains("bingo.source-backend"), "fresh config duplicates the shared name");
         check(merged.getString("redis.host", "").equals("localhost"),
                 "core configuration disappeared from the merged view");
         check(merged.getBoolean("mod-protocols.jade.enabled"),

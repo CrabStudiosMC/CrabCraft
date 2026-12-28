@@ -2,7 +2,6 @@ voicechat:
   # Redis carries group passwords and audio. Restrict access to trusted servers.
   cross-server:
     enabled: true
-    this-backend: ""  # Match the server name in velocity.toml.
     persistent-groups:
       - "Global #1"
       - "Global #2"

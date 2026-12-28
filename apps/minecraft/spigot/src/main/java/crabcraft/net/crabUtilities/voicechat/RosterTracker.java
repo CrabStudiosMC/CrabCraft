@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.logging.Logger;
 
 /**
@@ -35,7 +36,7 @@ class RosterTracker {
 
     private final CrabUtilities plugin;
     private final SvcPacketSender svcPackets;
-    private final String thisBackend;
+    private final Supplier<String> thisBackend;
     private final Logger logger;
     private final Consumer<UUID> invalidateSpeaker;
     private volatile boolean closed;
@@ -44,7 +45,7 @@ class RosterTracker {
     private final Map<UUID, Map<UUID, RemoteMember>> remoteByGroup = new ConcurrentHashMap<>();
 
     RosterTracker(CrabUtilities plugin, SvcPacketSender svcPackets,
-                  String thisBackend, Logger logger, Consumer<UUID> invalidateSpeaker) {
+                  Supplier<String> thisBackend, Logger logger, Consumer<UUID> invalidateSpeaker) {
         this.plugin = plugin;
         this.svcPackets = svcPackets;
         this.thisBackend = thisBackend;
@@ -75,7 +76,8 @@ class RosterTracker {
     private void handleJoin(String message) {
         VoiceMessages.RosterJoin join = VoiceMessages.decodeRosterJoin(message);
         if (join == null) return;
-        if (thisBackend.equals(join.backend())) return;
+        String backend = thisBackend.get();
+        if (backend.isEmpty() || backend.equals(join.backend())) return;
         if (Bukkit.getPlayer(join.playerId()) != null) {
             onLocalConnect(join.playerId());
             return;
@@ -120,7 +122,8 @@ class RosterTracker {
     private void handleLeave(String message) {
         VoiceMessages.RosterLeave leave = VoiceMessages.decodeRosterLeave(message);
         if (leave == null) return;
-        if (thisBackend.equals(leave.backend())) return;
+        String backend = thisBackend.get();
+        if (backend.isEmpty() || backend.equals(leave.backend())) return;
 
         Map<UUID, RemoteMember> members = remoteByGroup.get(leave.groupId());
         if (members == null) return;

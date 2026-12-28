@@ -31,6 +31,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
@@ -57,7 +58,7 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
     private final Logger logger;
 
     private final boolean crossServerEnabled;
-    private final String thisBackend;
+    private final Supplier<String> thisBackend;
     private final List<String> persistentGroupNames;
     private final boolean lofiEnabled;
     private final String lofiUrl;
@@ -66,12 +67,13 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
     private final UUID lofiGroupId;
 
     private VoicechatServerApi api;
-    private RedisVoiceBus bus;
+    private volatile RedisVoiceBus bus;
     private MembershipTracker membership;
     private AudioRelay audioRelay;
     private RosterTracker roster;
     private SvcPacketSender svcPackets;
     private BukkitTask staffMembershipCheckTask;
+    private BukkitTask bridgeStartupTask;
     private BukkitTask rosterRebroadcastTask;
     private BukkitTask sweepTask;
     private BukkitTask groupReconcileTask;
@@ -88,14 +90,14 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
     private final Map<UUID, String> voiceRoutes = new ConcurrentHashMap<>();
     private final Set<UUID> applyingRestore = ConcurrentHashMap.newKeySet();
 
-    /** Velocity backend names we've already warned about mismatching this-backend. */
+    /** Velocity backend names we've already warned about mismatching our backend name. */
     private final Set<String> homeMismatchWarned = ConcurrentHashMap.newKeySet();
 
     public CrabVoicechatPlugin(CrabUtilities plugin) {
         this.plugin = plugin;
         this.logger = plugin.getLogger();
         this.crossServerEnabled = plugin.getConfig().getBoolean("voicechat.cross-server.enabled", true);
-        this.thisBackend = plugin.getConfig().getString("voicechat.cross-server.this-backend", "");
+        this.thisBackend = plugin.backendName("voicechat.cross-server.this-backend");
         this.lofiEnabled = plugin.getConfig().getBoolean("voicechat.lofi.enabled", true);
         this.lofiUrl = plugin.getConfig().getString("voicechat.lofi.youtube-url", "");
         this.lofiMusicVolume = (float) plugin.getConfig().getDouble("voicechat.lofi.music-volume", 0.5D);
@@ -186,17 +188,26 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
         }
 
         if (!crossServerEnabled) return;
-        if (thisBackend == null || thisBackend.isEmpty()) {
-            logger.warning("voicechat.cross-server.enabled=true but this-backend is empty in config — "
-                    + "cross-server voice DISABLED (set voicechat.cross-server.this-backend to this backend's "
-                    + "Velocity server name)");
+        if (!thisBackend.get().isEmpty()) {
+            startBridge(permanentGroups);
             return;
         }
-        startBridge(permanentGroups);
+        // Keep local chat available while waiting for the first proxy probe.
+        bridgeStartupTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+            if (thisBackend.get().isEmpty()) return;
+            bridgeStartupTask.cancel();
+            startBridge(permanentGroups);
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                VoicechatConnection connection = api.getConnectionOf(player.getUniqueId());
+                if (connection != null && connection.isConnected() && connection.isInstalled()) {
+                    connectBridge(connection, true);
+                }
+            }
+        }, 20L, 20L);
     }
 
     private void startBridge(List<Group> permanentGroups) {
-        this.bus = new RedisVoiceBus(plugin);
+        RedisVoiceBus bus = new RedisVoiceBus(plugin);
         this.membership = new MembershipTracker();
         this.audioRelay = new AudioRelay(plugin, bus, membership,
                 thisBackend, logger, voiceRoutes::get,
@@ -218,6 +229,9 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
         groupSynchronizer.reconcileRegistry();
 
         audioRelay.start();
+        // SVC can deliver a connect event concurrently with late discovery.
+        // Publish the bridge only once its handlers are ready.
+        this.bus = bus;
 
         // Re-broadcast the local roster every 30 s. Each entry's
         // lastSeenAt timestamp is bumped on every receive — a missing
@@ -245,7 +259,7 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
                 () -> callTargets.reconcile(Set.copyOf(voiceSessions.keySet())),
                 20L * 2L, 20L * 5L);
 
-        logger.info("Cross-server voice bridge started (backend='" + thisBackend + "', "
+        logger.info("Cross-server voice bridge started (backend='" + thisBackend.get() + "', "
                 + permanentGroups.size() + " permanent groups plus synced player groups; "
                 + "relying on tab-list sync for skins)");
     }
@@ -262,7 +276,7 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
                 if (!voiceSessions.containsKey(playerId)) continue;
                 UUID groupId = membership.getLocalGroupOf(playerId);
                 String route = voiceRoutes.get(playerId);
-                if (route == null) continue;
+                if (!VoiceMessages.routeFrom(route, thisBackend.get())) continue;
                 if (groupId == null) {
                     if (!restoreSessions.containsKey(playerId)) {
                         bus.deletePlayerGroup(playerId, null, route,
@@ -326,7 +340,7 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
                     UUID playerId = entry.getKey();
                     if (!Objects.equals(voiceSessions.get(playerId), entry.getValue())) continue;
                     String route = routes.get(playerId);
-                    if (!thisBackend.equals(VoiceMessages.routeBackend(route))) {
+                    if (!VoiceMessages.routeFrom(route, thisBackend.get())) {
                         voiceRoutes.remove(playerId);
                         continue;
                     }
@@ -355,10 +369,17 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
         VoicechatConnection connection = event.getConnection();
         if (connection == null) return;
         if (lofiStreamPlayer != null) lofiStreamPlayer.reconcileTarget(connection);
-        if (api == null || bus == null) return;
+        if (bus != null && api != null) connectBridge(connection, false);
+    }
+
+    private void connectBridge(VoicechatConnection connection, boolean catchUp) {
         UUID playerId = connection.getPlayer().getUuid();
         long session = sessionSequence.incrementAndGet();
-        voiceSessions.put(playerId, session);
+        if (catchUp) {
+            if (voiceSessions.putIfAbsent(playerId, session) != null) return;
+        } else {
+            voiceSessions.put(playerId, session);
+        }
         restoreSessions.put(playerId, session);
         voiceRoutes.remove(playerId);
         if (callRingtones != null) callRingtones.removePlayer(playerId);
@@ -392,14 +413,13 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
             if (!Objects.equals(voiceSessions.get(playerId), session)) return;
             String velocityRoute = bus.fetchPlayerHome(playerId);
             String velocityName = VoiceMessages.routeBackend(velocityRoute);
+            String backend = thisBackend.get();
             // A previous backend is normal while a hop is being committed.
             if (attempt >= FAST_RESTORE_ATTEMPTS
-                    && velocityName != null && !velocityName.equals(thisBackend)
+                    && !backend.isEmpty() && velocityName != null && !velocityName.equals(backend)
                     && homeMismatchWarned.add(velocityName)) {
-                logger.severe("voicechat.cross-server.this-backend is '" + thisBackend
-                        + "' but Velocity calls this backend '" + velocityName
-                        + "'. Other backends will DROP all voice frames published by "
-                        + "this server — fix modules/voicechat.yml (names are case-sensitive).");
+                logger.severe("Voice backend '" + backend + "' differs from Velocity's '" + velocityName
+                        + "'. Check backend-name and any legacy voice override (names are case-sensitive).");
             }
 
             boolean restoring = Objects.equals(restoreSessions.get(playerId), session);
@@ -418,7 +438,7 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
                     scheduleRestoreAttempt(playerId, session, attempt + 1);
                     return;
                 }
-                if (!thisBackend.equals(velocityName)) {
+                if (!VoiceMessages.routeFrom(velocityRoute, thisBackend.get())) {
                     scheduleRestoreAttempt(playerId, session, attempt + 1);
                     return;
                 }
@@ -574,7 +594,7 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
             UUID previousGroupId = membership.setLocalGroup(playerId, groupId);
             boolean changed = !Objects.equals(previousGroupId, groupId);
             String route = voiceRoutes.get(playerId);
-            if (route == null) return;
+            if (!VoiceMessages.routeFrom(route, thisBackend.get())) return;
 
             if (changed && previousGroupId != null) {
                 bus.publishRoster(VoiceMessages.encodeRosterLeave(
@@ -680,8 +700,8 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
         voiceSessions.clear();
         restoreSessions.clear();
         for (BukkitTask task : new BukkitTask[]{
-                staffMembershipCheckTask, rosterRebroadcastTask, sweepTask, groupReconcileTask, routeRefreshTask,
-                callTargetReconcileTask}) {
+                staffMembershipCheckTask, bridgeStartupTask, rosterRebroadcastTask, sweepTask,
+                groupReconcileTask, routeRefreshTask, callTargetReconcileTask}) {
             if (task != null) {
                 try { task.cancel(); } catch (Exception ignored) {}
             }

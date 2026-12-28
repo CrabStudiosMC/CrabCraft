@@ -6,9 +6,11 @@ redis:
   port: 6379
   password: ""
 
-# Use this server's name from velocity.toml. Leave blank to disable metrics.
+# Shared by metrics, cross-server voice and Bingo. Override with the exact Velocity name if needed.
+backend-name: auto
+
 metrics:
-  server: ""
+  enabled: false
 
 # Leave the season blank to disable stats, awards and advancement sync.
 season: ""

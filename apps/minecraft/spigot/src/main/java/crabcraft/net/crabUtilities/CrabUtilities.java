@@ -59,11 +59,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Supplier;
 
 public final class CrabUtilities extends JavaPlugin {
 
     private Plugin essentials; // Optional: present when EssentialsX is installed
     private StatsPushTask statsPushTask;
+    private volatile BackendIdentity backendIdentity;
     private PaperMetrics metrics;
     private UpdateService updateService;
     private AutoCloseable voicechatRegistration;
@@ -264,7 +266,7 @@ public final class CrabUtilities extends JavaPlugin {
         getServer().getMessenger().registerOutgoingPluginChannel(this, PunishmentEdit.CHANNEL);
 
         startStatsPushTask();
-        reloadMetrics();
+        reloadBackend();
 
         // Login streaks: read-only mirror of the Velocity-owned data,
         // populated via Redis. Soft dependency on PlaceholderAPI — if
@@ -420,7 +422,7 @@ public final class CrabUtilities extends JavaPlugin {
     private void reloadCoreRuntime(List<String> messages) {
         stopStatsPushTask();
         startStatsPushTask();
-        reloadMetrics();
+        reloadBackend();
         messages.add("Stats push restarted with current season, Redis, and interval settings.");
 
         stopLoginStreakCache();
@@ -555,10 +557,17 @@ public final class CrabUtilities extends JavaPlugin {
         }
     }
 
-    private void reloadMetrics() {
+    /** Existing per-module overrides still work. Automatic consumers follow core reloads. */
+    public Supplier<String> backendName(String overridePath) {
+        return BackendIdentity.forFeature(getConfig().getString(overridePath, ""), () -> backendIdentity.name());
+    }
+
+    private void reloadBackend() {
         if (metrics != null) metrics.close();
-        String server = getConfig().getString("metrics.server", "").trim();
-        metrics = server.isEmpty() ? null : new PaperMetrics(this, afkManager, server);
+        if (backendIdentity != null) backendIdentity.close();
+        backendIdentity = new BackendIdentity(this);
+        metrics = getConfig().getBoolean("metrics.enabled")
+                ? new PaperMetrics(this, afkManager, backendName("metrics.server")) : null;
     }
 
     private void startStatsPushTask() {
@@ -695,7 +704,7 @@ public final class CrabUtilities extends JavaPlugin {
     }
 
     private void startBingo() {
-        BingoManager manager = new BingoManager(this);
+        BingoManager manager = new BingoManager(this, backendName("bingo.source-backend"));
         manager.start();
         if (getConfig().getBoolean("bingo.enabled", false)) {
             this.bingoManager = manager;
@@ -847,6 +856,7 @@ public final class CrabUtilities extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (backendIdentity != null) backendIdentity.close();
         if (metrics != null) metrics.close();
         if (inventoryInspectionManager != null) {
             inventoryInspectionManager.shutdown();

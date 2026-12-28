@@ -161,7 +161,12 @@ public final class ModuleConfigManager {
             if (defaults.isConfigurationSection(key)) {
                 target.createSection(key);
             } else {
-                target.set(key, defaults.get(key));
+                // Before metrics.enabled, a non-empty server name opted the backend in.
+                if (key.equals("metrics.enabled") && target.contains("metrics.server", true)) {
+                    target.set(key, !target.getString("metrics.server", "").isBlank());
+                } else {
+                    target.set(key, defaults.get(key));
+                }
             }
             copyComments(defaults, target, key);
             changed = true;

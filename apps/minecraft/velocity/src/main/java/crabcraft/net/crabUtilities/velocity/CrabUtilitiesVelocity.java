@@ -79,6 +79,7 @@ public class CrabUtilitiesVelocity {
     private VelocityChatBridge chatBridge;
     private WebServer webServer;
     private VelocityMetrics metrics;
+    private BackendDiscovery discovery;
     private NicknameCache nicknameCache;
     private NicknameListener nicknameListener;
     private RegisteredPlayerDirectory registeredPlayerDirectory;
@@ -293,6 +294,7 @@ public class CrabUtilitiesVelocity {
 
         this.webServer = new WebServer(this, config.getApiPort());
         this.webServer.start();
+        discovery = new BackendDiscovery(this, config);
         if (config.getMetricsPort() != 0) {
             try {
                 metrics = new VelocityMetrics(this, config);
@@ -374,6 +376,10 @@ public class CrabUtilitiesVelocity {
     }
 
     private void stopRuntimeConsumers() {
+        if (discovery != null) {
+            discovery.close();
+            discovery = null;
+        }
         if (metrics != null) {
             metrics.close();
             metrics = null;
