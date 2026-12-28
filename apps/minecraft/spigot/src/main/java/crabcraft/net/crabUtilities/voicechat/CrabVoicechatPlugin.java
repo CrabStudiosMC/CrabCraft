@@ -453,6 +453,9 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
                 }
                 if (groupId == null) {
                     restoreSessions.remove(playerId, session);
+                    // A local join can predate backend discovery. Once the route is
+                    // ready, publish that group without clearing an empty session.
+                    if (current.getGroup() != null) scheduleMembershipReconciliation(playerId);
                     return;
                 }
                 if (!StaffVoicechatCommand.canJoin(player, groupId)) {
