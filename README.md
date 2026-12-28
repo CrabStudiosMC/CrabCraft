@@ -154,6 +154,29 @@ The command reports settings that still need a restart.
 </details>
 
 <details>
+<summary><strong>Crafting and processing on Paper</strong></summary>
+
+Paper adds **115 recipes** on both 26.4.1 and 26.3. Each feature defaults to
+`true` under `tweaks.recipes` in `modules/tweaks.yml`.
+
+| Setting | Recipes | How to use them |
+| --- | ---: | --- |
+| `expanded-blasting` | 32 | Blast stone variants, netherrack, basalt, quartz blocks, either sand or sandstone, clay and coloured terracotta. Get the usual furnace XP and twice the speed. |
+| `woodcutting` | 26 | Put one plank from any of the 13 wood families in a stonecutter for one stair or two slabs. The crafting table still gives four stairs for six planks. |
+| `log-stripping` | 25 | Strip logs, wood, stems, hyphae or bamboo blocks in the stonecutter, one for one. Stripping is permanent. |
+| `re-dye-glass` | 32 | Fill eight slots with stained glass blocks or eight with stained panes, then add a dye anywhere. Mix colours freely within one form. A crafter works too. |
+
+Use plain items. Custom items, including renamed stacks, are excluded.
+Clear glass keeps its vanilla recipes and tinted glass cannot be re-dyed.
+
+Run `/crabutilities reload tweaks` or `/crabutilities reload` to apply changes.
+Players discover the enabled recipes automatically. The separate
+`tweaks.unlock-all-recipes.enabled` switch still controls unlocking every
+other recipe.
+
+</details>
+
+<details>
 <summary><strong>Moderation, appeals and staff logs</strong></summary>
 
 Velocity handles warnings, kicks, text and voice mutes, account bans and IP bans.

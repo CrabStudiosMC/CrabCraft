@@ -1,82 +1,80 @@
 package crabcraft.net.crabUtilities.recipes;
 
 import crabcraft.net.crabUtilities.CrabUtilities;
-import org.bukkit.Bukkit;
+import net.minecraft.world.item.crafting.RecipeMap;
 import org.bukkit.Keyed;
 import org.bukkit.NamespacedKey;
+import org.bukkit.craftbukkit.CraftServer;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
-import org.bukkit.inventory.Recipe;
-import org.jspecify.annotations.Nullable;
+import org.bukkit.inventory.view.StonecutterView;
 
 import java.util.HashSet;
-import java.util.Iterator;
+import java.util.Map;
 import java.util.Set;
 
-/**
- * Unlocks every server recipe for players so the recipe book shows everything
- * and nothing has to be "discovered" through play. Applied on join and to all
- * online players when the feature starts or the config is reloaded.
- *
- * <p>Disabled by default; the {@code enabled} flag is read live so a reload
- * toggles it without re-registration. The set of recipe keys is cached and
- * rebuilt on reload (other plugins may add or remove recipes).
- *
- * <p>Ported from PaperTweaks' {@code UnlockAllRecipes} module (VanillaTweaks
- * datapack).
- */
+/** Discover enabled custom recipes, or every recipe when unlock-all is enabled. */
 public class UnlockAllRecipesManager implements Listener {
-
     private final CrabUtilities plugin;
-    private volatile @Nullable Set<NamespacedKey> cachedKeys;
+    private final CustomRecipes custom = new CustomRecipes();
+    private Set<NamespacedKey> customKeys = Set.of();
+    private Set<NamespacedKey> cachedKeys;
 
-    public UnlockAllRecipesManager(final CrabUtilities plugin) {
+    public UnlockAllRecipesManager(CrabUtilities plugin) {
         this.plugin = plugin;
     }
 
-    private boolean isEnabled() {
-        return this.plugin.getConfig().getBoolean("tweaks.unlock-all-recipes.enabled", false);
+    private RecipeMap registry() {
+        return ((CraftServer) plugin.getServer()).getServer().getRecipeManager().recipes;
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
-    public void onPlayerJoin(final PlayerJoinEvent event) {
-        if (this.isEnabled()) {
-            this.discoverAll(event.getPlayer());
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        discover(event.getPlayer());
+    }
+
+    // The stonecutter caches a selected result by material. Swapping in a
+    // custom stack of the same type can bypass the initial exact-choice test.
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onStonecutterResult(InventoryClickEvent event) {
+        if (event.getRawSlot() != 1 || !(event.getView() instanceof StonecutterView cutter)) return;
+        var input = cutter.getTopInventory().getInputItem();
+        int index = cutter.getSelectedRecipeIndex();
+        if (input == null || index < 0 || !input.hasItemMeta()) return;
+        var recipes = cutter.getRecipes();
+        if (index >= recipes.size()) return;
+        var recipe = recipes.get(index);
+        if (customKeys.contains(recipe.getKey()) && !recipe.getInputChoice().test(input)) {
+            event.setCancelled(true);
         }
     }
 
-    /** Unlocks recipes for everyone currently online, if the feature is on. */
-    public void start() {
-        if (this.isEnabled()) {
-            Bukkit.getOnlinePlayers().forEach(this::discoverAll);
-        }
-    }
-
-    /** Rebuilds the recipe cache and re-applies to online players on reload. */
     public void refresh() {
-        this.cachedKeys = null;
-        this.start();
+        customKeys = custom.sync(plugin.getServer(), registry(), RecipeCatalog.enabled(plugin.getConfig()));
+        cachedKeys = null;
+        plugin.getServer().getOnlinePlayers().forEach(this::discover);
     }
 
-    private void discoverAll(final Player player) {
-        player.discoverRecipes(this.recipeKeys());
+    public void shutdown() {
+        customKeys = custom.sync(plugin.getServer(), registry(), Map.of());
+        cachedKeys = null;
     }
 
-    private Set<NamespacedKey> recipeKeys() {
-        Set<NamespacedKey> keys = this.cachedKeys;
-        if (keys == null) {
-            keys = new HashSet<>();
-            final Iterator<Recipe> iterator = Bukkit.recipeIterator();
-            while (iterator.hasNext()) {
-                if (iterator.next() instanceof final Keyed keyed) {
-                    keys.add(keyed.getKey());
-                }
+    private void discover(Player player) {
+        if (cachedKeys == null) {
+            cachedKeys = customKeys;
+            if (plugin.getConfig().getBoolean("tweaks.unlock-all-recipes.enabled", false)) {
+                var keys = new HashSet<>(customKeys);
+                plugin.getServer().recipeIterator().forEachRemaining(recipe -> {
+                    if (recipe instanceof Keyed keyed) keys.add(keyed.getKey());
+                });
+                cachedKeys = Set.copyOf(keys);
             }
-            this.cachedKeys = keys;
         }
-        return keys;
+        if (!cachedKeys.isEmpty()) player.discoverRecipes(cachedKeys);
     }
 }
