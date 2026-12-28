@@ -189,14 +189,14 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
 
         if (!crossServerEnabled) return;
         if (!thisBackend.get().isEmpty()) {
-            startBridge(permanentGroups);
+            startBridge(permanentGroups, false);
             return;
         }
         // Keep local chat available while waiting for the first proxy probe.
         bridgeStartupTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             if (thisBackend.get().isEmpty()) return;
             bridgeStartupTask.cancel();
-            startBridge(permanentGroups);
+            startBridge(permanentGroups, true);
             for (Player player : Bukkit.getOnlinePlayers()) {
                 VoicechatConnection connection = api.getConnectionOf(player.getUniqueId());
                 if (connection != null && connection.isConnected() && connection.isInstalled()) {
@@ -206,7 +206,7 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
         }, 20L, 20L);
     }
 
-    private void startBridge(List<Group> permanentGroups) {
+    private void startBridge(List<Group> permanentGroups, boolean catchUp) {
         RedisVoiceBus bus = new RedisVoiceBus(plugin);
         this.membership = new MembershipTracker();
         this.audioRelay = new AudioRelay(plugin, bus, membership,
@@ -226,7 +226,8 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
 
         bus.start(audioRelay::onAudioFrame, this::onLifecycleMessage);
         permanentGroups.forEach(groupSynchronizer::seedPermanent);
-        groupSynchronizer.reconcileRegistry();
+        if (catchUp) groupSynchronizer.importLocalGroups();
+        groupSynchronizer.reconcileRegistry(!catchUp);
 
         audioRelay.start();
         // SVC can deliver a connect event concurrently with late discovery.
@@ -249,7 +250,7 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
                 20L * 60L, 20L * 30L);
 
         groupReconcileTask = Bukkit.getScheduler().runTaskTimer(plugin,
-                groupSynchronizer::reconcileRegistry,
+                () -> groupSynchronizer.reconcileRegistry(true),
                 20L * 30L, 20L * 30L);
 
         routeRefreshTask = Bukkit.getScheduler().runTaskTimerAsynchronously(plugin,
@@ -380,7 +381,8 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
         } else {
             voiceSessions.put(playerId, session);
         }
-        restoreSessions.put(playerId, session);
+        // A local choice made during discovery takes priority over an older Redis session.
+        if (!catchUp || connection.getGroup() == null) restoreSessions.put(playerId, session);
         voiceRoutes.remove(playerId);
         if (callRingtones != null) callRingtones.removePlayer(playerId);
         if (callTargets != null) callTargets.onConnect(playerId);

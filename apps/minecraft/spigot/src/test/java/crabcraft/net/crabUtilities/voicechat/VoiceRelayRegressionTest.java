@@ -1,13 +1,18 @@
 package crabcraft.net.crabUtilities.voicechat;
 
 import de.maxhenkel.voicechat.api.Group;
+import de.maxhenkel.voicechat.api.VoicechatServerApi;
 import de.maxhenkel.voicechat.api.packets.StaticSoundPacket;
 import crabcraft.net.crabUtilities.media.VoiceMediaRegistry;
 
 import java.io.InputStream;
 import java.lang.reflect.Proxy;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.logging.Logger;
 
 final class VoiceRelayRegressionTest {
 
@@ -45,6 +50,7 @@ final class VoiceRelayRegressionTest {
 
         verifyGroupDefinitionRoundTrip();
         verifyPasswordAccess();
+        verifyLateGroupImport();
         verifyMembershipJoinReplacesPreviousGroup();
         verifySequenceResetUsesNextSequence();
         verifyPrivateCallProtocol();
@@ -78,6 +84,62 @@ final class VoiceRelayRegressionTest {
                     "password compatibility bridge invented an unprotected password");
         } catch (ReflectiveOperationException e) {
             throw new AssertionError("password compatibility bridge failed", e);
+        }
+    }
+
+    private static void verifyLateGroupImport() {
+        TestGroup temporary = new TestGroup(UUID.randomUUID(), "secret");
+        TestGroup persistent = new TestGroup(UUID.randomUUID(), null, true);
+        TestGroup seeded = new TestGroup(UUID.randomUUID(), null, true);
+        Group unreadable = proxy(Group.class, (instance, method, args) -> switch (method.getName()) {
+            case "getId" -> new UUID(0, 1);
+            case "hasPassword" -> true;
+            default -> throw new AssertionError("unreadable group was replicated");
+        });
+        Map<UUID, Group> local = new HashMap<>();
+        for (Group group : List.of(temporary, persistent, seeded, unreadable)) {
+            local.put(group.getId(), group);
+        }
+        Map<String, Object> settings = new HashMap<>();
+        Group.Builder builder = proxy(Group.Builder.class, (instance, method, args) -> {
+            if (method.getName().equals("build")) {
+                UUID id = (UUID) settings.get("setId");
+                TestGroup replica = new TestGroup(id, (String) settings.get("setPassword"),
+                        (boolean) settings.get("setPersistent"));
+                local.put(id, replica);
+                return replica;
+            }
+            settings.put(method.getName(), args[0]);
+            return instance;
+        });
+        VoicechatServerApi api = proxy(VoicechatServerApi.class, (instance, method, args) ->
+                switch (method.getName()) {
+                    case "getGroups" -> local.values();
+                    case "groupBuilder" -> builder;
+                    default -> throw new AssertionError(method.getName());
+                });
+        Map<UUID, VoiceMessages.GroupDefinition> writes = new HashMap<>();
+        RedisVoiceBus bus = new RedisVoiceBus(null) {
+            @Override
+            void upsertGroup(VoiceMessages.GroupDefinition group, Consumer<Boolean> done) {
+                check(writes.put(group.id(), group) == null, "seeded group was imported twice");
+                done.accept(true);
+            }
+        };
+        GroupSynchronizer groups = new GroupSynchronizer(null, api, bus, Logger.getAnonymousLogger(), id -> {});
+        try {
+            groups.seedPermanent(seeded);
+            groups.importLocalGroups();
+            VoiceMessages.GroupDefinition imported = groups.definition(temporary.getId());
+            check(imported != null && !imported.permanent() && "secret".equals(imported.password()),
+                    "late discovery lost the password or promoted a temporary group");
+            check(local.get(temporary.getId()).isPersistent() && local.get(temporary.getId()).hasPassword(),
+                    "local replica must retain protection and survive server hops");
+            check(!writes.containsKey(temporary.getId()), "temporary group published before membership");
+            check(writes.get(persistent.getId()).permanent(), "persistent group was lost");
+            check(groups.definition(unreadable.getId()) == null, "protected group exported without password");
+        } finally {
+            groups.shutdown();
         }
     }
 
@@ -294,7 +356,14 @@ final class VoiceRelayRegressionTest {
         private final UUID id;
         private final BackingGroup group;
 
+        private final boolean persistent;
+
         private TestGroup(UUID id, String password) {
+            this(id, password, false);
+        }
+
+        private TestGroup(UUID id, String password, boolean persistent) {
+            this.persistent = persistent;
             this.id = id;
             this.group = new BackingGroup(password);
         }
@@ -320,7 +389,7 @@ final class VoiceRelayRegressionTest {
 
         @Override
         public boolean isPersistent() {
-            return false;
+            return persistent;
         }
 
         @Override
