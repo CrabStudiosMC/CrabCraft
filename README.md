@@ -140,7 +140,7 @@ name keeps metrics enabled. A blank one keeps them disabled.
 | `modules/chat.yml` | Global chat, mentions and the website feed | Staff chat, DMs, join and leave rules, Discord and the website feed |
 | `modules/voicechat.yml` | Cross-server groups and CrabFM | Cross-server player routing |
 | `modules/moderation.yml` |   | Private staff webhook |
-| `modules/events.yml` | Bingo and Halloween |   |
+| `modules/events.yml` | Bingo |   |
 | `modules/gameplay.yml` | Phantoms and restricted areas |   |
 | `modules/integrations.yml` | Client mods, accurate placement and BlueMap |   |
 | `modules/media.yml` | Music discs, horns and media providers |   |
@@ -148,7 +148,7 @@ name keeps metrics enabled. A blank one keeps them disabled.
 
 Run `/crabutilities reload` on Paper or `/crabutilitiesproxy reload` on Velocity.
 On Paper, append `core`, `messages` or a module name to reload just that file.
-For example, `/crabutilities reload events` refreshes Bingo and Halloween.
+For example, `/crabutilities reload events` refreshes Bingo.
 The command reports settings that still need a restart.
 
 </details>

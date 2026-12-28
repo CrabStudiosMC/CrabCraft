@@ -1,5 +1,6 @@
 package crabcraft.net.crabUtilities.chat;
 
+import com.google.gson.JsonObject;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.ComponentIteratorType;
 import net.kyori.adventure.text.event.ClickEvent;
@@ -34,6 +35,22 @@ final class GlobalChatLinkRegressionTest {
 
         checkMentionAliases();
         checkNoMentionSkipsLookup();
+        checkRemotePlayerChat();
+    }
+
+    private static void checkRemotePlayerChat() {
+        UUID server = UUID.randomUUID();
+        JsonObject envelope = new JsonObject();
+        envelope.addProperty("origin", UUID.randomUUID().toString());
+        envelope.addProperty("component", "legacy reply");
+        check(!GlobalChatService.isRemotePlayerChat(envelope, server), "component-only reply became a blank chat line");
+
+        envelope.remove("component");
+        envelope.addProperty("username", "Alex");
+        envelope.addProperty("message", "hello");
+        check(GlobalChatService.isRemotePlayerChat(envelope, server), "remote player chat was discarded");
+        envelope.addProperty("origin", server.toString());
+        check(!GlobalChatService.isRemotePlayerChat(envelope, server), "local chat echo was accepted");
     }
 
     private static void checkNoMentionSkipsLookup() {
