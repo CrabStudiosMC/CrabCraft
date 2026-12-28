@@ -1,5 +1,6 @@
 package crabcraft.net.crabUtilities.voicechat;
 
+import crabcraft.net.crabUtilities.PaperVanishManager;
 import de.maxhenkel.voicechat.api.ServerPlayer;
 import de.maxhenkel.voicechat.api.VoicechatConnection;
 import de.maxhenkel.voicechat.api.VoicechatServerApi;
@@ -30,6 +31,7 @@ final class RosterLifecycleRegressionTest {
     private static final ArrayDeque<Runnable> tasks = new ArrayDeque<>();
     private static final Map<UUID, Player> localPlayers = new HashMap<>();
     private static final Player listener = player(UUID.randomUUID());
+    private static boolean canSeeVanished;
 
     public static void main(String[] args) throws ReflectiveOperationException {
         BukkitScheduler scheduler = proxy(BukkitScheduler.class, (method, arguments) -> {
@@ -51,6 +53,7 @@ final class RosterLifecycleRegressionTest {
         catchUpCannotResurrectQueuedLeave();
         localArrivalDiscardsRemoteCache();
         groupMoveStopsOldAudio();
+        vanishedRosterFollowsVisibility();
         shutdownCancelsQueuedRoster();
         legacyRosterStillDecodes();
         audioSequenceSurvivesRosterChange(UUID.randomUUID(), FIRST_ROUTE, false);
@@ -125,6 +128,41 @@ final class RosterLifecycleRegressionTest {
         VoiceMessages.RosterJoin current = VoiceMessages.decodeRosterJoin(
                 VoiceMessages.encodeRosterJoin(GROUP, SPEAKER, "Crab", FIRST_ROUTE));
         check(current != null && FIRST_ROUTE.equals(current.route()), "roster discarded its hop token");
+    }
+
+    private static void vanishedRosterFollowsVisibility() {
+        Fixture fixture = new Fixture();
+        UUID speaker = UUID.randomUUID();
+        UUID group = UUID.randomUUID();
+        String name = UUID.randomUUID().toString();
+        String route = UUID.randomUUID() + "\0" + UUID.randomUUID();
+        String visible = VoiceMessages.encodeRosterJoin(group, speaker, name, route);
+        String vanished = VoiceMessages.encodeRosterJoin(group, speaker, name, route, true);
+        localPlayers.put(listener.getUniqueId(), listener);
+        try {
+            fixture.roster.onLifecycleMessage(visible);
+            fixture.roster.onLifecycleMessage(vanished);
+            drain();
+            check(fixture.packets.events.equals(List.of("state", "remove")),
+                    "vanishing left a public roster entry");
+            fixture.roster.catchUpNewLocalConnection(listener);
+            fixture.roster.onLifecycleMessage(vanished);
+            drain();
+            check(fixture.packets.events.size() == 2, "catch-up or heartbeat leaked a vanished player");
+            canSeeVanished = true;
+            fixture.roster.reconcileVisibility();
+            fixture.roster.reconcileVisibility();
+            check(group.equals(fixture.packets.states.get(speaker)), "moderator did not receive the roster");
+            canSeeVanished = false;
+            fixture.roster.reconcileVisibility();
+            fixture.roster.onLifecycleMessage(visible);
+            drain();
+            check(fixture.packets.events.equals(List.of("state", "remove", "state", "remove", "state")),
+                    "permission change or unvanish left the wrong roster state");
+        } finally {
+            canSeeVanished = false;
+            localPlayers.remove(listener.getUniqueId());
+        }
     }
 
     private static void shutdownCancelsQueuedRoster() {
@@ -263,6 +301,7 @@ final class RosterLifecycleRegressionTest {
             case "getUniqueId" -> id;
             case "getName" -> "Listener";
             case "isOnline" -> true;
+            case "hasPermission" -> canSeeVanished && PaperVanishManager.SEE_PERMISSION.equals(arguments[0]);
             default -> null;
         });
     }

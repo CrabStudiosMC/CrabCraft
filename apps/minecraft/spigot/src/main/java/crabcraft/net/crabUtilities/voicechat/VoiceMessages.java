@@ -23,6 +23,7 @@ final class VoiceMessages {
 
     static final String AUDIO_CHANNEL_PREFIX = "crabcraft:svc:audio:";
     static final String PLAYER_HOME_KEY_PREFIX = "crabcraft:svc:player-home:";
+    static final String VOICE_READY_KEY_PREFIX = "crabcraft:svc:voice-ready:";
     static final String PLAYER_GROUP_KEY_PREFIX = "crabcraft:svc:player-group:";
     static final String CALL_TARGET_KEY_PREFIX = "crabcraft:svc:call-target:";
     static final String GROUP_MEMBERS_KEY_PREFIX = "crabcraft:svc:group-members:";
@@ -35,6 +36,7 @@ final class VoiceMessages {
 
     static final String OP_GROUP_CHANGED = "GROUP_CHANGED";
     static final String OP_ROSTER_JOIN = "ROSTER_JOIN";
+    static final String OP_ROSTER_JOIN_VANISHED = "ROSTER_JOIN_VANISHED";
     static final String OP_ROSTER_LEAVE = "ROSTER_LEAVE";
     static final String OP_CALL_JOIN = "CALL_JOIN";
     static final String OP_CALL_RING_START = "CALL_RING_START";
@@ -193,22 +195,28 @@ final class VoiceMessages {
      * {@code ROSTER_JOIN<NUL>group<NUL>player<NUL>name<NUL>backend<NUL>hop}
      */
     static String encodeRosterJoin(UUID groupId, UUID playerId, String name, String route) {
-        return String.join(SEP, OP_ROSTER_JOIN, groupId.toString(),
+        return encodeRosterJoin(groupId, playerId, name, route, false);
+    }
+
+    static String encodeRosterJoin(UUID groupId, UUID playerId, String name, String route, boolean vanished) {
+        // Older backends must ignore a vanished join instead of displaying it publicly.
+        return String.join(SEP, vanished ? OP_ROSTER_JOIN_VANISHED : OP_ROSTER_JOIN, groupId.toString(),
                 playerId.toString(), name == null ? "" : name, route);
     }
 
     static RosterJoin decodeRosterJoin(String message) {
         String[] parts = message.split(SEP, 5);
-        if (parts.length != 5 || !OP_ROSTER_JOIN.equals(parts[0])) return null;
+        boolean vanished = OP_ROSTER_JOIN_VANISHED.equals(parts[0]);
+        if (parts.length != 5 || !vanished && !OP_ROSTER_JOIN.equals(parts[0])) return null;
         try {
             return new RosterJoin(UUID.fromString(parts[1]),
-                    UUID.fromString(parts[2]), parts[3], parts[4]);
+                    UUID.fromString(parts[2]), parts[3], parts[4], vanished);
         } catch (IllegalArgumentException e) {
             return null;
         }
     }
 
-    record RosterJoin(UUID groupId, UUID playerId, String name, String route) {
+    record RosterJoin(UUID groupId, UUID playerId, String name, String route, boolean vanished) {
         String backend() { return routeBackend(route); }
     }
 

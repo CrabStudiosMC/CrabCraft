@@ -2,6 +2,7 @@ package crabcraft.net.crabUtilities.voicechat;
 
 import crabcraft.net.crabUtilities.CrabUtilities;
 import de.maxhenkel.voicechat.api.BukkitVoicechatService;
+import org.bukkit.entity.Player;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
@@ -12,7 +13,11 @@ public final class VoicechatIntegration {
 
     private VoicechatIntegration() {}
 
-    public static AutoCloseable register(CrabUtilities plugin) {
+    public interface Registration extends AutoCloseable {
+        void onVanishStatusChanged(Player player);
+    }
+
+    public static Registration register(CrabUtilities plugin) {
         BukkitVoicechatService service = plugin.getServer()
                 .getServicesManager()
                 .load(BukkitVoicechatService.class);
@@ -33,12 +38,20 @@ public final class VoicechatIntegration {
                 plugin);
         plugin.getLogger().info("Registered Simple Voice Chat plugin");
 
-        return () -> {
-            try {
-                voicechatPlugin.shutdown();
-            } finally {
-                HandlerList.unregisterAll(quitListener);
-                plugin.getServer().getServicesManager().unregister(voicechatPlugin);
+        return new Registration() {
+            @Override
+            public void onVanishStatusChanged(Player player) {
+                voicechatPlugin.onVanishStatusChanged(player);
+            }
+
+            @Override
+            public void close() {
+                try {
+                    voicechatPlugin.shutdown();
+                } finally {
+                    HandlerList.unregisterAll(quitListener);
+                    plugin.getServer().getServicesManager().unregister(voicechatPlugin);
+                }
             }
         };
     }

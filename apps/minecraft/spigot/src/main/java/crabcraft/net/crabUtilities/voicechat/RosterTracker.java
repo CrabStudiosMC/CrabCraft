@@ -1,11 +1,13 @@
 package crabcraft.net.crabUtilities.voicechat;
 
 import crabcraft.net.crabUtilities.CrabUtilities;
+import crabcraft.net.crabUtilities.PaperVanishManager;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
+import java.util.HashSet;
 import java.util.Map;
-import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
@@ -41,8 +43,8 @@ class RosterTracker {
     private final Consumer<UUID> invalidateSpeaker;
     private volatile boolean closed;
 
-    /** groupId -> playerId -> remote member metadata. */
-    private final Map<UUID, Map<UUID, RemoteMember>> remoteByGroup = new ConcurrentHashMap<>();
+    /** A player's previous audience matters even when vanishing and changing groups together. */
+    private final Map<UUID, RemoteMember> remoteByPlayer = new ConcurrentHashMap<>();
 
     RosterTracker(CrabUtilities plugin, SvcPacketSender svcPackets,
                   Supplier<String> thisBackend, Logger logger, Consumer<UUID> invalidateSpeaker) {
@@ -67,7 +69,7 @@ class RosterTracker {
         int sep = message.indexOf(VoiceMessages.SEP);
         String op = sep < 0 ? message : message.substring(0, sep);
         switch (op) {
-            case VoiceMessages.OP_ROSTER_JOIN -> handleJoin(message);
+            case VoiceMessages.OP_ROSTER_JOIN, VoiceMessages.OP_ROSTER_JOIN_VANISHED -> handleJoin(message);
             case VoiceMessages.OP_ROSTER_LEAVE -> handleLeave(message);
             default -> {}
         }
@@ -84,39 +86,23 @@ class RosterTracker {
         }
 
         long now = System.currentTimeMillis();
-        // A player can move directly between groups. Treat each accepted join
-        // as their single authoritative roster location.
-        for (Map.Entry<UUID, Map<UUID, RemoteMember>> entry : remoteByGroup.entrySet()) {
-            if (!entry.getKey().equals(join.groupId())) {
-                if (entry.getValue().remove(join.playerId()) != null) {
-                    invalidateSpeaker.accept(join.playerId());
-                }
-                if (entry.getValue().isEmpty()) remoteByGroup.remove(entry.getKey());
-            }
-        }
-        Map<UUID, RemoteMember> groupMap = remoteByGroup
-                .computeIfAbsent(join.groupId(), k -> new ConcurrentHashMap<>());
-        RemoteMember existing = groupMap.get(join.playerId());
-
-        if (existing != null
-                && existing.route().equals(join.route())
-                && Objects.equals(existing.name(), join.name())) {
-            // Routine 30 s re-broadcast for an entry we already track —
-            // just refresh the timestamp, no client packet needed.
-            groupMap.put(join.playerId(), existing.withTimestamp(now));
-            return;
-        }
-
-        RemoteMember member = new RemoteMember(join.playerId(), join.name(),
-                join.route(), now);
-        groupMap.put(join.playerId(), member);
-        if (existing != null && !existing.route().equals(member.route())) {
+        RemoteMember existing = remoteByPlayer.get(join.playerId());
+        if (existing != null && (!existing.join().groupId().equals(join.groupId())
+                || !existing.join().route().equals(join.route()))) {
             invalidateSpeaker.accept(join.playerId());
         }
+        if (existing != null && existing.join().equals(join)) {
+            remoteByPlayer.put(join.playerId(), new RemoteMember(join, now, existing.viewers()));
+            return;
+        }
+        RemoteMember member = new RemoteMember(join, now, join.vanished() ? new HashSet<>() : Set.of());
+        remoteByPlayer.put(join.playerId(), member);
         logger.info("Roster join: " + join.name() + " (" + join.playerId()
                 + ") in group " + join.groupId() + " from backend '" + join.backend() + "'");
 
-        pushMemberToLocalListeners(join.groupId(), member);
+        for (Player viewer : Bukkit.getOnlinePlayers()) {
+            sendMemberTo(viewer, member, existing);
+        }
     }
 
     private void handleLeave(String message) {
@@ -125,16 +111,14 @@ class RosterTracker {
         String backend = thisBackend.get();
         if (backend.isEmpty() || backend.equals(leave.backend())) return;
 
-        Map<UUID, RemoteMember> members = remoteByGroup.get(leave.groupId());
-        if (members == null) return;
         // Only the exact route that owns the tracked entry may remove it. On a
         // server hop the origin's ROSTER_LEAVE can be delayed (async publish
         // under tick lag) and arrive after the destination's ROSTER_JOIN;
         // honoring it here would evict a member who is still in the group.
-        RemoteMember removed = members.get(leave.playerId());
-        if (removed == null || !removed.route().equals(leave.route())
-                || !members.remove(leave.playerId(), removed)) return;
-        if (members.isEmpty()) remoteByGroup.remove(leave.groupId());
+        RemoteMember removed = remoteByPlayer.get(leave.playerId());
+        if (removed == null || !removed.join().groupId().equals(leave.groupId())
+                || !removed.join().route().equals(leave.route())
+                || !remoteByPlayer.remove(leave.playerId(), removed)) return;
         invalidateSpeaker.accept(leave.playerId());
         removeMemberFromLocalListeners(removed);
     }
@@ -149,29 +133,22 @@ class RosterTracker {
      */
     void sweepStaleEntries() {
         long now = System.currentTimeMillis();
-        for (Map.Entry<UUID, Map<UUID, RemoteMember>> g : remoteByGroup.entrySet()) {
-            for (Map.Entry<UUID, RemoteMember> m : g.getValue().entrySet()) {
-                RemoteMember removed = m.getValue();
-                if (now - removed.lastSeenAt() <= ENTRY_TIMEOUT_MS
-                        || !g.getValue().remove(m.getKey(), removed)) continue;
-                UUID groupId = g.getKey();
-                logger.info("Roster sweep: dropping stale " + removed.name()
-                        + " (" + removed.uuid() + ") from group " + groupId
-                        + " — no re-broadcast from backend '" + removed.backend()
-                        + "' in " + (ENTRY_TIMEOUT_MS / 1000) + "s");
-                invalidateSpeaker.accept(removed.uuid());
-                removeMemberFromLocalListeners(removed);
-            }
-            if (g.getValue().isEmpty()) remoteByGroup.remove(g.getKey());
+        for (RemoteMember removed : remoteByPlayer.values()) {
+            VoiceMessages.RosterJoin join = removed.join();
+            if (now - removed.lastSeenAt() <= ENTRY_TIMEOUT_MS
+                    || !remoteByPlayer.remove(join.playerId(), removed)) continue;
+            logger.info("Roster sweep: dropping stale " + join.name()
+                    + " (" + join.playerId() + ") from group " + join.groupId()
+                    + " — no re-broadcast from backend '" + join.backend()
+                    + "' in " + (ENTRY_TIMEOUT_MS / 1000) + "s");
+            invalidateSpeaker.accept(join.playerId());
+            removeMemberFromLocalListeners(removed);
         }
     }
 
     /** Native SVC now owns this player; discard their previous remote entry. */
     void onLocalConnect(UUID playerId) {
-        for (Map.Entry<UUID, Map<UUID, RemoteMember>> entry : remoteByGroup.entrySet()) {
-            entry.getValue().remove(playerId);
-            if (entry.getValue().isEmpty()) remoteByGroup.remove(entry.getKey());
-        }
+        remoteByPlayer.remove(playerId);
     }
 
     /**
@@ -181,22 +158,25 @@ class RosterTracker {
      * player has joined any group.
      */
     void catchUpNewLocalConnection(Player joiner) {
-        for (Map.Entry<UUID, Map<UUID, RemoteMember>> entry : remoteByGroup.entrySet()) {
-            for (RemoteMember m : entry.getValue().values()) {
-                sendMemberTo(joiner, entry.getKey(), m);
-            }
+        for (RemoteMember member : remoteByPlayer.values()) {
+            sendMemberTo(joiner, member, member);
         }
     }
 
     /* ----------------------- Internals ----------------------- */
 
-    private void pushMemberToLocalListeners(UUID groupId, RemoteMember member) {
-        // Broadcast to every online player on this backend, not just
-        // group members — otherwise a player who hasn't yet joined any
-        // cross-server group has no PlayerState entries for cross-
-        // server members and the join-group GUI shows them as empty.
-        for (Player p : Bukkit.getOnlinePlayers()) {
-            sendMemberTo(p, groupId, member);
+    /** Recheck local permission changes without waiting for a remote roster update. */
+    void reconcileVisibility() {
+        var vanished = remoteByPlayer.values().stream().filter(m -> m.join().vanished()).toList();
+        if (vanished.isEmpty()) return;
+        for (Player viewer : Bukkit.getOnlinePlayers()) {
+            boolean allowed = PaperVanishManager.canSeeVanished(viewer);
+            for (RemoteMember member : vanished) {
+                if (allowed != member.visibleTo(viewer)) sendMemberTo(viewer, member, member);
+            }
+        }
+        for (RemoteMember member : vanished) {
+            member.viewers().removeIf(id -> Bukkit.getPlayer(id) == null);
         }
     }
 
@@ -206,39 +186,39 @@ class RosterTracker {
         // backend's ROSTER_LEAVE lands after they connected. SVC's native
         // PlayerState is authoritative for local players, and a fake
         // remove_state would wipe it on every client with no repair path.
-        if (Bukkit.getPlayer(member.uuid()) != null) return;
+        if (Bukkit.getPlayer(member.join().playerId()) != null) return;
         for (Player p : Bukkit.getOnlinePlayers()) {
-            svcPackets.sendRemove(p, member.uuid());
+            if (member.visibleTo(p)) svcPackets.sendRemove(p, member.join().playerId());
         }
     }
 
-    private void sendMemberTo(Player recipient, UUID groupId, RemoteMember member) {
+    private void sendMemberTo(Player recipient, RemoteMember member, RemoteMember previous) {
+        VoiceMessages.RosterJoin join = member.join();
         // Same rule as removal: never fake state for a live local player.
-        if (Bukkit.getPlayer(member.uuid()) != null) return;
-        svcPackets.sendState(recipient, member.uuid(), member.name(), groupId);
+        if (Bukkit.getPlayer(join.playerId()) != null) return;
+        if (join.vanished()) {
+            if (!PaperVanishManager.canSeeVanished(recipient)) {
+                if (previous != null && previous.visibleTo(recipient)) {
+                    svcPackets.sendRemove(recipient, join.playerId());
+                    member.viewers().remove(recipient.getUniqueId());
+                }
+                return;
+            }
+            member.viewers().add(recipient.getUniqueId());
+        }
+        svcPackets.sendState(recipient, join.playerId(), join.name(), join.groupId());
     }
 
     /** Tear down everything we've sent to local clients (called on plugin shutdown). */
     void shutdown() {
         closed = true;
-        for (Map.Entry<UUID, Map<UUID, RemoteMember>> entry : remoteByGroup.entrySet()) {
-            for (RemoteMember m : entry.getValue().values()) {
-                removeMemberFromLocalListeners(m);
-            }
-        }
-        remoteByGroup.clear();
+        remoteByPlayer.values().forEach(this::removeMemberFromLocalListeners);
+        remoteByPlayer.clear();
     }
 
-    record RemoteMember(UUID uuid, String name, String route, long lastSeenAt) {
-        public RemoteMember {
-            Objects.requireNonNull(uuid);
-            Objects.requireNonNull(route);
-        }
-
-        String backend() { return VoiceMessages.routeBackend(route); }
-
-        RemoteMember withTimestamp(long seenTimestamp) {
-            return new RemoteMember(uuid, name, route, seenTimestamp);
+    private record RemoteMember(VoiceMessages.RosterJoin join, long lastSeenAt, Set<UUID> viewers) {
+        boolean visibleTo(Player viewer) {
+            return !join.vanished() || viewers.contains(viewer.getUniqueId());
         }
     }
 }

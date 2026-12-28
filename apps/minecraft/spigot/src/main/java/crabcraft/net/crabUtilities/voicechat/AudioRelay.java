@@ -11,6 +11,7 @@ import de.maxhenkel.voicechat.api.packets.StaticSoundPacket;
 import org.bukkit.Bukkit;
 import org.bukkit.scheduler.BukkitTask;
 
+import java.util.ArrayDeque;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -42,6 +43,7 @@ class AudioRelay {
 
     /** Per-speaker player-home cache TTL (~1Hz refresh). */
     private static final long PLAYER_HOME_CACHE_MS = 1_000L;
+    private static final int MAX_PENDING_FRAMES = 6;
 
     private final CrabUtilities plugin;
     private final RedisVoiceBus bus;
@@ -57,7 +59,6 @@ class AudioRelay {
 
     private final Map<UUID, ChannelEntry> channels = new ConcurrentHashMap<>();
     private final Map<UUID, PlayerRouteCache> playerHomeCache = new ConcurrentHashMap<>();
-    private final Set<UUID> playerHomeRefreshes = ConcurrentHashMap.newKeySet();
     private final Map<UUID, StaticSoundPacket> lastNativePackets = new ConcurrentHashMap<>();
     private final Set<UUID> quittingSpeakers = ConcurrentHashMap.newKeySet();
     private final Map<UUID, DisconnectReset> disconnectResets = new ConcurrentHashMap<>();
@@ -100,6 +101,8 @@ class AudioRelay {
     }
 
     void shutdown() {
+        playerHomeCache.clear();
+        playerHomeRefreshExecutor.shutdownNow();
         if (evictionTask != null) {
             try { evictionTask.cancel(); } catch (Exception ignored) {}
         }
@@ -110,7 +113,6 @@ class AudioRelay {
         lastNativePackets.clear();
         quittingSpeakers.clear();
         disconnectResets.clear();
-        playerHomeRefreshExecutor.shutdownNow();
         if (remoteVolumeScaler != null) remoteVolumeScaler.close();
     }
 
@@ -148,7 +150,8 @@ class AudioRelay {
         byte[] frame = VoiceMessages.encodeAudioFrame(route, speakerId,
                 packet.isWhispering(), opus);
         if (stopQuittingPacket(event, speakerId)) return;
-        bus.publishAudio(groupId, speakerId, frame, opus.length == 0);
+        bus.publishAudio(groupId, speakerId, frame,
+                opus.length == 0 ? RedisVoiceBus.AudioKind.STOP : RedisVoiceBus.AudioKind.SPEECH);
     }
 
     private boolean stopQuittingPacket(
@@ -174,7 +177,8 @@ class AudioRelay {
      * StaticAudioChannel for local listeners.
      */
     void onAudioFrame(UUID groupId, byte[] data) {
-        if (api == null || membership.getLocalMembers(groupId).isEmpty()) return;
+        Set<UUID> listeners = membership.getLocalMembers(groupId);
+        if (api == null || listeners.isEmpty()) return;
         String backend = thisBackend.get();
         if (backend.isEmpty()) return;
         VoiceMessages.AudioFrame frame;
@@ -188,10 +192,27 @@ class AudioRelay {
         // A locally connected player is routed natively. This also prevents a
         // late frame from their previous backend re-poisoning the sequence.
         if (api.getConnectionOf(frame.speaker()) != null) return;
-        // Single-writer guarantee: only the speaker's actual current
-        // home backend (per Velocity) is allowed to publish for them.
-        if (!isAuthoritativeOrigin(frame.speaker(), frame.route())) return;
+        PlayerRouteCache home = playerHomeCache.computeIfAbsent(frame.speaker(),
+                ignored -> new PlayerRouteCache(null, System.currentTimeMillis()));
+        synchronized (home) {
+            if (!frame.route().equals(home.route)) {
+                // Fail closed on a new hop. Keep at most six 20 ms frames while
+                // verifying the route, even if audio arrives before the roster.
+                home.route = null;
+                if (home.pending.size() == MAX_PENDING_FRAMES) home.pending.removeFirst();
+                home.pending.addLast(new PendingFrame(groupId, listeners, frame, System.nanoTime()));
+                refreshPlayerHome(frame.speaker(), home);
+                return;
+            }
+            if (System.currentTimeMillis() - home.fetchedAt > PLAYER_HOME_CACHE_MS) {
+                refreshPlayerHome(frame.speaker(), home);
+            }
+            sendVerifiedFrame(groupId, listeners, frame, home);
+        }
+    }
 
+    private void sendVerifiedFrame(UUID groupId, Set<UUID> listeners,
+                                   VoiceMessages.AudioFrame frame, PlayerRouteCache home) {
         // Get-or-create channel without caching null. If createChannel
         // fails (e.g. the API rejects the speaker's UUID for some reason),
         // we fall through and try again on the next frame instead of
@@ -216,10 +237,11 @@ class AudioRelay {
             // Re-check after taking the channel lock so a local arrival cannot
             // race its reset marker with one final frame from the old backend.
             if (api.getConnectionOf(frame.speaker()) != null
+                    || playerHomeCache.get(frame.speaker()) != home
                     || channels.get(frame.speaker()) != entry) return;
 
-            Set<UUID> localTargets = membership.getLocalMembers(groupId);
-            if (localTargets.isEmpty() || !syncTargets(entry, localTargets)) return;
+            // Never play buffered speech to someone who joined during the lookup.
+            if (listeners != membership.getLocalMembers(groupId) || !syncTargets(entry, listeners)) return;
             entry.lastUsed = System.currentTimeMillis();
             try {
                 byte[] opus = frame.opus();
@@ -231,7 +253,7 @@ class AudioRelay {
                     logger.info("Now relaying audio from " + frame.speaker()
                             + " (backend='" + VoiceMessages.routeBackend(frame.route())
                             + "') to "
-                            + localTargets.size() + " local listener(s)");
+                            + listeners.size() + " local listener(s)");
                 }
             } catch (Exception e) {
                 logger.warning("Audio send failed for " + frame.speaker() + ": " + e.getMessage());
@@ -246,6 +268,7 @@ class AudioRelay {
      * The normal idle eviction still releases channels after 60 seconds.
      */
     void stopRemoteSpeaker(UUID speakerId) {
+        playerHomeCache.remove(speakerId);
         resetRelayChannel(speakerId, channels.get(speakerId));
     }
 
@@ -254,6 +277,7 @@ class AudioRelay {
      * Flushing first gives current targets an accepted next-sequence stop marker.
      */
     void invalidateSpeaker(UUID speakerId) {
+        playerHomeCache.remove(speakerId);
         resetRelayChannel(speakerId, channels.remove(speakerId));
     }
 
@@ -265,7 +289,6 @@ class AudioRelay {
                 entry.currentTargets = Set.of();
             }
         }
-        playerHomeCache.remove(speakerId);
         firstRelayLogged.remove(speakerId);
         nullChannelLogged.remove(speakerId);
         if (remoteVolumeScaler != null) remoteVolumeScaler.remove(speakerId);
@@ -353,7 +376,7 @@ class AudioRelay {
             bus.publishAudio(groupId, speakerId,
                     VoiceMessages.encodeAudioFrame(
                             route, speakerId, false, new byte[0]),
-                    true);
+                    RedisVoiceBus.AudioKind.DISCONNECT);
         }
     }
 
@@ -411,42 +434,30 @@ class AudioRelay {
         }
     }
 
-    private boolean isAuthoritativeOrigin(UUID speakerId, String claimedRoute) {
-        long now = System.currentTimeMillis();
-        PlayerRouteCache cached = playerHomeCache.get(speakerId);
-        if (cached == null || cached.route == null) {
-            refreshPlayerHome(speakerId);
-            return false;
-        }
-        if (!cached.route.equals(claimedRoute)) {
-            // Once a new hop token appears, fail closed instead of accepting
-            // delayed frames from the cached old hop while Redis catches up.
-            playerHomeCache.remove(speakerId, cached);
-            refreshPlayerHome(speakerId);
-            return false;
-        }
-        if (now - cached.fetchedAt > PLAYER_HOME_CACHE_MS) {
-            // Refresh matching routes in the background without adding a
-            // one-frame gap to every active speaker each second.
-            refreshPlayerHome(speakerId);
-        }
-        return true;
-    }
-
-    private void refreshPlayerHome(UUID speakerId) {
-        if (!playerHomeRefreshes.add(speakerId)) return;
+    /** Called under the per-speaker lock. Only the lookup itself needs to run outside it. */
+    private void refreshPlayerHome(UUID speakerId, PlayerRouteCache home) {
+        if (home.refreshing) return;
+        home.refreshing = true;
         try {
             playerHomeRefreshExecutor.execute(() -> {
-                try {
-                    playerHomeCache.put(speakerId,
-                            new PlayerRouteCache(bus.fetchPlayerHome(speakerId),
-                                    System.currentTimeMillis()));
-                } finally {
-                    playerHomeRefreshes.remove(speakerId);
+                String route = bus.fetchPlayerHome(speakerId);
+                synchronized (home) {
+                    if (playerHomeCache.get(speakerId) != home) return;
+                    home.refreshing = false;
+                    home.route = route;
+                    home.fetchedAt = System.currentTimeMillis();
+                    // Deliver buffered speech before later packets can overtake it.
+                    while (!home.pending.isEmpty()) {
+                        PendingFrame pending = home.pending.removeFirst();
+                        if (pending.frame.route().equals(route)
+                                && System.nanoTime() - pending.arrivedAt <= RedisVoiceBus.MAX_SPEECH_AGE_NANOS) {
+                            sendVerifiedFrame(pending.groupId, pending.listeners, pending.frame, home);
+                        }
+                    }
                 }
             });
         } catch (java.util.concurrent.RejectedExecutionException e) {
-            playerHomeRefreshes.remove(speakerId);
+            playerHomeCache.remove(speakerId, home);
         }
     }
 
@@ -472,7 +483,19 @@ class AudioRelay {
         }
     }
 
-    private record PlayerRouteCache(String route, long fetchedAt) {}
+    private static final class PlayerRouteCache {
+        String route;
+        volatile long fetchedAt;
+        boolean refreshing;
+        final ArrayDeque<PendingFrame> pending = new ArrayDeque<>(MAX_PENDING_FRAMES);
+
+        PlayerRouteCache(String route, long fetchedAt) {
+            this.route = route;
+            this.fetchedAt = fetchedAt;
+        }
+    }
+
+    private record PendingFrame(UUID groupId, Set<UUID> listeners, VoiceMessages.AudioFrame frame, long arrivedAt) {}
 
     private record DisconnectReset(Set<UUID> targets) {}
 

@@ -68,6 +68,10 @@ public final class PaperVanishManager implements Listener, PluginMessageListener
         return state == null || state.vanished();
     }
 
+    public static boolean canSeeVanished(Player viewer) {
+        return viewer.hasPermission(SEE_PERMISSION) || viewer.hasPermission(STAFF_PERMISSION);
+    }
+
     @EventHandler(priority = EventPriority.LOWEST)
     public void onJoin(PlayerJoinEvent event) {
         // Paper fires this before initial tab packets and entity tracking.
@@ -150,7 +154,7 @@ public final class PaperVanishManager implements Listener, PluginMessageListener
     private boolean applyVisibility(Player viewer, Player target) {
         // Pending players are hidden from moderators too until their state is known.
         boolean visible = !isVanished(target) || states.containsKey(target.getUniqueId())
-                && (viewer.hasPermission(SEE_PERMISSION) || viewer.hasPermission(STAFF_PERMISSION));
+                && canSeeVanished(viewer);
         boolean previouslyVisible = viewer.canSee(target);
         if (visible) viewer.showPlayer(plugin, target);
         else viewer.hidePlayer(plugin, target);
