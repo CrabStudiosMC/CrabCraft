@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
@@ -102,6 +104,18 @@ class RedisVoiceBus {
             return 0
             """;
 
+    // The route refresh runs every five seconds. Only the current hop can
+    // advertise a voice connection, and a late disconnect can only clear its own.
+    private static final String VOICE_READY_SCRIPT = """
+            if ARGV[2] == '1' then
+                if redis.call('GET', KEYS[1]) == ARGV[1] then
+                    redis.call('SETEX', KEYS[2], 15, ARGV[1])
+                end
+            elseif redis.call('GET', KEYS[2]) == ARGV[1] then
+                redis.call('DEL', KEYS[2])
+            end
+            """;
+
     private static final String CLEAR_CALL_TARGET_SCRIPT = """
             if redis.call('GET', KEYS[1]) ~= ARGV[1] then
                 return -1
@@ -137,6 +151,9 @@ class RedisVoiceBus {
     private volatile JedisPool jedisPool;
     private RedisSubscription lifecycleSubscriber;
     private RedisSubscription audioSubscriber;
+    private final LinkedBlockingQueue<AudioPublish> audioQueue = new LinkedBlockingQueue<>();
+    private final Thread audioPublisher = Thread.ofVirtual()
+            .name("CrabUtilities-VoiceBus-AudioPublish").unstarted(this::publishAudioLoop);
 
     RedisVoiceBus(CrabUtilities plugin) {
         this.plugin = plugin;
@@ -144,6 +161,7 @@ class RedisVoiceBus {
 
     void start(BiConsumer<UUID, byte[]> audioHandler, Consumer<String> lifecycleHandler) {
         jedisPool = RedisPools.open(plugin.getConfig(), 8);
+        audioPublisher.start();
         lifecycleSubscriber = new RedisSubscription(jedisPool, plugin.getLogger(), lifecycleHandler,
                 VoiceMessages.LIFECYCLE_CHANNEL, VoiceMessages.ROSTER_CHANNEL);
         audioSubscriber = RedisSubscription.binaryPattern(jedisPool, plugin.getLogger(),
@@ -156,24 +174,28 @@ class RedisVoiceBus {
         plugin.getLogger().info("Voice bus started. Redis will be retried asynchronously if unavailable.");
     }
 
-    void publishAudio(UUID groupId, UUID speakerId, byte[] frame, boolean resetMarker) {
-        JedisPool pool = jedisPool;
-        if (pool == null || pool.isClosed()) return;
-        if (resetMarker) {
-            // Keep other speakers intact, but ensure this speaker's reset follows
-            // its last in-flight frame and cannot be displaced by stale audio.
-            audioPublishExecutor.getQueue().removeIf(task ->
-                    task instanceof AudioPublish publish
-                            && publish.speakerId.equals(speakerId));
-        } else if (audioPublishExecutor.getQueue().size() >= 64) {
-            return;
+    enum AudioKind { SPEECH, STOP, DISCONNECT }
+
+    private static final int MAX_QUEUED_FRAMES = 64;
+    static final long MAX_SPEECH_AGE_NANOS = TimeUnit.MILLISECONDS.toNanos(120);
+
+    synchronized void publishAudio(UUID groupId, UUID speakerId, byte[] frame, AudioKind kind) {
+        if (!audioPublisher.isAlive()) return;
+        if (kind == AudioKind.DISCONNECT) {
+            // Discard the old session's speech before its final sequence reset.
+            audioQueue.removeIf(publish -> publish.speakerId.equals(speakerId));
+        } else if (kind == AudioKind.STOP) {
+            // A normal pause must preserve the end of the sentence. Only
+            // coalesce a stop if all speech preceding it has already expired.
+            audioQueue.removeIf(publish -> publish.kind == AudioKind.STOP && publish.speakerId.equals(speakerId)
+                    && publish.groupId.equals(groupId) && publish.isOld());
+        } else if (audioQueue.size() >= MAX_QUEUED_FRAMES) {
+            // Leave sequence resets in order and make room for fresh speech.
+            for (AudioPublish publish : audioQueue) {
+                if (publish.kind == AudioKind.SPEECH && audioQueue.remove(publish)) break;
+            }
         }
-        try {
-            audioPublishExecutor.execute(
-                    new AudioPublish(groupId, speakerId, frame));
-        } catch (java.util.concurrent.RejectedExecutionException ignored) {
-            // Plugin is stopping.
-        }
+        audioQueue.add(new AudioPublish(groupId, speakerId, frame, kind, System.nanoTime()));
     }
 
     void publishRoster(String message, UUID playerId, String expectedRoute) {
@@ -287,6 +309,21 @@ class RedisVoiceBus {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    void setVoiceReady(UUID playerId, String route, boolean ready) {
+        if (route == null) return;
+        submitControl("voice-ready:" + playerId, () -> {
+            JedisPool pool = jedisPool;
+            if (pool == null || pool.isClosed()) return;
+            try (Jedis jedis = pool.getResource()) {
+                jedis.eval(VOICE_READY_SCRIPT, List.of(VoiceMessages.playerHomeKey(playerId),
+                                VoiceMessages.VOICE_READY_KEY_PREFIX + playerId),
+                        List.of(route, ready ? "1" : "0"));
+            } catch (Exception e) {
+                plugin.getLogger().fine("Could not update voice connection: " + e.getMessage());
+            }
+        });
     }
 
     Map<UUID, String> fetchPlayerHomes(Set<UUID> playerIds) {
@@ -472,7 +509,8 @@ class RedisVoiceBus {
         }
         if (lifecycleSubscriber != null) lifecycleSubscriber.close();
         if (audioSubscriber != null) audioSubscriber.close();
-        audioPublishExecutor.shutdownNow();
+        audioPublisher.interrupt();
+        audioQueue.clear();
         pendingControlTasks.clear();
         if (jedisPool != null && !jedisPool.isClosed()) {
             try { jedisPool.close(); } catch (NoClassDefFoundError ignored) {}
@@ -480,44 +518,53 @@ class RedisVoiceBus {
         }
     }
 
-    private final class AudioPublish implements Runnable {
-        private final UUID groupId;
-        private final UUID speakerId;
-        private final byte[] frame;
-
-        private AudioPublish(UUID groupId, UUID speakerId, byte[] frame) {
-            this.groupId = groupId;
-            this.speakerId = speakerId;
-            this.frame = frame;
+    private record AudioPublish(UUID groupId, UUID speakerId, byte[] frame, AudioKind kind, long queuedAt) {
+        byte[] channel() {
+            return VoiceMessages.audioChannel(groupId).getBytes(StandardCharsets.UTF_8);
         }
 
-        @Override
-        public void run() {
-            JedisPool pool = jedisPool;
-            if (pool == null || pool.isClosed()) return;
-            try (Jedis jedis = pool.getResource()) {
-                jedis.publish(VoiceMessages.audioChannel(groupId)
-                        .getBytes(StandardCharsets.UTF_8), frame);
+        boolean isOld() {
+            return System.nanoTime() - queuedAt > MAX_SPEECH_AGE_NANOS;
+        }
+
+        boolean expired() {
+            return kind == AudioKind.SPEECH && isOld();
+        }
+    }
+
+    /** Keep one ordered writer. Pipeline only frames already waiting, without delaying the first. */
+    private void publishAudioLoop() {
+        while (!audioPublisher.isInterrupted()) {
+            try {
+                AudioPublish first = audioQueue.take();
+                if (first.expired()) continue;
+                JedisPool pool = jedisPool;
+                if (pool == null || pool.isClosed()) return;
+                try (Jedis jedis = pool.getResource()) {
+                    // A pool wait can itself exceed the speech budget.
+                    if (first.expired()) continue;
+                    if (audioQueue.isEmpty()) {
+                        jedis.publish(first.channel(), first.frame);
+                        continue;
+                    }
+                    try (var pipeline = jedis.pipelined()) {
+                        pipeline.publish(first.channel(), first.frame);
+                        for (int i = 1; i < MAX_QUEUED_FRAMES; i++) {
+                            AudioPublish next = audioQueue.poll();
+                            if (next == null) break;
+                            if (!next.expired()) pipeline.publish(next.channel(), next.frame);
+                        }
+                        pipeline.sync();
+                    }
+                }
+            } catch (InterruptedException e) {
+                return;
             } catch (Exception e) {
+                if (audioPublisher.isInterrupted()) return;
                 plugin.getLogger().fine("Voice audio publish failed: " + e.getMessage());
             }
         }
     }
-
-    /**
-     * Normal audio is capped at 64 queued frames. Reset markers may exceed that
-     * cap, but replace queued work for the same speaker and are never discarded.
-     */
-    private final java.util.concurrent.ThreadPoolExecutor audioPublishExecutor =
-            new java.util.concurrent.ThreadPoolExecutor(
-                    1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
-                    new java.util.concurrent.LinkedBlockingQueue<>(),
-                    r -> {
-                        Thread t = new Thread(r, "CrabUtilities-VoiceBus-AudioPublish");
-                        t.setDaemon(true);
-                        return t;
-                    },
-                    new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
 
     /**
      * Coalesces pending control work by entity while preserving single-threaded

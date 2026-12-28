@@ -45,6 +45,7 @@ public final class CallManager {
     static final String PLAYER_GROUP_KEY_PREFIX = "crabcraft:svc:player-group:";
     static final String GROUP_MEMBERS_KEY_PREFIX = "crabcraft:svc:group-members:";
     static final String CALL_TARGET_KEY_PREFIX = "crabcraft:svc:call-target:";
+    static final String VOICE_READY_KEY_PREFIX = "crabcraft:svc:voice-ready:";
     static final String SEPARATOR = "\0";
     private static final String CALL_GROUP_NAME = "Private Call";
 
@@ -52,6 +53,10 @@ public final class CallManager {
             if redis.call('GET', KEYS[1]) ~= ARGV[1]
                     or redis.call('GET', KEYS[2]) ~= ARGV[2] then
                 return 0
+            end
+            if redis.call('GET', KEYS[9]) ~= ARGV[1]
+                    or redis.call('GET', KEYS[10]) ~= ARGV[2] then
+                return -1
             end
             local callerOld = redis.call('GET', KEYS[5])
             local targetOld = redis.call('GET', KEYS[6])
@@ -257,9 +262,10 @@ public final class CallManager {
             }
             return;
         }
-        if (locationTracker.currentRoute(callerSession) == null
-                || locationTracker.currentRoute(targetSession) == null) {
-            error(currentCaller, "Voice calls are still connecting; please try again.");
+        var callerRoute = locationTracker.currentRoute(callerSession);
+        var targetRoute = locationTracker.currentRoute(targetSession);
+        if (callerRoute == null || targetRoute == null) {
+            error(currentCaller, "Voice calls are still connecting. Please try again.");
             return;
         }
 
@@ -276,18 +282,33 @@ public final class CallManager {
         }
         CallInviteRegistry.Invite ringingInvite = null;
         try (Jedis jedis = pool.getResource()) {
-            CallInviteRegistry.CallCredentials targetCall = activeCall(jedis, targetId);
+            // A proxy route alone does not mean Simple Voice Chat is connected.
+            var state = jedis.mget(PlayerLocationTracker.playerHomeKey(callerId),
+                    PlayerLocationTracker.playerHomeKey(targetId),
+                    voiceReadyKey(callerId), voiceReadyKey(targetId),
+                    playerGroupKey(callerId), playerGroupKey(targetId));
+            if (!callerRoute.value().equals(state.get(0))
+                    || !targetRoute.value().equals(state.get(1))) {
+                error(currentCaller, "Voice calls are still connecting. Please try again.");
+                return;
+            }
+            if (!callerRoute.value().equals(state.get(2))) {
+                error(currentCaller, "Connect to Simple Voice Chat before making a call.");
+                return;
+            }
+            if (!targetRoute.value().equals(state.get(3))) {
+                error(currentCaller, targetSession.getUsername() + " isn't connected to Simple Voice Chat.");
+                return;
+            }
+            CallInviteRegistry.CallCredentials active = activeCall(jedis, state.get(4));
+            CallInviteRegistry.CallCredentials targetCall = activeCall(jedis, state.get(5));
             if (targetCall != null) {
-                error(currentCaller, targetCall.groupId().equals(
-                        Optional.ofNullable(activeCall(jedis, callerId))
-                                .map(CallInviteRegistry.CallCredentials::groupId)
-                                .orElse(null))
+                error(currentCaller, active != null && targetCall.groupId().equals(active.groupId())
                         ? targetSession.getUsername() + " is already in your call."
                         : targetSession.getUsername() + " is already in another call.");
                 return;
             }
 
-            CallInviteRegistry.CallCredentials active = activeCall(jedis, callerId);
             boolean callerWasInCall = active != null;
             CallInviteRegistry.CallCredentials call = active != null
                     ? active
@@ -307,10 +328,10 @@ public final class CallManager {
                 Player liveCaller = plugin.getServer().getPlayer(callerId).orElse(null);
                 Player liveTarget = plugin.getServer().getPlayer(targetId).orElse(null);
                 if (liveCaller != callerSession || liveTarget != targetSession
-                        || locationTracker.currentRoute(callerSession) == null
-                        || locationTracker.currentRoute(targetSession) == null) {
-                    if (liveCaller != null) {
-                        error(liveCaller, "That player is no longer online.");
+                        || !callerRoute.equals(locationTracker.currentRoute(callerSession))
+                        || !targetRoute.equals(locationTracker.currentRoute(targetSession))) {
+                    if (liveCaller == callerSession) {
+                        error(liveCaller, "A player changed servers or disconnected. Please try again.");
                     }
                     return;
                 }
@@ -434,7 +455,9 @@ public final class CallManager {
                                 playerGroupKey(invite.callerId()),
                                 playerGroupKey(targetId),
                                 callTargetKey(invite.callerId()),
-                                callTargetKey(targetId)),
+                                callTargetKey(targetId),
+                                voiceReadyKey(invite.callerId()),
+                                voiceReadyKey(targetId)),
                         java.util.List.of(
                                 callerRoute.value(), targetRoute.value(),
                                 groupId, groupDefinition,
@@ -451,6 +474,12 @@ public final class CallManager {
                                         targetId, targetGeneration),
                                 nullToEmpty(callerGroupValue),
                                 nullToEmpty(targetGroupValue)));
+                if (result instanceof Number code && code.longValue() == -1L) {
+                    String message = "Both players need to be connected to Simple Voice Chat. Please try again.";
+                    error(caller, message);
+                    error(target, message);
+                    return;
+                }
                 if (!(result instanceof Number) || ((Number) result).longValue() != 1L) {
                     error(target, "One of you disconnected; please try the call again.");
                     error(caller, "The call could not connect because one of you disconnected.");
@@ -582,10 +611,6 @@ public final class CallManager {
                 player.sendMessage(Component.text("Missed call from ", NamedTextColor.YELLOW)
                         .append(Component.text(invite.callerName(), NamedTextColor.AQUA))
                         .append(Component.text(".", NamedTextColor.YELLOW))));
-    }
-
-    private CallInviteRegistry.CallCredentials activeCall(Jedis jedis, UUID playerId) {
-        return activeCall(jedis, jedis.get(playerGroupKey(playerId)));
     }
 
     private CallInviteRegistry.CallCredentials activeCall(Jedis jedis, String groupValue) {
@@ -902,6 +927,10 @@ public final class CallManager {
 
     private static String callTargetKey(UUID playerId) {
         return CALL_TARGET_KEY_PREFIX + playerId;
+    }
+
+    private static String voiceReadyKey(UUID playerId) {
+        return VOICE_READY_KEY_PREFIX + playerId;
     }
 
     private static void error(Player player, String message) {

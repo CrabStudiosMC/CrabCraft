@@ -68,7 +68,7 @@ public final class CrabUtilities extends JavaPlugin {
     private volatile BackendIdentity backendIdentity;
     private PaperMetrics metrics;
     private UpdateService updateService;
-    private AutoCloseable voicechatRegistration;
+    private VoicechatIntegration.Registration voicechatRegistration;
     private CrabUtilitiesExpansion placeholderExpansion;
     private GlobalChatService globalChatService;
     private GlobalChatListener globalChatListener;
@@ -331,6 +331,7 @@ public final class CrabUtilities extends JavaPlugin {
 
     public void onVanishStatusChanged(org.bukkit.entity.Player player) {
         refreshMentionAutocomplete();
+        if (voicechatRegistration != null) voicechatRegistration.onVanishStatusChanged(player);
         if (locatorBarManager != null) {
             locatorBarManager.refresh(player);
         }

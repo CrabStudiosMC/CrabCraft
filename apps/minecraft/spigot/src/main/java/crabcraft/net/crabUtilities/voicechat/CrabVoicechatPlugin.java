@@ -292,9 +292,21 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
                 bus.writePlayerGroup(playerId, group, PLAYER_GROUP_TTL_SECONDS, route,
                         groupSynchronizer::onRegistryWrite);
                 if (callTargets != null) callTargets.onMembershipReconciled(playerId, groupId);
-                bus.publishRoster(VoiceMessages.encodeRosterJoin(
-                        groupId, playerId, voicechatName(player), route),
-                        playerId, route);
+                publishRosterJoin(player, groupId, route);
+            }
+        }
+    }
+
+    void onVanishStatusChanged(Player player) {
+        if (bus == null) return;
+        UUID playerId = player.getUniqueId();
+        synchronized (membership) {
+            UUID groupId = membership.getLocalGroupOf(playerId);
+            String route = voiceRoutes.get(playerId);
+            if (groupId != null && voiceSessions.containsKey(playerId)
+                    && VoiceMessages.routeFrom(route, thisBackend.get())
+                    && groupSynchronizer.definition(groupId) != null) {
+                publishRosterJoin(player, groupId, route);
             }
         }
     }
@@ -338,24 +350,32 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
         if (routes == null) return;
         try {
             Bukkit.getScheduler().runTask(plugin, () -> {
+                if (api == null) return;
                 for (Map.Entry<UUID, Long> entry : sessions.entrySet()) {
                     UUID playerId = entry.getKey();
-                    if (!Objects.equals(voiceSessions.get(playerId), entry.getValue())) continue;
                     String route = routes.get(playerId);
-                    if (!VoiceMessages.routeFrom(route, thisBackend.get())) {
-                        voiceRoutes.remove(playerId);
-                        continue;
+                    synchronized (preBridgeChanges) {
+                        if (!Objects.equals(voiceSessions.get(playerId), entry.getValue())) continue;
+                        if (!VoiceMessages.routeFrom(route, thisBackend.get())) {
+                            bus.setVoiceReady(playerId, voiceRoutes.remove(playerId), false);
+                            continue;
+                        }
+                        if (!updateVoiceRoute(playerId, route, api.getConnectionOf(playerId))) continue;
                     }
-                    String previous = voiceRoutes.put(playerId, route);
-                    if (!Objects.equals(previous, route)) {
-                        scheduleMembershipReconciliation(playerId);
-                        if (callTargets != null) callTargets.onRouteReady(playerId);
-                    }
+                    scheduleMembershipReconciliation(playerId);
+                    if (callTargets != null) callTargets.onRouteReady(playerId);
                 }
             });
         } catch (Exception ignored) {
             // Plugin is stopping.
         }
+    }
+
+    private boolean updateVoiceRoute(UUID playerId, String route, VoicechatConnection connection) {
+        String previous = voiceRoutes.put(playerId, route);
+        bus.setVoiceReady(playerId, route,
+                connection != null && connection.isInstalled() && connection.isConnected());
+        return !route.equals(previous);
     }
 
     /**
@@ -449,7 +469,10 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
                     scheduleRestoreAttempt(playerId, session, attempt + 1);
                     return;
                 }
-                voiceRoutes.put(playerId, velocityRoute);
+                synchronized (preBridgeChanges) {
+                    if (!Objects.equals(voiceSessions.get(playerId), session)) return;
+                    updateVoiceRoute(playerId, velocityRoute, current);
+                }
                 if (!Objects.equals(restoreSessions.get(playerId), session)) {
                     scheduleMembershipReconciliation(playerId);
                     return;
@@ -566,6 +589,7 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
 
     private void reconcileStaffMembership() {
         if (api == null) return;
+        if (roster != null) roster.reconcileVisibility();
         for (Player player : Bukkit.getOnlinePlayers()) {
             if (!StaffVoicechatCommand.evictUnauthorisedMember(api, player)) continue;
             UUID playerId = player.getUniqueId();
@@ -630,12 +654,10 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
                 logger.warning("Not publishing membership for unknown voice group " + groupId);
                 return;
             }
-            String name = voicechatName(player);
             bus.writePlayerGroup(playerId, definition, PLAYER_GROUP_TTL_SECONDS, route,
                     groupSynchronizer::onRegistryWrite);
             if (callTargets != null) callTargets.onMembershipReconciled(playerId, groupId);
-            bus.publishRoster(VoiceMessages.encodeRosterJoin(
-                    groupId, playerId, name, route), playerId, route);
+            String name = publishRosterJoin(player, groupId, route);
             if (changed) {
                 logger.info("Roster published: " + name + " (" + playerId
                         + ") joined " + groupId);
@@ -643,10 +665,14 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
         }
     }
 
-    private String voicechatName(Player player) {
-        return safeRosterName(
+    private String publishRosterJoin(Player player, UUID groupId, String route) {
+        String name = safeRosterName(
                 NicknameComponentResolver.plainNicknameOrName(player),
                 player.getName());
+        UUID playerId = player.getUniqueId();
+        bus.publishRoster(VoiceMessages.encodeRosterJoin(
+                groupId, playerId, name, route, plugin.isVanished(player)), playerId, route);
+        return name;
     }
 
     static String safeRosterName(String name, String fallback) {
@@ -681,9 +707,11 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
 
     private void onPlayerDisconnect(PlayerDisconnectedEvent event) {
         UUID playerId = event.getPlayerUuid();
-        String route = voiceRoutes.get(playerId);
+        String route;
         synchronized (preBridgeChanges) {
+            route = voiceRoutes.get(playerId);
             voiceSessions.remove(playerId);
+            if (bus != null) bus.setVoiceReady(playerId, route, false);
             restoreSessions.remove(playerId);
             preBridgeChanges.remove(playerId);
         }
@@ -735,6 +763,7 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
                 synchronized (membership) {
                     UUID groupId = membership.getLocalGroupOf(playerId);
                     String route = voiceRoutes.get(playerId);
+                    bus.setVoiceReady(playerId, route, false);
                     if (groupId == null || route == null) continue;
                     bus.publishRoster(VoiceMessages.encodeRosterLeave(
                             groupId, playerId, route), playerId, route);
