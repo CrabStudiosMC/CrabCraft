@@ -88,6 +88,7 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
     private final Map<UUID, Long> voiceSessions = new ConcurrentHashMap<>();
     private final Map<UUID, Long> restoreSessions = new ConcurrentHashMap<>();
     private final Map<UUID, String> voiceRoutes = new ConcurrentHashMap<>();
+    private final Set<UUID> preBridgeChanges = ConcurrentHashMap.newKeySet();
     private final Set<UUID> applyingRestore = ConcurrentHashMap.newKeySet();
 
     /** Velocity backend names we've already warned about mismatching our backend name. */
@@ -376,13 +377,17 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
     private void connectBridge(VoicechatConnection connection, boolean catchUp) {
         UUID playerId = connection.getPlayer().getUuid();
         long session = sessionSequence.incrementAndGet();
-        if (catchUp) {
-            if (voiceSessions.putIfAbsent(playerId, session) != null) return;
-        } else {
-            voiceSessions.put(playerId, session);
+        boolean hasLocalGroup = catchUp && connection.getGroup() != null;
+        synchronized (preBridgeChanges) {
+            if (catchUp) {
+                if (voiceSessions.putIfAbsent(playerId, session) != null) return;
+            } else {
+                voiceSessions.put(playerId, session);
+            }
+            // Leaving a group during discovery is also an explicit choice.
+            boolean changed = preBridgeChanges.remove(playerId);
+            if (!catchUp || (!hasLocalGroup && !changed)) restoreSessions.put(playerId, session);
         }
-        // A local choice made during discovery takes priority over an older Redis session.
-        if (!catchUp || connection.getGroup() == null) restoreSessions.put(playerId, session);
         voiceRoutes.remove(playerId);
         if (callRingtones != null) callRingtones.removePlayer(playerId);
         if (callTargets != null) callTargets.onConnect(playerId);
@@ -523,10 +528,18 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
         scheduleMembershipReconciliation(playerId);
     }
 
+    private void cancelGroupRestore(UUID playerId) {
+        if (!crossServerEnabled) return;
+        synchronized (preBridgeChanges) {
+            if (!voiceSessions.containsKey(playerId)) preBridgeChanges.add(playerId);
+            restoreSessions.remove(playerId);
+        }
+    }
+
     private void onCreateGroup(CreateGroupEvent event) {
         if (!event.isCancelled() && event.getConnection() != null) {
             UUID playerId = event.getConnection().getPlayer().getUuid();
-            restoreSessions.remove(playerId);
+            cancelGroupRestore(playerId);
         }
         if (groupSynchronizer != null) groupSynchronizer.onCreateGroup(event);
     }
@@ -536,7 +549,7 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
         UUID playerId = event.getConnection().getPlayer().getUuid();
         if (applyingRestore.contains(playerId)
                 || callTargets != null && callTargets.isApplying(playerId)) return;
-        restoreSessions.remove(playerId);
+        cancelGroupRestore(playerId);
         if (callTargets != null) callTargets.onManualGroupChange(playerId);
         scheduleMembershipReconciliation(playerId);
     }
@@ -546,7 +559,7 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
         UUID playerId = event.getConnection().getPlayer().getUuid();
         if (applyingRestore.contains(playerId)
                 || callTargets != null && callTargets.isApplying(playerId)) return;
-        restoreSessions.remove(playerId);
+        cancelGroupRestore(playerId);
         if (callTargets != null) callTargets.onManualGroupChange(playerId);
         scheduleMembershipReconciliation(playerId);
     }
@@ -669,8 +682,11 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
     private void onPlayerDisconnect(PlayerDisconnectedEvent event) {
         UUID playerId = event.getPlayerUuid();
         String route = voiceRoutes.get(playerId);
-        voiceSessions.remove(playerId);
-        restoreSessions.remove(playerId);
+        synchronized (preBridgeChanges) {
+            voiceSessions.remove(playerId);
+            restoreSessions.remove(playerId);
+            preBridgeChanges.remove(playerId);
+        }
         applyingRestore.remove(playerId);
         if (callRingtones != null) callRingtones.removePlayer(playerId);
         if (callTargets != null) callTargets.onDisconnect(playerId);
@@ -702,6 +718,7 @@ public class CrabVoicechatPlugin implements VoicechatPlugin {
         if (callTargets != null) callTargets.close();
         if (lofiStreamPlayer != null) lofiStreamPlayer.close();
         if (groupSpeechAttenuator != null) groupSpeechAttenuator.close();
+        preBridgeChanges.clear();
         voiceSessions.clear();
         restoreSessions.clear();
         for (BukkitTask task : new BukkitTask[]{
