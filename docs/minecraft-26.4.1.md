@@ -111,8 +111,8 @@ cd apps/minecraft
 ```
 
 Install `jars/CrabUtilities.jar` on each Paper backend and
-`jars/CrabUtilities-Velocity.jar` on Velocity. The Bingo and Halloween test
-plugins are for isolated test servers only. Optional integrations are installed
+`jars/CrabUtilities-Velocity.jar` on Velocity. The Bingo test plugin
+is for isolated test servers only. Optional integrations are installed
 separately. Compile-time API versions alone cannot establish runtime support.
 
 If you use custom discs, horns or CrabFM, review the

@@ -119,7 +119,7 @@ final class TagDbIntegrationTest {
         var grant = repository.grant(player, PUMPKIN, "manual", "console", "Catalogue persistence test");
         var bundled = grant.snapshot().ownedTags().getFirst();
         check(bundled.name().equals("Halloween 2026")
-                && bundled.description().equals("Complete all three Halloween 2026 challenges.")
+                && bundled.description().equals("Awarded for completing all three Halloween 2026 challenges.")
                 && bundled.glyphId().equals("pumpkin") && bundled.sortOrder() == 10 && bundled.enabled(),
                 "empty database did not receive bundled defaults");
         repository.select(player, PUMPKIN, 1);

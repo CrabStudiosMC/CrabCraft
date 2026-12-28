@@ -17,7 +17,7 @@ import java.util.ArrayList;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Authoritative collectible ownership and selection, shared with the bot's PostgreSQL writer. */
+/** Authoritative collectible ownership and selection, shared with website administration. */
 public final class TagRepository {
     private static final String[] SCHEMA_SQL = {
             """

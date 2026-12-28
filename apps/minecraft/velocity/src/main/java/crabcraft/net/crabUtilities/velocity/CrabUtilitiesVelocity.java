@@ -26,7 +26,6 @@ import crabcraft.net.crabUtilities.velocity.advancements.AdvancementRegistry;
 import crabcraft.net.crabUtilities.velocity.awards.AwardSeeder;
 import crabcraft.net.crabUtilities.velocity.db.PlayerSettingsRepository;
 import crabcraft.net.crabUtilities.velocity.db.BingoRepository;
-import crabcraft.net.crabUtilities.velocity.db.HalloweenRepository;
 import crabcraft.net.crabUtilities.velocity.db.PostgresStatsWriter;
 import crabcraft.net.crabUtilities.velocity.db.TagRepository;
 import crabcraft.net.crabUtilities.velocity.tags.TagService;
@@ -252,7 +251,6 @@ public class CrabUtilitiesVelocity {
                 config.getLoginStreakResetHourUtc(),
                 config.getLoginStreakRequiredPlaySeconds());
         new BingoRepository(dataSource, logger);
-        new HalloweenRepository(dataSource, logger);
         try {
             this.tagRepository = new TagRepository(dataSource, logger);
         } catch (java.sql.SQLException | RuntimeException e) {
