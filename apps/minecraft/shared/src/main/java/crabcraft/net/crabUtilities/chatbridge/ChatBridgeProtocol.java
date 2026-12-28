@@ -24,7 +24,7 @@ public final class ChatBridgeProtocol {
         REPLY_REQUEST(2),
         STAFF_REQUEST(3),
         DELIVERY(4),
-        STAFF_STATE(5),
+        // ID 5 was used by the retired staff chat prefix.
         MUTE_STATE(6),
         MUTE_REQUEST(7);
 
@@ -71,13 +71,6 @@ public final class ChatBridgeProtocol {
         });
     }
 
-    public static byte[] staffState(UUID playerId, boolean enabled) {
-        return encode(Type.STAFF_STATE, out -> {
-            writeUuid(out, playerId);
-            out.writeBoolean(enabled);
-        });
-    }
-
     public static byte[] muteRequest() {
         return new byte[] { (byte) Type.MUTE_REQUEST.id };
     }
@@ -108,8 +101,6 @@ public final class ChatBridgeProtocol {
                         new Packet(type, null, null, readString(in), false);
                 case DELIVERY ->
                         new Packet(type, readUuid(in), null, readString(in), false);
-                case STAFF_STATE ->
-                        new Packet(type, readUuid(in), null, null, in.readBoolean());
                 case MUTE_REQUEST ->
                         new Packet(type, null, null, null, false);
                 case MUTE_STATE -> {

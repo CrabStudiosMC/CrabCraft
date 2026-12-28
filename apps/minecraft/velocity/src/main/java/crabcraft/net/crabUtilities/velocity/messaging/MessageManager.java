@@ -39,16 +39,18 @@ public class MessageManager {
         this.plugin = plugin;
     }
 
-    public void sendToName(Player source, String targetName, Component message) {
+    public boolean sendToName(CommandSource source, String targetName, Component message) {
+        if (source instanceof Player player && denyVanishedSender(player)) return false;
         Optional<Player> target = PlayerLookup.resolve(plugin, targetName);
         if (target.isEmpty()) {
             deliver(source, MINI_MESSAGE.deserialize(plugin.getConfig().getMsgPlayerNotFound()));
-            return;
+            return false;
         }
-        send(source, target.get(), message);
+        return send(source, target.get(), message);
     }
 
     public void reply(Player source, Component message) {
+        if (denyVanishedSender(source)) return;
         UUID partner = replyTargets.get(source.getUniqueId());
         if (partner == null) {
             deliver(source, MINI_MESSAGE.deserialize(plugin.getConfig().getMsgNoReplyTarget()));
@@ -64,6 +66,12 @@ public class MessageManager {
         send(source, target.get(), message);
     }
 
+    private boolean denyVanishedSender(Player player) {
+        if (!plugin.getVanishManager().isVanished(player)) return false;
+        deliver(player, plugin.getConfig().messages().render("vanish.chat-blocked"));
+        return true;
+    }
+
     boolean denyMutedSender(Player player) {
         var mute = plugin.getModeration().mute(player.getUniqueId());
         if (mute == null) return false;
@@ -71,12 +79,12 @@ public class MessageManager {
         return true;
     }
 
-    public void send(CommandSource source, Player target, Component message) {
-        if (source instanceof Player player && denyMutedSender(player)) return;
+    private boolean send(CommandSource source, Player target, Component message) {
+        if (source instanceof Player player && denyMutedSender(player)) return false;
         UUID senderId = source instanceof Player p ? p.getUniqueId() : CONSOLE_UUID;
         if (senderId.equals(target.getUniqueId())) {
             deliver(source, MINI_MESSAGE.deserialize(plugin.getConfig().getMsgSelfError()));
-            return;
+            return false;
         }
 
         // Respect the target's "accept private messages" setting, unless the
@@ -86,7 +94,7 @@ public class MessageManager {
                 && !settingsService.acceptsMessages(target.getUniqueId())
                 && !source.hasPermission(BYPASS_DND_PERMISSION)) {
             deliver(source, MINI_MESSAGE.deserialize(NOT_ACCEPTING_MESSAGE));
-            return;
+            return false;
         }
 
         Component senderComponent = nameComponentFor(source);
@@ -114,6 +122,7 @@ public class MessageManager {
         String plainTarget = PlainTextComponentSerializer.plainText().serialize(targetComponent);
         String plainMessage = PlainTextComponentSerializer.plainText().serialize(message);
         plugin.getLogger().info("[MSG] {} -> {}: {}", plainSender, plainTarget, plainMessage);
+        return true;
     }
 
     private void playIncomingSound(Player target) {

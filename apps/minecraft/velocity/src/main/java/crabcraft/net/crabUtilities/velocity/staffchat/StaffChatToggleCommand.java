@@ -24,7 +24,6 @@ public class StaffChatToggleCommand {
                     } else {
                         result = Component.text("Staff chat disabled.", NamedTextColor.RED);
                     }
-                    plugin.getChatBridge().syncStaffState(player, nowEnabled);
                     plugin.getMessageManager().deliver(player, result);
                     return 1;
                 })

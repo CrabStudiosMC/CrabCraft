@@ -1,11 +1,6 @@
 package crabcraft.net.crabUtilities.chat.bridge;
 
 import crabcraft.net.crabUtilities.chatbridge.ChatBridgeProtocol;
-import net.kyori.adventure.key.Key;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.ComponentIteratorType;
-import net.kyori.adventure.text.format.NamedTextColor;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 
 import java.util.UUID;
 
@@ -14,7 +9,6 @@ final class ChatBridgeRegressionTest {
     public static void main(String[] args) {
         checkCommandParsing();
         checkProtocolRoundTrips();
-        checkStaffPrefixPreservesComponents();
     }
 
     private static void checkCommandParsing() {
@@ -65,32 +59,10 @@ final class ChatBridgeRegressionTest {
                         && componentJson.equals(delivery.content()),
                 "component delivery did not round-trip");
 
-        ChatBridgeProtocol.Packet state = ChatBridgeProtocol.decode(
-                ChatBridgeProtocol.staffState(playerId, false));
-        check(state.type() == ChatBridgeProtocol.Type.STAFF_STATE
-                        && !state.enabled(),
-                "staff-chat state did not round-trip");
-    }
-
-    private static void checkStaffPrefixPreservesComponents() {
-        Key emojiFont = Key.key("crabcraft", "emoji");
-        Component input = Component.text("# hello", NamedTextColor.AQUA)
-                .append(Component.text(" 🦀").font(emojiFont));
-        Component result = StaffChatComponents.removePrefix(input);
-
-        check("hello 🦀".equals(
-                        PlainTextComponentSerializer.plainText().serialize(result)),
-                "staff-chat prefix was not removed cleanly");
-        check(result.color() == NamedTextColor.AQUA,
-                "staff-chat prefix removal lost the original colour");
-        boolean fontPreserved = false;
-        for (Component child : result.iterable(ComponentIteratorType.DEPTH_FIRST)) {
-            if (emojiFont.equals(child.font())) {
-                fontPreserved = true;
-                break;
-            }
-        }
-        check(fontPreserved, "staff-chat prefix removal lost the emoji font");
+        String staffJson = "{\"text\":\"# " + UUID.randomUUID() + "\"}";
+        ChatBridgeProtocol.Packet staff = ChatBridgeProtocol.decode(ChatBridgeProtocol.staffRequest(staffJson));
+        check(staff.type() == ChatBridgeProtocol.Type.STAFF_REQUEST && staffJson.equals(staff.content()),
+                "staff command content did not round-trip");
     }
 
     private static void check(boolean condition, String message) {
