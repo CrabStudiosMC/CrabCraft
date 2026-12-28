@@ -1,7 +1,6 @@
 package crabcraft.net.crabUtilities.appleskin;
 
 import io.papermc.paper.event.world.WorldGameRuleChangeEvent;
-import org.bukkit.GameRule;
 import org.bukkit.GameRules;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -10,14 +9,14 @@ import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerRegisterChannelEvent;
+import org.bukkit.event.player.PlayerUnregisterChannelEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.plugin.messaging.Messenger;
 import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.Nullable;
 
-import java.nio.ByteBuffer;
 import java.util.List;
-import java.util.Objects;
 
 public final class AppleSkinIntegration implements Listener {
 
@@ -30,12 +29,16 @@ public final class AppleSkinIntegration implements Listener {
             EXHAUSTION_CHANNEL,
             NATURAL_REGENERATION_CHANNEL);
 
-    private static @Nullable JavaPlugin plugin;
     private static @Nullable AppleSkinIntegration listener;
     private static volatile boolean enabled;
     private static volatile long generation;
 
-    private AppleSkinIntegration() {
+    private final JavaPlugin plugin;
+    private final AppleSkinSyncTask sync;
+
+    private AppleSkinIntegration(JavaPlugin plugin) {
+        this.plugin = plugin;
+        this.sync = new AppleSkinSyncTask(plugin);
     }
 
     public static synchronized boolean enable(@NotNull JavaPlugin plugin) {
@@ -48,11 +51,10 @@ public final class AppleSkinIntegration implements Listener {
             return true;
         }
 
-        AppleSkinIntegration.plugin = plugin;
         generation++;
 
         try {
-            listener = new AppleSkinIntegration();
+            listener = new AppleSkinIntegration(plugin);
             plugin.getServer().getPluginManager().registerEvents(listener, plugin);
 
             final Messenger messenger = plugin.getServer().getMessenger();
@@ -60,14 +62,11 @@ public final class AppleSkinIntegration implements Listener {
                     messenger.registerOutgoingPluginChannel(plugin, channel));
 
             enabled = true;
-            plugin.getServer().getOnlinePlayers().forEach(player -> {
-                if (player.getListeningPluginChannels().contains(SATURATION_CHANNEL)) {
-                    new AppleSkinSyncTask(player);
-                }
-                if (player.getListeningPluginChannels().contains(NATURAL_REGENERATION_CHANNEL)) {
-                    syncNaturalRegeneration(player);
-                }
-            });
+            for (Player player : plugin.getServer().getOnlinePlayers()) {
+                var channels = player.getListeningPluginChannels();
+                if (channels.contains(SATURATION_CHANNEL)) listener.sync.add(player);
+                if (channels.contains(NATURAL_REGENERATION_CHANNEL)) listener.syncNaturalRegeneration(player);
+            }
             plugin.getLogger().info("AppleSkin integration enabled");
             return true;
         } catch (LinkageError | RuntimeException exception) {
@@ -82,6 +81,7 @@ public final class AppleSkinIntegration implements Listener {
         invalidateTasks();
 
         if (listener != null) {
+            listener.sync.cancel();
             HandlerList.unregisterAll(listener);
             listener = null;
         }
@@ -102,23 +102,28 @@ public final class AppleSkinIntegration implements Listener {
         return enabled && generation == expected;
     }
 
-    static JavaPlugin plugin() {
-        return Objects.requireNonNull(plugin, "AppleSkin integration is not enabled");
-    }
-
     static void invalidateTasks() {
         enabled = false;
         generation++;
-        plugin = null;
     }
 
     @EventHandler
     private void onPlayerRegisterChannel(final PlayerRegisterChannelEvent event) {
         if (event.getChannel().equals(SATURATION_CHANNEL)) {
-            new AppleSkinSyncTask(event.getPlayer());
+            sync.add(event.getPlayer());
         } else if (event.getChannel().equals(NATURAL_REGENERATION_CHANNEL)) {
             syncNaturalRegeneration(event.getPlayer());
         }
+    }
+
+    @EventHandler
+    private void onPlayerUnregisterChannel(PlayerUnregisterChannelEvent event) {
+        if (event.getChannel().equals(SATURATION_CHANNEL)) sync.remove(event.getPlayer());
+    }
+
+    @EventHandler
+    private void onQuit(PlayerQuitEvent event) {
+        sync.remove(event.getPlayer());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -131,33 +136,21 @@ public final class AppleSkinIntegration implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     private void onGameRuleChange(final WorldGameRuleChangeEvent event) {
-        if (event.getGameRule() != naturalRegenerationRule()) {
-            return;
-        }
-        event.getWorld().getPlayers().forEach(player -> {
+        if (event.getGameRule() != GameRules.NATURAL_HEALTH_REGENERATION) return;
+        boolean enabled = Boolean.parseBoolean(event.getValue());
+        for (Player player : event.getWorld().getPlayers()) {
             if (player.getListeningPluginChannels().contains(NATURAL_REGENERATION_CHANNEL)) {
-                sendNaturalRegeneration(
-                        player,
-                        Boolean.parseBoolean(event.getValue()));
+                sendNaturalRegeneration(player, enabled);
             }
-        });
+        }
     }
 
-    private static void syncNaturalRegeneration(Player player) {
-        sendNaturalRegeneration(
-                player,
-                Boolean.TRUE.equals(
-                        player.getWorld().getGameRuleValue(naturalRegenerationRule())));
+    private void syncNaturalRegeneration(Player player) {
+        sendNaturalRegeneration(player,
+                Boolean.TRUE.equals(player.getWorld().getGameRuleValue(GameRules.NATURAL_HEALTH_REGENERATION)));
     }
 
-    private static void sendNaturalRegeneration(Player player, boolean enabled) {
-        player.sendPluginMessage(
-                plugin(),
-                NATURAL_REGENERATION_CHANNEL,
-                ByteBuffer.allocate(1).put((byte) (enabled ? 1 : 0)).array());
-    }
-
-    private static GameRule<Boolean> naturalRegenerationRule() {
-        return GameRules.NATURAL_HEALTH_REGENERATION;
+    private void sendNaturalRegeneration(Player player, boolean enabled) {
+        player.sendPluginMessage(plugin, NATURAL_REGENERATION_CHANNEL, new byte[] {(byte) (enabled ? 1 : 0)});
     }
 }

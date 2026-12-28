@@ -58,6 +58,7 @@ final class AwardNewDefinitionsRegressionTest {
         customMetrics.addProperty("xp_level", 42);
 
         AwardEvaluator evaluator = new AwardEvaluator(definitions);
+        checkDeepFreezeDefinitions(evaluator);
         Map<String, Double> scores = evaluator.evaluate(stats, customMetrics);
 
         check(scores.get("collect_potato") == 23d, "Absolute Spud read the wrong score");
@@ -92,6 +93,42 @@ final class AwardNewDefinitionsRegressionTest {
                 "a non-numeric XP level was accepted");
     }
 
+    private static void checkDeepFreezeDefinitions(AwardEvaluator evaluator) {
+        JsonObject stats = JsonParser.parseString("""
+                {"stats":{
+                  "minecraft:killed":{
+                    "minecraft:zombie":1, "minecraft:zombie_villager":2, "minecraft:husk":3,
+                    "minecraft:drowned":4, "minecraft:frostbite":5, "minecraft:stray":50
+                  },
+                  "minecraft:mined":{
+                    "minecraft:ice":1, "minecraft:blue_ice":2, "minecraft:packed_ice":3,
+                    "minecraft:frosted_ice":4, "minecraft:brittle_ice":5,
+                    "minecraft:chiseled_packed_ice":6, "minecraft:packed_ice_bricks":7,
+                    "minecraft:packed_ice_brick_slab":30, "minecraft:icicle":40,
+                    "minecraft:ice_crystal":50
+                  },
+                  "minecraft:used":{
+                    "minecraft:stone_bricks":1, "minecraft:packed_ice_bricks":2,
+                    "minecraft:polished_calcite_bricks":3, "minecraft:snow_bricks":4,
+                    "minecraft:packed_ice_brick_slab":11, "minecraft:calcite_stairs":12,
+                    "minecraft:snow_brick_wall":13, "minecraft:snowball":14,
+                    "minecraft:ice_ball":15
+                  }
+                }}
+                """).getAsJsonObject();
+        Map<String, Double> scores = evaluator.evaluate(stats);
+        check(scores.get("kill_zombie") == 15d,
+                "Undead Purger must count Frostbites alongside the existing zombie variants");
+        check(scores.get("mine_ice") == 28d,
+                "Ice Breaker must count the seven blocks in the 26.4.1 ice tag");
+        check(scores.get("place_masonry") == 10d,
+                "Master Mason must count full brick blocks separately from slabs, stairs and walls");
+        check(scores.get("place_slabs") == 11d && scores.get("place_stairs") == 12d
+                        && scores.get("place_wall") == 13d,
+                "the new slab, stair and wall variants must count towards their own awards");
+        check(scores.get("use_snowball") == 14d, "Ice Balls counted as Snowballs");
+    }
+
     private static Map<String, JsonObject> loadSeedRows() throws Exception {
         Map<String, JsonObject> rowsById = new HashMap<>();
         try (var input = AwardNewDefinitionsRegressionTest.class
@@ -102,19 +139,9 @@ final class AwardNewDefinitionsRegressionTest {
             for (var element : rows) {
                 JsonObject row = element.getAsJsonObject();
                 String id = row.get("id").getAsString();
-                if (id.equals("collect_potato")
-                        || id.equals("craft_bricks")
-                        || id.equals("craft_honey_block")
-                        || id.equals("craft_redstone_components")
-                        || id.equals("mine_ground")
-                        || id.equals("mine_lectern")
-                        || id.equals("use_egg")
-                        || id.equals("xp_level")) {
-                    rowsById.put(id, row);
-                }
+                rowsById.put(id, row);
             }
         }
-        check(rowsById.size() == 8, "one or more award definitions are missing");
         return rowsById;
     }
 

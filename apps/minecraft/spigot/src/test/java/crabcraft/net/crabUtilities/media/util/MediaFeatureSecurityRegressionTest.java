@@ -3,6 +3,7 @@ package crabcraft.net.crabUtilities.media.util;
 import crabcraft.net.crabUtilities.CrabUtilities;
 import crabcraft.net.crabUtilities.media.MediaFeature;
 import crabcraft.net.crabUtilities.media.audio.AudioCapacityRegressionAssertions;
+import crabcraft.net.crabUtilities.media.file.MediaConfig;
 import crabcraft.net.crabUtilities.media.source.MediaSourceKind;
 import org.bukkit.configuration.file.YamlConfiguration;
 
@@ -11,10 +12,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Set;
 
 public final class MediaFeatureSecurityRegressionTest {
-  private static final String YOUTUBE_FILTER =
-    "https?:\\/\\/(?:www\\.youtube\\.com\\/watch\\?v=|youtu\\.be\\/).+";
-  private static final String SOUNDCLOUD_FILTER = "https?:\\/\\/soundcloud\\.com\\/[^\\s]+";
-
   public static void main(String[] args) throws Exception {
     verifyProviderMatchesWholeUrl();
     verifyPermissionDefaults();
@@ -25,17 +22,42 @@ public final class MediaFeatureSecurityRegressionTest {
     AudioCapacityRegressionAssertions.verify();
   }
 
-  private static void verifyProviderMatchesWholeUrl() {
-    check(MediaSourceKind.matchesEntireSource("https://www.youtube.com/watch?v=abc", YOUTUBE_FILTER),
+  private static void verifyProviderMatchesWholeUrl() throws Exception {
+    YamlConfiguration yaml = loadMedia();
+    MediaConfig config = MediaConfig.load(yaml);
+    check(MediaSourceKind.classify("https://www.youtube.com/watch?v=abc", config) == MediaSourceKind.YOUTUBE,
       "valid YouTube URLs must remain publicly classifiable");
-    check(MediaSourceKind.matchesEntireSource("https://soundcloud.com/artist/track", SOUNDCLOUD_FILTER),
+    check(MediaSourceKind.classify("https://youtu.be/abc", config) == MediaSourceKind.YOUTUBE,
+      "short YouTube links must remain publicly classifiable");
+    check(MediaSourceKind.classify("https://soundcloud.com/artist/track", config) == MediaSourceKind.SOUNDCLOUD,
       "valid SoundCloud URLs must remain publicly classifiable");
-    check(!MediaSourceKind.matchesEntireSource(
-        "http://127.0.0.1/?next=https://www.youtube.com/watch?v=abc", YOUTUBE_FILTER),
-      "a YouTube-looking substring classified an internal HTTP URL as YouTube");
-    check(!MediaSourceKind.matchesEntireSource(
-        "http://169.254.169.254/https://soundcloud.com/artist/track", SOUNDCLOUD_FILTER),
-      "a SoundCloud-looking substring classified an internal HTTP URL as SoundCloud");
+    check(MediaSourceKind.classify("https://on.soundcloud.com/shared", config) == MediaSourceKind.SOUNDCLOUD,
+      "SoundCloud share links were rejected");
+    check(MediaSourceKind.classify("https://music.youtube.com/watch?v=abc", config) == MediaSourceKind.YOUTUBE,
+      "YouTube Music links were rejected");
+    check(config.discs().cache().equals(new MediaConfig.DiscCache(true, 2048L * 1024 * 1024, 14, 900)),
+      "unexpected disc cache defaults");
+    yaml.set("media.creation.remote.http.filter", ".+");
+    yaml.set("media.creation.remote.youtube.filter", ".+");
+    var legacy = MediaConfig.load(yaml);
+    for (String other : Set.of("https://example.org/track.mp3", "https://www.twitch.tv/someone",
+        "http://127.0.0.1/?next=https://www.youtube.com/watch?v=abc",
+        "http://169.254.169.254/https://soundcloud.com/artist/track", "https://youtube.com.example.org/watch?v=abc")) {
+      check(MediaSourceKind.classify(other, legacy) == null, "old filters allowed another provider");
+    }
+    yaml.set("media.creation.remote.youtube.filter", "[");
+    yaml.set("media.horns.cache.enabled", false);
+    yaml.set("media.discs.cache.enabled", false);
+    yaml.set("media.discs.cache.max-size-mb", 64);
+    yaml.set("media.discs.cache.expire-after-days", 3);
+    yaml.set("media.discs.cache.max-track-duration-minutes", 5);
+    MediaConfig reloaded = MediaConfig.load(yaml);
+    check(MediaSourceKind.classify("https://youtu.be/abc", reloaded) == null,
+      "invalid provider regex granted public creation");
+    check(reloaded.discs().cache().equals(new MediaConfig.DiscCache(false, 64L * 1024 * 1024, 3, 300)),
+      "disc cache settings did not reload");
+    check(reloaded.horns().cacheSize() == 0 && config.horns().cacheSize() == 50,
+      "reload mutated the previous settings or ignored cache disable");
   }
 
   private static void verifyPermissionDefaults() throws Exception {
@@ -50,22 +72,26 @@ public final class MediaFeatureSecurityRegressionTest {
       "YouTube creation must remain public by default");
     check(permissionDefault(pluginYml, "crabutilities.media.create.remote.soundcloud").equals("true"),
       "SoundCloud creation must remain public by default");
-    check(permissionDefault(pluginYml, "crabutilities.media.create.remote.http").equals("op"),
-      "generic HTTP creation must be op-only by default");
+    check(!pluginYml.contains("crabutilities.media.create.remote.http")
+        && !loadMedia().contains("media.creation.remote.http"), "generic HTTP creation is still advertised");
     check(!pluginYml.contains("customdiscs."),
       "legacy permission nodes must not remain public");
     check(!pluginYml.contains("provides: [CustomDiscs]"),
       "Crab Utilities must not advertise the removed standalone plugin identity");
   }
 
-  private static void verifyMessagesAreNotConfigurable() throws Exception {
+  private static YamlConfiguration loadMedia() throws Exception {
     YamlConfiguration config = new YamlConfiguration();
     try (InputStream input = MediaFeatureSecurityRegressionTest.class
       .getClassLoader().getResourceAsStream("modules/media.yml")) {
       check(input != null, "bundled modules/media.yml is missing");
       config.loadFromString(new String(input.readAllBytes(), StandardCharsets.UTF_8));
     }
-    check(!config.contains("media.messages"),
+    return config;
+  }
+
+  private static void verifyMessagesAreNotConfigurable() throws Exception {
+    check(!loadMedia().contains("media.messages"),
       "media messages remain configurable in the bundled config");
   }
 

@@ -74,7 +74,7 @@ public class OfflinePlayerInventoryStore {
     }
 
     private static RegistryOps<Tag> operations() {
-        return RegistryOps.create(NbtOps.INSTANCE, MinecraftServer.getServer().registryAccess());
+        return MinecraftServer.getServer().registryAccess().createSerializationContext(NbtOps.INSTANCE);
     }
 
     private static void requireOffline(UUID playerId) throws IOException {

@@ -12,14 +12,6 @@ sourceSets.main.java.srcDir("${rootDir}/shared/src/main/java")
 
 repositories {
     maven {
-        name = "spigotmc-repo"
-        url = "https://hub.spigotmc.org/nexus/content/repositories/snapshots/"
-    }
-    maven {
-        name = "essentialsx"
-        url = uri("https://repo.essentialsx.net/releases/")
-    }
-    maven {
         name = "papermc"
         url = uri("https://repo.papermc.io/repository/maven-public/")
     }
@@ -46,22 +38,16 @@ repositories {
 }
 
 dependencies {
-    paperweight.paperDevBundle("26.3.build.176-stable")
-    compileOnly("net.essentialsx:EssentialsX:2.20.1") {
-        // EssentialsX 2.20.1 transitively pulls spigot-api:1.20.1 which conflicts
-        // with paper-api:26.3 on the org.spigotmc:spigot-api capability.
-        exclude group: "org.spigotmc", module: "spigot-api"
-    }
-    compileOnly("net.kyori:adventure-text-serializer-legacy:4.17.0")
-    compileOnly("net.kyori:adventure-text-minimessage:4.17.0")
-    compileOnly("de.maxhenkel.voicechat:voicechat-api:2.6.13")
-    testImplementation("de.maxhenkel.voicechat:voicechat-api:2.6.13")
+    paperweight.paperDevBundle(rootProject.paperBundleVersion)
+    compileOnly("de.maxhenkel.voicechat:voicechat-api:2.6.27")
+    testImplementation("de.maxhenkel.voicechat:voicechat-api:2.6.27")
     compileOnly("me.clip:placeholderapi:2.11.6")
     testCompileOnly("me.clip:placeholderapi:2.11.6")
     compileOnly("de.bluecolored:bluemap-api:2.7.7")
-    compileOnly("com.github.retrooper:packetevents-spigot:2.14.0")
-    testCompileOnly("com.github.retrooper:packetevents-spigot:2.14.0")
-    compileOnly("com.nexomc:nexo:1.29.1")
+    def packetEvents = "com.github.retrooper:packetevents-spigot:2.15.1"
+    compileOnly(packetEvents)
+    testCompileOnly(packetEvents)
+    compileOnly("com.nexomc:nexo:1.31.0")
     compileOnly("org.projectlombok:lombok:1.18.46")
     annotationProcessor("org.projectlombok:lombok:1.18.46")
     implementation("redis.clients:jedis:5.1.0")
@@ -72,10 +58,6 @@ shadowJar {
     archiveClassifier.set('')
     archiveVersion.set('')
     addMultiReleaseAttribute.set(false)
-    exclude 'META-INF/versions/9/org/yaml/snakeyaml/internal/Logger*.class'
-    relocate 'redis.clients.jedis', 'crabcraft.net.libs.jedis'
-    relocate 'org.apache.commons.pool2', 'crabcraft.net.libs.pool2'
-    relocate 'org.json', 'crabcraft.net.libs.json'
 }
 
 tasks.jar {
@@ -86,12 +68,13 @@ tasks.build.dependsOn(tasks.shadowJar)
 
 tasks {
     runServer {
-        minecraftVersion("26.3")
-        build(176)
+        minecraftVersion(rootProject.paperMinecraftVersion)
+        build(rootProject.paperBuildNumber.toInteger())
     }
 }
 
 def regressionTests = [
+    blockItemsRegressionTest: 'crabcraft.net.crabUtilities.stats.BlockItemsRegressionTest',
     gameModeCommandRegressionTest: 'crabcraft.net.crabUtilities.gamemode.GameModeCommandRegressionTest',
     afkRegressionTest: 'crabcraft.net.crabUtilities.afk.AfkRegressionTest',
     registeredPlayerDirectoryRegressionTest: 'crabcraft.net.crabUtilities.inventory.RegisteredPlayerDirectoryRegressionTest',
@@ -100,6 +83,7 @@ def regressionTests = [
     inventoryInspectionManagerRegressionTest: 'crabcraft.net.crabUtilities.inventory.InventoryInspectionManagerRegressionTest',
     voiceRelayRegressionTest: 'crabcraft.net.crabUtilities.voicechat.VoiceRelayRegressionTest',
     rosterLifecycleRegressionTest: 'crabcraft.net.crabUtilities.voicechat.RosterLifecycleRegressionTest',
+    redisSubscriptionRegressionTest: 'crabcraft.net.crabUtilities.redis.RedisSubscriptionRegressionTest',
     loginStreakCacheRegressionTest: 'crabcraft.net.crabUtilities.LoginStreakCacheRegressionTest',
     tagCacheRegressionTest: 'crabcraft.net.crabUtilities.tags.TagCacheRegressionTest',
     paperTagServiceRegressionTest: 'crabcraft.net.crabUtilities.tags.PaperTagServiceRegressionTest',
@@ -122,6 +106,7 @@ def regressionTests = [
     nicknamePlaceholderRegressionTest: 'crabcraft.net.crabUtilities.NicknamePlaceholderRegressionTest',
     nicknameSoftDependencyRegressionTest: 'crabcraft.net.crabUtilities.NicknameSoftDependencyRegressionTest',
     playerVisibilityRegressionTest: 'crabcraft.net.crabUtilities.PlayerVisibilityRegressionTest',
+    playerSettingsRegressionTest: 'crabcraft.net.crabUtilities.settings.PlayerSettingsRegressionTest',
     paperVanishRegressionTest: 'crabcraft.net.crabUtilities.PaperVanishRegressionTest',
     lofiVoicechatRegressionTest: 'crabcraft.net.crabUtilities.voicechat.LofiVoicechatRegressionTest',
     staffVoicechatRegressionTest: 'crabcraft.net.crabUtilities.voicechat.StaffVoicechatRegressionTest',
@@ -142,8 +127,13 @@ def regressionTests = [
     customPortalDestinationRegressionTest: 'crabcraft.net.crabUtilities.netherportals.CustomPortalDestinationRegressionTest',
     mediaFeatureSecurityRegressionTest: 'crabcraft.net.crabUtilities.media.util.MediaFeatureSecurityRegressionTest',
     mediaCompatibilityRegressionTest: 'crabcraft.net.crabUtilities.media.MediaCompatibilityRegressionTest',
+    mediaCommandRegressionTest: 'crabcraft.net.crabUtilities.media.command.MediaCommandRegressionTest',
     mediaClearRegressionTest: 'crabcraft.net.crabUtilities.media.item.MediaClearRegressionTest',
+    legacyHornMigrationRegressionTest: 'crabcraft.net.crabUtilities.media.item.LegacyHornMigrationRegressionTest',
     mediaSecurityRegressionTest: 'crabcraft.net.crabUtilities.media.audio.MediaSecurityRegressionTest',
+    mediaPlaybackRegressionTest: 'crabcraft.net.crabUtilities.media.audio.MediaPlaybackRegressionTest',
+    discAudioCacheRegressionTest: 'crabcraft.net.crabUtilities.media.audio.DiscAudioCacheRegressionTest',
+    jukeboxPlaybackRegressionTest: 'crabcraft.net.crabUtilities.media.audio.JukeboxPlaybackRegressionTest',
     literalTitleRegressionTest: 'crabcraft.net.crabUtilities.media.language.LiteralTitleRegressionTest',
     hopperSecurityRegressionTest: 'crabcraft.net.crabUtilities.media.event.HopperSecurityRegressionTest',
     binaryProvisionerRegressionTest: 'crabcraft.net.crabUtilities.media.audio.BinaryProvisionerRegressionTest',
@@ -188,12 +178,18 @@ regressionTests.each { taskName, testClass ->
     }
 }
 
+tasks.named('blockItemsRegressionTest') {
+    args rootProject.file('../../packages/db/seeds/block-items.json').absolutePath
+    if (project.hasProperty('writeBlockItems')) args '--write'
+}
+
 tasks.register('pluginJarContentsRegressionTest') {
     group = 'verification'
     dependsOn tasks.named('shadowJar')
 
     doLast {
         Set<String> expected = new TreeSet<>()
+        expected.addAll(['META-INF/LICENSE', 'META-INF/THIRD_PARTY_NOTICES.md', 'jade/NOTICE'])
         sourceSets.main.output.classesDirs.files.each { root ->
             if (!root.isDirectory()) return
             fileTree(root).matching { include '**/*.class' }.visit { details ->
@@ -203,16 +199,27 @@ tasks.register('pluginJarContentsRegressionTest') {
 
         Set<String> packaged = new HashSet<>()
         File archive = tasks.named('shadowJar').get().archiveFile.get().asFile
+        def metadata = zipTree(archive).matching { include 'plugin.yml' }.singleFile.readLines('UTF-8')
+        if (!metadata.contains("api-version: '26.3'")) {
+            throw new GradleException("Production plugin must retain the supported minimum Paper API")
+        }
+        if (!metadata.contains("version: '${project.version}'".toString())) {
+            throw new GradleException("Production plugin has the wrong CrabUtilities version")
+        }
         zipTree(archive).visit { details ->
-            if (!details.directory && details.relativePath.pathString.endsWith('.class')) {
-                packaged.add(details.relativePath.pathString)
+            if (!details.directory) {
+                String path = details.relativePath.pathString
+                if (path.startsWith('com/google/gson/') || path.startsWith('org/slf4j/')) {
+                    throw new GradleException("Production plugin bundles a Paper library: " + path)
+                }
+                packaged.add(path)
             }
         }
 
         Set<String> missing = expected.findAll { !packaged.contains(it) }
         if (!missing.isEmpty()) {
             throw new GradleException(
-                "Production plugin JAR is missing compiled classes: " + missing.join(', '))
+                "Production plugin JAR is missing classes or notices: " + missing.join(', '))
         }
     }
 }
@@ -241,14 +248,29 @@ processResources {
     }
 }
 
+// The CLI tools need Paper's resolved libraries, including its version of Gson.
+def paperToolClasspath = sourceSets.main.output + sourceSets.main.compileClasspath
+
 // One-off verified-history import. Preview by default; run against a stopped server.
 tasks.register('eatingHistory', JavaExec) {
     dependsOn tasks.named('classes')
-    classpath = sourceSets.main.runtimeClasspath + sourceSets.main.compileClasspath
+    classpath = paperToolClasspath
     mainClass.set('crabcraft.net.crabUtilities.awards.EatingHistoryImport')
     doFirst {
         args(project.property('world'), project.property('history'))
         if (project.hasProperty('applyHistory')) args('--apply')
         else if (project.hasProperty('exportHistory')) args('--export')
+    }
+}
+
+// Preview by default. Optional output contains only replacement files for a stopped world.
+tasks.register('migrateHorns', JavaExec) {
+    group = 'application'
+    dependsOn tasks.named('classes')
+    classpath = paperToolClasspath
+    mainClass.set('crabcraft.net.crabUtilities.media.item.LegacyHornMigration')
+    doFirst {
+        args(rootProject.file(project.property('world')))
+        if (project.hasProperty('hornOutput')) args(rootProject.file(project.property('hornOutput')))
     }
 }

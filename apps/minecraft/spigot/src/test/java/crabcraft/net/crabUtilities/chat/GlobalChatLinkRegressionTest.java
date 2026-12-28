@@ -33,6 +33,17 @@ final class GlobalChatLinkRegressionTest {
         checkOpenUrl(clicks.get(2), "HTTP://example.org/path");
 
         checkMentionAliases();
+        checkNoMentionSkipsLookup();
+    }
+
+    private static void checkNoMentionSkipsLookup() {
+        // No Bukkit server is installed. Even asking for online players would fail here.
+        var processor = new MentionProcessor(true, "@", Component::text, player -> false);
+        var input = SafeChatMiniMessage.deserialize("just a <gold>normal</gold> chat message");
+        var result = processor.process(input, UUID.randomUUID());
+        check(result.message() == input && result.mentioned().isEmpty(), "ordinary message changed");
+        var plain = Component.text("plain chat");
+        check(GlobalChatService.linkifyUrls(plain) == plain, "plain chat was rebuilt");
     }
 
     private static List<ClickEvent> clickEvents(Component component) {

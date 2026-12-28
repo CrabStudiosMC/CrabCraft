@@ -432,11 +432,9 @@ export default class AdminCommand extends SlashCommand {
           break;
 
         case "season_access":
-          // Deliberately a normal message (not Components V2): the text
-          // renders full width and the event link unfurls into its card.
           await textChannel.send({
-            ...buildSeasonAccessMessage(),
-            // Ping @everyone, but render the role mentions without pinging.
+            ...buildSeasonAccessMessage(config.CURRENT_SEASON_ROLE_ID),
+            // Ping @everyone, but render the season role without pinging it.
             allowedMentions: { parse: ["everyone"] },
           });
           label = "Season access panel";

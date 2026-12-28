@@ -9,6 +9,7 @@ import {
 import { colorDistanceLab, hexToRgb, interpolateOklchValues, srgbToOklab } from "../src/lib/colors";
 import blocks from "../src/data/blocks.json";
 import blockTextureContrast from "../src/data/blockTextureContrast.json";
+import { isBlockAllowedForPresets, type BlockGradientPresetId } from "../src/lib/blockGradientPresets";
 import {
   normaliseBlockGradientShareState,
   type BlockGradientShareState,
@@ -201,6 +202,32 @@ describe("findClosestBlockAtRank", () => {
   });
 });
 
+describe("Deep Freeze building materials", () => {
+  const calcite = ["calcite_pillar", "polished_calcite", "polished_calcite_bricks"];
+  const packedIce = ["chiseled_packed_ice", "packed_ice_bricks"];
+  const opaque = [...calcite, ...packedIce, "chiseled_soulshale", "snow_bricks"].sort();
+  const ids = [...opaque, "brittle_ice"].sort();
+  const additions = palette.filter((block) => ids.includes(block.id));
+  const allowed = (...presets: BlockGradientPresetId[]) => additions
+    .filter((block) => isBlockAllowedForPresets(block, presets))
+    .map((block) => block.id)
+    .sort();
+
+  test("offers the full cubes with their own face previews", () => {
+    expect(allowed("survival")).toEqual(ids);
+    for (const block of additions) expect(block.texture).toBe(`crabcraft/${block.id}`);
+    expect(blocks.some(({ id }) => id === "ice_crystal" || id === "icicle")).toBe(false);
+  });
+
+  test("filters brittle ice separately from opaque packed ice masonry", () => {
+    expect(allowed("no_transparent")).toEqual(opaque);
+    expect(allowed("no_silk_touch")).toEqual(opaque);
+    expect(allowed("renewable")).toEqual(["brittle_ice", ...packedIce, "snow_bricks"]);
+    expect(allowed("bulk_building")).toEqual([...calcite, "snow_bricks"]);
+    expect(allowed("renewable", "bulk_building")).toEqual(["snow_bricks"]);
+  });
+});
+
 describe("Block Gradient shares", () => {
   const state: BlockGradientShareState = {
     start: {
@@ -223,6 +250,18 @@ describe("Block Gradient shares", () => {
 
   test("normalises a complete recipe for storage", () => {
     expect(normaliseBlockGradientShareState(state)).toEqual(state);
+  });
+
+  test("resolves Deep Freeze endpoints and exclusions using catalogue colours", () => {
+    const shared = normaliseBlockGradientShareState({
+      ...state,
+      start: { ...state.start, blockId: "polished_calcite" },
+      end: { ...state.start, blockId: "packed_ice_bricks" },
+      excludedIds: ["calcite_pillar"],
+    });
+    expect(shared?.start.color).toBe(palette.find((b) => b.id === "polished_calcite")!.color);
+    expect(shared?.end.color).toBe(palette.find((b) => b.id === "packed_ice_bricks")!.color);
+    expect(shared?.excludedIds).toEqual(["calcite_pillar"]);
   });
 
   test("rejects invalid bounds, blocks, and presets", () => {

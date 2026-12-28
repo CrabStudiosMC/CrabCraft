@@ -1,8 +1,9 @@
 package crabcraft.net.crabUtilities.media.audio;
 
+import com.google.common.base.Supplier;
+import com.google.common.base.Suppliers;
 import crabcraft.net.crabUtilities.media.MediaFeature;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -14,21 +15,28 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileTime;
+import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.HexFormat;
-import java.util.concurrent.TimeUnit;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
+import java.util.zip.ZipInputStream;
 
-/**
- * Resolves usable yt-dlp and ffmpeg binaries. Per binary, in order:
- * configured path -> binary on PATH -> auto-downloaded static build -> unavailable.
- */
+/** Find operator-managed media tools first, then install verified binaries in the plugin directory. */
 public final class BinaryProvisioner {
+  private static final String DENO_RELEASE = "https://github.com/denoland/deno/releases/download/v2.9.10/";
+  // From deno-<arch>-unknown-linux-gnu.sha256sum. Verify the executable on install and every restart.
+  private static final String DENO_SHA256_AMD64 =
+    "33a65bff89cc744cdd766078f37b5076e0b1f3b1b3b0c18d1ef1c0025c0638c2";
+  private static final String DENO_SHA256_ARM64 =
+    "a72e11920836981a83b020911a006e95c6c61c68bbb5314f48a48c3312b9fba5";
+  private static final Pattern DENO_VERSION = Pattern.compile("^deno (\\d{1,6})\\.(\\d{1,6})\\.\\d+\\b");
   private static final String YT_DLP_LATEST_RELEASE =
     "https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
-  private static final String YT_DLP_ASSET = "yt-dlp_linux";
   private static final String YT_DLP_CHECKSUMS = "SHA2-256SUMS";
   private static final int MAX_CHECKSUM_BYTES = 64 * 1024;
   private static final long MAX_BINARY_BYTES = 256L * 1024 * 1024;
@@ -41,142 +49,151 @@ public final class BinaryProvisioner {
   private static final String FFMPEG_SHA256_ARM64 =
     "6bb182d0d75d23028db82e9e4f723ca69b853d055698486e6984ddb2c06fb8ce";
 
-  private final String ytDlpPath;
+  private static final Platform PLATFORM = platform(System.getProperty("os.name", ""), System.getProperty("os.arch", ""));
+
+  private enum Tool {
+    FFMPEG("ffmpeg", "-version"), YT_DLP("yt-dlp", "--version"), DENO("deno", "--version");
+
+    final String command;
+    final String versionFlag;
+
+    Tool(String command, String versionFlag) {
+      this.command = command;
+      this.versionFlag = versionFlag;
+    }
+  }
+
+  /** Both pipelines share a single Deno check, even when a lookup races startup. */
+  record Extractor(String path, Supplier<String> automaticRuntime) {
+    Extractor {
+      automaticRuntime = Suppliers.memoize(automaticRuntime);
+    }
+
+    String runtime(String setting) {
+      return setting.isBlank() || setting.equalsIgnoreCase("auto") ? automaticRuntime.get() : setting;
+    }
+  }
+
+  private final Extractor extractor;
   private final String ffmpegPath;
-  private final boolean ready;
+  private final Path bin;
+  private String cachedDigest;
 
   public BinaryProvisioner() {
-    File binDir = new File(MediaFeature.get().getDataFolder(), "bin");
-    if (!binDir.exists() && !binDir.mkdirs()) {
-      MediaFeature.warn("Failed to create bin directory {}", binDir.getAbsolutePath());
-    }
-    this.ytDlpPath = resolveYtDlp(MediaFeature.get().getMediaConfig().getYtDlpPath(), binDir);
-    this.ffmpegPath = resolveFfmpeg(MediaFeature.get().getMediaConfig().getFfmpegPath(), binDir);
-    this.ready = ytDlpPath != null && ffmpegPath != null;
-    if (ready) {
-      MediaFeature.info("Audio binaries ready (yt-dlp={}, ffmpeg={})", ytDlpPath, ffmpegPath);
+    var feature = MediaFeature.get();
+    var settings = feature.getMediaConfig().providers();
+    bin = feature.getDataFolder().toPath().resolve("bin");
+    ffmpegPath = resolve(Tool.FFMPEG, settings.ffmpegPath());
+    String ytDlpPath = ffmpegPath == null ? null : resolve(Tool.YT_DLP, settings.ytDlpPath());
+    extractor = ytDlpPath == null ? null : new Extractor(ytDlpPath, this::resolveDeno);
+    if (ffmpegPath == null) {
+      MediaFeature.error("Media playback needs FFmpeg. Check media.providers.ffmpeg-path in modules/media.yml.");
+    } else if (ytDlpPath == null) {
+      MediaFeature.warn("Only cached tracks and direct audio files can play. Check media.providers.yt-dlp-path in modules/media.yml.");
     } else {
-      MediaFeature.error("Crab Utilities media playback needs yt-dlp and ffmpeg but could not "
-        + "find/provision them (yt-dlp={}, ffmpeg={}). Install them on PATH or set "
-        + "media.providers.yt-dlp-path / media.providers.ffmpeg-path in modules/media.yml.",
-        ytDlpPath, ffmpegPath);
+      MediaFeature.info("Audio binaries ready (yt-dlp={}, ffmpeg={})", ytDlpPath, ffmpegPath);
     }
   }
 
-  public boolean isReady() { return ready; }
-  public String getYtDlpPath() { return ytDlpPath; }
+  Extractor extractor() { return extractor; }
+  public String getYtDlpPath() { return extractor == null ? null : extractor.path(); }
   public String getFfmpegPath() { return ffmpegPath; }
 
-  private String resolveYtDlp(String configPath, File binDir) {
-    if (isExplicit(configPath)) return verify(configPath, "--version") ? configPath : null;
-    if (verify("yt-dlp", "--version")) return "yt-dlp";
-    if (isAuto(configPath)) {
-      File out = new File(binDir, "yt-dlp");
-      File checksum = new File(binDir, "yt-dlp.sha256");
-      String storedSha256 = readStoredSha256(checksum.toPath());
-      if (storedSha256 != null
-        && hasSha256(out.toPath(), storedSha256)
-        && verify(out.getAbsolutePath(), "--version")) {
-        return out.getAbsolutePath();
-      }
-      if (out.isFile() || checksum.isFile()) {
-        MediaFeature.warn("Removing unverified cached binary {}", out.getAbsolutePath());
-        try { Files.deleteIfExists(out.toPath()); } catch (Exception ignored) {}
-        try { Files.deleteIfExists(checksum.toPath()); } catch (Exception ignored) {}
-      }
-
-      Download download = latestYtDlpDownload();
-      if (download != null
-        && downloadTo(download.url(), out, download.sha256())
-        && out.setExecutable(true)
-        && verify(out.getAbsolutePath(), "--version")
-        && storeSha256(checksum.toPath(), download.sha256())) {
-        return out.getAbsolutePath();
-      }
+  private String resolveDeno() {
+    String path = resolve(Tool.DENO, "auto");
+    if (path == null) {
+      MediaFeature.warn("Deno unavailable. For YouTube, install Deno 2.3+ or configure media.providers.yt-dlp-js-runtime.");
+      return "";
     }
-    return null;
+    MediaFeature.info("YouTube JavaScript runtime ready (Deno: {})", path);
+    return path.equals("deno") ? "deno" : "deno:" + path;
   }
 
-  private String resolveFfmpeg(String configPath, File binDir) {
-    if (isExplicit(configPath)) return verify(configPath, "-version") ? configPath : null;
-    if (verify("ffmpeg", "-version")) return "ffmpeg";
-    if (isAuto(configPath)) {
-      File out = new File(binDir, "ffmpeg");
-      Download download = ffmpegDownload();
-      if (download == null) return null;
-      if (verifiedDownloadedBinary(out, download.sha256(), "-version")) return out.getAbsolutePath();
-      if (downloadTo(download.url(), out, download.sha256())
-        && out.setExecutable(true)
-        && verify(out.getAbsolutePath(), "-version"))
-        return out.getAbsolutePath();
+  private String resolve(Tool tool, String setting) {
+    boolean auto = "auto".equalsIgnoreCase(setting);
+    if (!auto && !setting.isBlank()) return verify(setting, tool) ? setting : null;
+    if (verify(tool.command, tool)) return tool.command;
+    if (!auto || PLATFORM == null || Thread.currentThread().isInterrupted()) return null;
+
+    Path path = bin.resolve(tool.command).toAbsolutePath();
+    Download pinned = switch (tool) {
+      case DENO -> PLATFORM.deno();
+      case FFMPEG -> PLATFORM.ffmpeg();
+      case YT_DLP -> null;
+    };
+    String expected = pinned == null ? readStoredSha256(bin.resolve("yt-dlp.sha256")) : pinned.sha256();
+    if (expected != null && hasSha256(path, expected) && verify(path.toString(), tool)) {
+      if (tool == Tool.YT_DLP) cachedDigest = expected;
+      return path.toString();
     }
-    return null;
+    Download download = pinned == null ? latestYtDlpDownload() : pinned;
+    if (download == null || !install(download, path, tool)) return null;
+    if (tool == Tool.YT_DLP) storeSha256(bin.resolve("yt-dlp.sha256"), download.sha256());
+    return path.toString();
   }
 
-  private boolean verifiedDownloadedBinary(File file, String expectedSha256, String versionFlag) {
-    if (!file.isFile()) return false;
-    if (hasSha256(file.toPath(), expectedSha256)
-      && verify(file.getAbsolutePath(), versionFlag)) return true;
-
-    MediaFeature.warn("Removing unverified cached binary {}", file.getAbsolutePath());
-    try { Files.deleteIfExists(file.toPath()); } catch (Exception ignored) {}
-    return false;
-  }
-
-  private static Download ffmpegDownload() {
-    String os = System.getProperty("os.name", "").toLowerCase();
-    String arch = System.getProperty("os.arch", "").toLowerCase();
-    if (!os.contains("linux")) return null;
-    if (arch.equals("aarch64") || arch.equals("arm64")) {
-      return new Download(FFMPEG_URL_ARM64, FFMPEG_SHA256_ARM64);
-    }
-    if (arch.equals("amd64") || arch.equals("x86_64")) {
-      return new Download(FFMPEG_URL_AMD64, FFMPEG_SHA256_AMD64);
-    }
-    return null;
-  }
-
-  private record Download(String url, String sha256) {}
-
-  private Download latestYtDlpDownload() {
-    String checksumsUrl = YT_DLP_LATEST_RELEASE + YT_DLP_CHECKSUMS;
+  /** Check at startup, after playback is ready. Never replace PATH or administrator-managed tools. */
+  void refreshCachedExtractor() {
+    if (cachedDigest == null) return;
+    Path checksum = bin.resolve("yt-dlp.sha256");
+    long now = System.currentTimeMillis();
     try {
-      HttpClient client = httpClient();
-      HttpRequest request = HttpRequest.newBuilder().uri(URI.create(checksumsUrl))
-        .timeout(Duration.ofSeconds(30))
-        .header("Accept", "application/octet-stream")
-        .header("User-Agent", "CrabUtilities")
-        .GET().build();
-      HttpResponse<InputStream> response = client.send(
-        request, HttpResponse.BodyHandlers.ofInputStream());
-      if (response.statusCode() != 200) {
-        response.body().close();
-        MediaFeature.warn("Could not fetch latest yt-dlp checksums (HTTP {})",
-          response.statusCode());
-        return null;
+      if (now - Files.getLastModifiedTime(checksum).toMillis() < Duration.ofDays(1).toMillis()) return;
+      Download latest = latestYtDlpDownload();
+      if (latest == null) return;
+      if (latest.sha256().equals(cachedDigest)) {
+        Files.setLastModifiedTime(checksum, FileTime.fromMillis(now));
+      } else if (install(latest, Path.of(getYtDlpPath()), Tool.YT_DLP)) {
+        storeSha256(checksum, latest.sha256());
+        MediaFeature.info("Updated the managed yt-dlp binary");
       }
-      String checksums;
-      try (InputStream in = response.body()) {
-        byte[] bytes = in.readNBytes(MAX_CHECKSUM_BYTES + 1);
-        if (bytes.length > MAX_CHECKSUM_BYTES) {
-          MediaFeature.warn("Latest yt-dlp checksum file exceeds 64 KiB");
-          return null;
+    } catch (IOException e) {
+      MediaFeature.warn("Could not check the managed yt-dlp release: {}", e.getMessage());
+    }
+  }
+
+  record Download(String url, String sha256) {
+    boolean copyTo(InputStream source, OutputStream target) throws IOException {
+      if (!url.endsWith(".zip")) return copyVerified(source, target, sha256);
+      // Only the Deno releases are zipped. No archive-supplied path ever reaches the filesystem.
+      try (var archive = new ZipInputStream(source)) {
+        var entry = archive.getNextEntry();
+        if (entry == null || !"deno".equals(entry.getName()) || entry.getSize() > MAX_BINARY_BYTES) {
+          throw new IOException("unexpected Deno archive");
         }
-        checksums = new String(bytes, StandardCharsets.UTF_8);
+        return copyVerified(archive, target, sha256) && archive.getNextEntry() == null;
       }
-      String sha256 = publishedSha256(checksums, YT_DLP_ASSET);
-      if (sha256 == null) {
-        MediaFeature.warn("Latest yt-dlp release has no valid checksum for {}", YT_DLP_ASSET);
-        return null;
-      }
-      return new Download(YT_DLP_LATEST_RELEASE + YT_DLP_ASSET, sha256);
+    }
+  }
+
+  record Platform(String ytDlpAsset, Download ffmpeg, Download deno) {}
+
+  static Platform platform(String os, String arch) {
+    if (!os.equalsIgnoreCase("linux")) return null;
+    return switch (arch.toLowerCase(Locale.ROOT)) {
+      case "amd64", "x86_64" -> new Platform("yt-dlp_linux", new Download(FFMPEG_URL_AMD64, FFMPEG_SHA256_AMD64),
+        new Download(DENO_RELEASE + "deno-x86_64-unknown-linux-gnu.zip", DENO_SHA256_AMD64));
+      case "aarch64", "arm64" -> new Platform("yt-dlp_linux_aarch64", new Download(FFMPEG_URL_ARM64, FFMPEG_SHA256_ARM64),
+        new Download(DENO_RELEASE + "deno-aarch64-unknown-linux-gnu.zip", DENO_SHA256_ARM64));
+      default -> null;
+    };
+  }
+
+  private static Download latestYtDlpDownload() {
+    String asset = PLATFORM.ytDlpAsset();
+    try (HttpClient client = httpClient();
+         InputStream input = fetch(client, YT_DLP_LATEST_RELEASE + YT_DLP_CHECKSUMS, Duration.ofSeconds(30))) {
+      byte[] bytes = input.readNBytes(MAX_CHECKSUM_BYTES + 1);
+      if (bytes.length > MAX_CHECKSUM_BYTES) throw new IOException("checksum file exceeds 64 KiB");
+      String sha256 = publishedSha256(new String(bytes, StandardCharsets.UTF_8), asset);
+      if (sha256 == null) throw new IOException("missing checksum for " + asset);
+      return new Download(YT_DLP_LATEST_RELEASE + asset, sha256);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-      return null;
-    } catch (Exception e) {
+    } catch (IOException e) {
       MediaFeature.warn("Could not resolve latest yt-dlp release: {}", e.getMessage());
-      return null;
     }
+    return null;
   }
 
   static String publishedSha256(String checksums, String assetName) {
@@ -203,110 +220,82 @@ public final class BinaryProvisioner {
     }
   }
 
-  private static boolean storeSha256(Path file, String sha256) {
+  private static void storeSha256(Path file, String sha256) {
     try {
-      Files.writeString(file, sha256 + System.lineSeparator(), StandardCharsets.UTF_8,
-        StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-      return true;
+      Files.writeString(file, sha256 + System.lineSeparator(), StandardCharsets.UTF_8);
     } catch (IOException e) {
       MediaFeature.warn("Could not store yt-dlp checksum: {}", e.getMessage());
-      return false;
     }
   }
 
-  private static boolean isExplicit(String p) {
-    return p != null && !p.isBlank() && !p.equalsIgnoreCase("auto");
+  static final int SELF_EXTRACT_ATTEMPTS = 3;
+
+  /** Only PyInstaller unpacking failures are transient. Provider errors must not multiply requests. */
+  static boolean isSelfExtractionError(String output) {
+    return output != null && output.contains("Failed to extract")
+      && (output.contains("PYI-") || output.contains("_wrapper.abi3"));
   }
 
-  private static boolean isAuto(String p) {
-    // blank means "PATH only, no auto-download"; only null or "auto" auto-provision.
-    return p == null || p.equalsIgnoreCase("auto");
+  static boolean supportedDeno(String output) {
+    var version = DENO_VERSION.matcher(output);
+    if (!version.find()) return false;
+    int major = Integer.parseInt(version.group(1));
+    return major > 2 || major == 2 && Integer.parseInt(version.group(2)) >= 3;
   }
 
-  private boolean verify(String path, String versionFlag) {
+  private static boolean verify(String path, Tool tool) {
     for (int attempt = 1; attempt <= SELF_EXTRACT_ATTEMPTS; attempt++) {
       try {
-        Process p = new ProcessBuilder(path, versionFlag).redirectErrorStream(true).start();
-        boolean done = p.waitFor(10, TimeUnit.SECONDS);
-        if (!done) { p.destroyForcibly(); return false; }
-        String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        if (p.exitValue() == 0) return true;
-        // yt-dlp's onefile build sometimes fails to self-extract on a cold run; retry before giving up.
-        if (!isSelfExtractionError(output) || attempt == SELF_EXTRACT_ATTEMPTS) return false;
+        var result = MediaProcess.run(List.of(path, tool.versionFlag), 10);
+        if (result.exitCode() == 0) {
+          return tool != Tool.DENO || supportedDeno(new String(result.output(), StandardCharsets.UTF_8));
+        }
+        if (!isSelfExtractionError(result.error()) || attempt == SELF_EXTRACT_ATTEMPTS) return false;
         Thread.sleep(200L * attempt);
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
         return false;
-      } catch (Exception e) {
+      } catch (IOException e) {
         return false;
       }
     }
     return false;
   }
 
-  /**
-   * The {@code yt-dlp_linux} PyInstaller onefile build unpacks its bundled native libraries into a
-   * temp dir on every run and occasionally fails to do so on a cold invocation (exit 255,
-   * {@code [PYI-...:ERROR] Failed to extract .../curl_cffi/_wrapper.abi3.so: decompression resulted
-   * in return code -1}). A retry moments later succeeds, so callers re-run the command a few times.
-   */
-  static final int SELF_EXTRACT_ATTEMPTS = 3;
-
-  /** True if process output is a yt-dlp/PyInstaller self-extraction failure (transient, retryable). */
-  static boolean isSelfExtractionError(String output) {
-    if (output == null) return false;
-    return output.contains("Failed to extract")
-      || output.contains("PYI-")
-      || output.contains("_wrapper.abi3");
+  private static InputStream fetch(HttpClient client, String url, Duration timeout)
+      throws IOException, InterruptedException {
+    var request = HttpRequest.newBuilder(URI.create(url)).timeout(timeout)
+      .header("Accept", "application/octet-stream")
+      .header("User-Agent", "CrabUtilities").build();
+    var response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+    if (response.statusCode() == 200) return response.body();
+    response.body().close();
+    throw new IOException("HTTP " + response.statusCode());
   }
 
-  private boolean downloadTo(String url, File out, String expectedSha256) {
-    MediaFeature.info("Downloading {} ...", url);
-    Path tmp = out.toPath().resolveSibling(out.getName() + ".tmp");
-    try {
-      HttpClient client = httpClient();
-      HttpRequest req = HttpRequest.newBuilder().uri(URI.create(url))
-        .timeout(Duration.ofMinutes(5))
-        .header("Accept", "application/octet-stream")
-        .header("User-Agent", "CrabUtilities")
-        .GET().build();
-      HttpResponse<InputStream> resp = client.send(req, HttpResponse.BodyHandlers.ofInputStream());
-      if (resp.statusCode() != 200) {
-        MediaFeature.warn("Download failed (HTTP {}): {}", resp.statusCode(), url);
-        resp.body().close();
-        return false;
+  /** Check the digest and run the staged binary before atomically replacing a working copy. */
+  private static boolean install(Download download, Path target, Tool tool) {
+    Path tmp = null;
+    try (HttpClient client = httpClient()) {
+      Files.createDirectories(target.getParent());
+      tmp = Files.createTempFile(target.getParent(), target.getFileName().toString(), ".tmp");
+      try (var input = fetch(client, download.url(), Duration.ofMinutes(5));
+           var file = Files.newOutputStream(tmp)) {
+        if (!download.copyTo(input, file)) throw new IOException("SHA-256 mismatch");
       }
-      long contentLength = resp.headers().firstValueAsLong("Content-Length").orElse(-1L);
-      if (contentLength > MAX_BINARY_BYTES) {
-        MediaFeature.warn("Downloaded binary is too large: {}", url);
-        resp.body().close();
-        return false;
+      if (!tmp.toFile().setExecutable(true) || !verify(tmp.toString(), tool)) {
+        throw new IOException("version check failed");
       }
-      try (InputStream in = resp.body(); OutputStream o = Files.newOutputStream(tmp)) {
-        byte[] buffer = new byte[8192];
-        long downloaded = 0L;
-        int read;
-        while ((read = in.read(buffer)) >= 0) {
-          if (read == 0) continue;
-          downloaded += read;
-          if (downloaded > MAX_BINARY_BYTES) {
-            throw new IOException("downloaded binary exceeds 256 MiB");
-          }
-          o.write(buffer, 0, read);
-        }
-      }
-      if (!hasSha256(tmp, expectedSha256)) {
-        MediaFeature.warn("Downloaded binary failed SHA-256 verification: {}", url);
-        Files.deleteIfExists(tmp);
-        return false;
-      }
-      Files.move(tmp, out.toPath(), StandardCopyOption.REPLACE_EXISTING);
+      Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
       return true;
-    } catch (Exception e) {
-      MediaFeature.warn("Download error for {}: {}", url, e.getMessage());
-      try { Files.deleteIfExists(tmp); } catch (Exception ignored) {}
-      return false;
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    } catch (IOException e) {
+      MediaFeature.warn("Could not install {}: {}", target.getFileName(), e.getMessage());
+    } finally {
+      if (tmp != null) try { Files.deleteIfExists(tmp); } catch (IOException ignored) {}
     }
+    return false;
   }
 
   private static HttpClient httpClient() {
@@ -318,15 +307,26 @@ public final class BinaryProvisioner {
 
   static boolean hasSha256(Path file, String expectedSha256) {
     try (InputStream in = Files.newInputStream(file)) {
-      MessageDigest digest = MessageDigest.getInstance("SHA-256");
-      byte[] buffer = new byte[8192];
-      int read;
-      while ((read = in.read(buffer)) >= 0) {
-        if (read > 0) digest.update(buffer, 0, read);
-      }
-      return HexFormat.of().formatHex(digest.digest()).equalsIgnoreCase(expectedSha256);
-    } catch (IOException | NoSuchAlgorithmException e) {
+      return copyVerified(in, OutputStream.nullOutputStream(), expectedSha256);
+    } catch (IOException e) {
       return false;
+    }
+  }
+
+  static boolean copyVerified(InputStream source, OutputStream target, String digest) throws IOException {
+    try {
+      var input = new DigestInputStream(source, MessageDigest.getInstance("SHA-256"));
+      byte[] buffer = new byte[32 * 1024];
+      long size = 0;
+      int read;
+      while ((read = input.read(buffer)) != -1) {
+        size += read;
+        if (size > MAX_BINARY_BYTES) throw new IOException("binary exceeds 256 MiB");
+        target.write(buffer, 0, read);
+      }
+      return HexFormat.of().formatHex(input.getMessageDigest().digest()).equalsIgnoreCase(digest);
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
     }
   }
 }

@@ -9,7 +9,7 @@ import io.papermc.paper.datacomponent.item.CustomModelData;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
 import io.papermc.paper.registry.keys.InstrumentKeys;
-import io.papermc.paper.registry.keys.SoundEventKeys;
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -33,13 +33,11 @@ public final class PlayableItemWriter {
     int range
   ) {
     MediaFeature feature = MediaFeature.get();
-    MediaSourceKind sourceKind = authorisedSource(player, source);
-    if (sourceKind == null) return;
     if (!RemoteMediaSecurity.isValidDiscSettings(
       volume,
       range,
-      feature.getMediaConfig().getDiscRangeMin(),
-      feature.getMediaConfig().getDiscRangeMax()
+      feature.getMediaConfig().discs().min(),
+      feature.getMediaConfig().discs().max()
     )) {
       reject(player, "error.command.invalid-settings");
       return;
@@ -51,23 +49,30 @@ public final class PlayableItemWriter {
     if (!hasName(player, name, "error.command.disc-name-empty")) return;
 
     ItemStack held = player.getInventory().getItemInMainHand();
+    // A name, range or volume edit keeps the source and model already on the item.
+    int model = 0;
+    if (MediaItemCodec.isDisc(held) && MediaItemCodec.readDisc(held).source().equals(source)) {
+      if (!canModify(player)) return;
+    } else {
+      MediaSourceKind kind = authorisedSource(player, source);
+      if (kind == null) return;
+      model = feature.getMediaConfig().rules().get(kind).model();
+    }
     ItemMeta meta = MediaItemCodec.requireMeta(held);
     decorate(meta, name);
     MediaItemCodec.writeDisc(meta, source, name, volume, range);
     held.setItemMeta(meta);
 
-    int model = sourceKind.itemModel(feature.getMediaConfig());
     if (model != 0) {
       held.setData(DataComponentTypes.CUSTOM_MODEL_DATA,
         CustomModelData.customModelData().addFloat(model).build());
     }
-    describeDisc(player, name, source, volume, range);
+    describe(player, "command.create.messages.", name, source, volume, range);
   }
 
   @SuppressWarnings("UnstableApiUsage")
   public static void writeHorn(Player player, String source, String name, float volume) {
     MediaFeature feature = MediaFeature.get();
-    if (authorisedSource(player, source) == null) return;
     if (!RemoteMediaSecurity.isValidVolume(volume)) {
       reject(player, "error.command.invalid-settings");
       return;
@@ -79,6 +84,9 @@ public final class PlayableItemWriter {
     if (!hasName(player, name, "error.command.horn-name-empty")) return;
 
     ItemStack held = player.getInventory().getItemInMainHand();
+    if (MediaItemCodec.isHorn(held) && MediaItemCodec.readHorn(held).source().equals(source)) {
+      if (!canModify(player)) return;
+    } else if (authorisedSource(player, source) == null) return;
     String originalInstrument = originalInstrument(held);
     ItemMeta meta = MediaItemCodec.requireMeta(held);
     decorate(meta, name);
@@ -86,20 +94,21 @@ public final class PlayableItemWriter {
     held.setItemMeta(meta);
 
     String title = shortened(name);
-    float duration = Math.max(1, feature.getMediaConfig().getHornMaxLengthSeconds());
+    float duration = Math.max(1, feature.getMediaConfig().horns().maxSeconds());
     held.setData(DataComponentTypes.INSTRUMENT, MusicInstrument.create(factory -> factory.empty()
-      .soundEvent(SoundEventKeys.INTENTIONALLY_EMPTY)
+      // Inline, zero-range event. Minecraft 26.4 removed the old registered silent sound.
+      .soundEvent(sound -> sound.empty().location(Key.key(MediaItemCodec.SILENT_HORN_SOUND)).fixedRange(0f))
       .duration(duration)
       .range(16f)
       .description(Component.text(title))));
 
-    describeHorn(player, name, source, volume);
+    describe(player, "command.horn.create.messages.", name, source, volume, 0);
     prewarmHorn(player, source, volume);
   }
 
   @SuppressWarnings("UnstableApiUsage")
   public static void clearDisc(Player player) {
-    if (!canClear(player)) return;
+    if (!canModify(player)) return;
     ItemStack held = player.getInventory().getItemInMainHand();
     if (!MediaItemCodec.isMusicDiscHeld(player) || !MediaItemCodec.isDisc(held)) {
       reject(player, "command.clear.messages.error.not-media-disc");
@@ -116,7 +125,7 @@ public final class PlayableItemWriter {
 
   @SuppressWarnings("UnstableApiUsage")
   public static void clearHorn(Player player) {
-    if (!canClear(player)) return;
+    if (!canModify(player)) return;
     ItemStack held = player.getInventory().getItemInMainHand();
     if (!MediaItemCodec.isHorn(held)) {
       reject(player, "command.horn.clear.messages.error.not-media-horn");
@@ -139,6 +148,10 @@ public final class PlayableItemWriter {
     }
     MediaFeature feature = MediaFeature.get();
     MediaSourceKind kind = MediaSourceKind.classify(source, feature.getMediaConfig());
+    if (kind == null) {
+      reject(player, "error.command.unsupported-source");
+      return null;
+    }
     if (!RemoteMediaSecurity.canCreate(player::hasPermission, kind)) {
       reject(player, "error.command.no-permission");
       return null;
@@ -179,7 +192,7 @@ public final class PlayableItemWriter {
     return instrument != null ? instrument : instruments.getOrThrow(InstrumentKeys.PONDER_GOAT_HORN);
   }
 
-  private static boolean canClear(Player player) {
+  private static boolean canModify(Player player) {
     if (player.hasPermission("crabutilities.media.create")) return true;
     reject(player, "error.command.no-permission");
     return false;
@@ -189,43 +202,22 @@ public final class PlayableItemWriter {
     return name.length() <= 32 ? name : name.substring(0, 32) + "...";
   }
 
-  private static void describeDisc(
-    Player player,
-    String name,
-    String source,
-    float volume,
-    int range
-  ) {
+  private static void describe(Player player, String prefix, String name, String source, float volume, int range) {
     var messages = MediaFeature.get().getMessages();
-    player.sendMessage(messages.component("command.create.messages.created"));
-    player.sendMessage(messages.component("command.create.messages.name", name));
-    player.sendMessage(messages.component("command.create.messages.source", source));
+    player.sendMessage(messages.component(prefix + "created"));
+    player.sendMessage(messages.component(prefix + "name", name));
+    player.sendMessage(messages.component(prefix + "source", source));
     int percentage = Math.round(volume * 100);
-    if (percentage != 100) {
-      player.sendMessage(messages.component("command.create.messages.volume", percentage));
-    }
-    if (range > 0) {
-      player.sendMessage(messages.component("command.create.messages.distance", range));
-    }
-  }
-
-  private static void describeHorn(Player player, String name, String source, float volume) {
-    var messages = MediaFeature.get().getMessages();
-    player.sendMessage(messages.component("command.horn.create.messages.created"));
-    player.sendMessage(messages.component("command.horn.create.messages.name", name));
-    player.sendMessage(messages.component("command.horn.create.messages.source", source));
-    int percentage = Math.round(volume * 100);
-    if (percentage != 100) {
-      player.sendMessage(messages.component("command.horn.create.messages.volume", percentage));
-    }
+    if (percentage != 100) player.sendMessage(messages.component(prefix + "volume", percentage));
+    if (range > 0) player.sendMessage(messages.component(prefix + "distance", range));
   }
 
   private static void prewarmHorn(Player player, String source, float itemVolume) {
     MediaFeature feature = MediaFeature.get();
-    int limit = feature.getMediaConfig().getHornMaxLengthSeconds();
-    float effectiveVolume = feature.getMediaConfig().getHornVolume() * itemVolume;
+    int limit = feature.getMediaConfig().horns().maxSeconds();
+    float effectiveVolume = feature.getMediaConfig().horns().volume() * itemVolume;
     AudioEngine.getInstance().prewarmHornAsync(source, effectiveVolume, track -> {
-      if (track != null && track.durationSeconds() != null && track.durationSeconds() > limit) {
+      if (player.isOnline() && track != null && track.durationSeconds() != null && track.durationSeconds() > limit) {
         player.sendMessage(feature.getMessages()
           .component("command.horn.create.messages.length-warning", limit));
       }
@@ -233,6 +225,6 @@ public final class PlayableItemWriter {
   }
 
   private static void reject(Player player, String messageKey) {
-    player.sendMessage(MediaFeature.get().getMessages().prefixedComponent(messageKey));
+    player.sendMessage(MediaFeature.get().getMessages().component(messageKey));
   }
 }

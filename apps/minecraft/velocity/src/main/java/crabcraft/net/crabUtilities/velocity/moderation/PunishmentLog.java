@@ -1,77 +1,101 @@
 package crabcraft.net.crabUtilities.velocity.moderation;
 
 import com.google.gson.JsonObject;
+import crabcraft.net.crabUtilities.config.MessageTemplates;
 import crabcraft.net.crabUtilities.moderation.ModerationMessages;
 import crabcraft.net.crabUtilities.velocity.DiscordWebhook;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 
 public final class PunishmentLog {
-    private record Action(String title, String verb, int colour) {}
+    private static final String PREFIX = "punishments.discord.";
 
     private PunishmentLog() {}
 
-    public static void send(DiscordWebhook webhook, Punishment current, Punishment previous, String actor) {
-        boolean removed = current.removedAt() != null;
-        String ban = current.ipBan() ? "IP Ban" : "Ban";
-        Action action = switch (current.type()) {
-            case "ban" -> removed
-                    ? new Action(ban + " Removed", "unbanned", 0x22C55E)
-                    : new Action(ban + " Issued", current.ipBan() ? "IP-banned" : "banned", 0xF97316);
-            case "mute" -> removed
-                    ? new Action("Unmuted", "unmuted", 0x22C55E)
-                    : new Action("Muted", "muted", 0xF59E0B);
-            case "warning" -> removed
-                    ? new Action("Warning Removed", "unwarned", 0x22C55E)
-                    : new Action("Warned", "warned", 0xFDBA74);
-            default -> new Action("Kicked", "kicked", 0xF59E0B);
-        };
+    static void send(DiscordWebhook webhook, MessageTemplates messages, Punishment current,
+                     Punishment previous, String actor) {
+        webhook.sendEmbed(embed(messages, current, previous, actor));
+    }
 
-        String title = action.title();
-        String description;
+    static JsonObject embed(MessageTemplates messages, Punishment current, Punishment previous, String actor) {
+        boolean removed = current.removedAt() != null;
+        String action = previous == null ? PunishmentMessages.action(current) : "edit";
+        String forever = messages.get(PREFIX + "permanent");
+        String missing = messages.get(PREFIX + "missing-reason");
+
+        // Only expose display fields. IP addresses and the linked UUIDs stay on the proxy.
+        Map<String, String> values = new HashMap<>();
+        values.put("id", Integer.toString(current.id()));
+        values.put("player", current.player());
+        values.put("staff", actor);
+        values.put("type", messages.get("punishments.types." + PunishmentMessages.kind(current)));
+        values.put("count", Integer.toString(current.banUuids().size()));
+        values.put("reason", reason(removed ? current.removalReason() : current.reason(), missing));
+
+        var fields = new ArrayList<String>();
+        fields.add("staff");
         if (previous != null) {
-            title = switch (current.type()) {
-                case "ban" -> ban;
-                case "mute" -> "Mute";
-                case "warning" -> "Warning";
-                default -> "Kick";
-            } + " Edited";
-            description = current.player() + "\n• By: " + actor;
             if (!previous.reason().equals(current.reason())) {
-                description += "\n• Previous reason: " + reason(previous.reason())
-                        + "\n• New reason: " + reason(current.reason());
+                values.put("previous_reason", reason(previous.reason(), missing));
+                fields.add("previous-reason");
+                fields.add("new-reason");
             }
             if (!Objects.equals(previous.expiresAt(), current.expiresAt())) {
-                description += "\n• Previous expiry: " + expiry(previous.expiresAt())
-                        + "\n• New expiry: " + expiry(current.expiresAt());
+                values.put("previous_expiry", expiry(previous.expiresAt(), forever));
+                values.put("expiry", expiry(current.expiresAt(), forever));
+                fields.add("previous-expiry");
+                fields.add("new-expiry");
             }
         } else {
-            description = current.player() + " " + action.verb() + "\n• By: " + actor;
             if (!removed && !current.type().equals("kick")) {
-                description += "\n• Duration: " + (current.expiresAt() == null ? "forever"
+                values.put("duration", current.expiresAt() == null ? forever
                         : ModerationMessages.duration(current.expiresAt() - current.createdAt()));
+                fields.add("duration");
             }
-            description += "\n• Reason: " + reason(removed ? current.removalReason() : current.reason());
+            fields.add("reason");
         }
+        if (current.banUuids().size() > 1) fields.add("accounts");
 
-        if (current.banUuids().size() > 1) description += "\n• Accounts: " + current.banUuids().size();
-        JsonObject embed = new JsonObject();
+        String title = limit(DiscordWebhook.format(messages.get(PREFIX + "titles." + action), values), 256);
+        String footer = limit(DiscordWebhook.format(messages.get(PREFIX + "footer"), values), 2048);
+        var lines = new ArrayList<String>();
+        lines.add(DiscordWebhook.format(messages.get(PREFIX + "summary." + action), values));
+        for (String field : fields) {
+            String line = DiscordWebhook.format(messages.get(PREFIX + "fields." + field), values);
+            if (!line.isBlank()) lines.add(line);
+        }
+        int colour = removed ? 0x22C55E : switch (current.type()) {
+            case "ban" -> 0xF97316;
+            case "warning" -> 0xFDBA74;
+            default -> 0xF59E0B;
+        };
+        var embed = new JsonObject();
         embed.addProperty("title", title);
-        embed.addProperty("description", description);
-        embed.addProperty("color", action.colour());
-        JsonObject footer = new JsonObject();
-        footer.addProperty("text", "#" + current.id());
-        embed.add("footer", footer);
-        webhook.sendEmbed(embed);
+        embed.addProperty("description", limit(String.join("\n", lines), Math.min(4096, 6000 - title.length() - footer.length())));
+        embed.addProperty("color", colour);
+        if (!footer.isBlank()) {
+            var label = new JsonObject();
+            label.addProperty("text", footer);
+            embed.add("footer", label);
+        }
+        return embed;
     }
 
-    private static String expiry(Long seconds) {
-        return seconds == null ? "forever" : "<t:" + seconds + ":F>";
+    private static String expiry(Long seconds, String forever) {
+        return seconds == null ? forever : "<t:" + seconds + ":F>";
     }
 
-    private static String reason(String value) {
-        if (value == null || value.isBlank()) return "Undefined";
-        // An edit includes both reasons inside Discord's 4,096-character description limit.
-        return value.length() > 1_800 ? value.substring(0, 1_799) + "…" : value;
+    private static String reason(String value, String missing) {
+        return value == null || value.isBlank() ? missing : limit(value, 1800);
+    }
+
+    private static String limit(String value, int max) {
+        if (value.length() <= max) return value;
+        int end = max - 1;
+        if (Character.isHighSurrogate(value.charAt(end - 1))) end--;
+        return value.substring(0, end) + "…";
     }
 }

@@ -13,6 +13,7 @@ import {
   leaderboardPlayerName,
 } from "@/components/LeaderboardPlayer";
 import { leaderboardApiUrl } from "@/lib/leaderboardApi";
+import advancementRegistry from "@/data/advancements.json";
 import {
   CATEGORY_LABELS,
   isValidCategory,
@@ -161,13 +162,14 @@ export default async function AdvancementsLeaderboardPage({
 
   const entries = data?.leaderboard ?? [];
   const total = data?.total ?? 0;
-  const totalAdvancements = data?.totalAdvancements ?? 125;
+  const totalAdvancements = data?.totalAdvancements ??
+    advancementRegistry.filter((entry) => !category || entry.category === category).length;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const page = Math.min(requestedPage, totalPages);
 
   const isFirstPage = page === 1;
   const top3 = isFirstPage ? entries.slice(0, 3) : [];
-  const rest = isFirstPage ? entries.slice(3) : entries;
+  const rest = top3.length === 3 ? entries.slice(3) : entries;
 
   const pct = (entry: LeaderboardEntry): number =>
     totalAdvancements > 0 ? (entry.completed / totalAdvancements) * 100 : 0;

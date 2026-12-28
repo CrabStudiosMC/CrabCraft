@@ -36,6 +36,7 @@ import org.bukkit.Bukkit;
 import crabcraft.net.crabUtilities.jade.protocol.JadeMessenger;
 import crabcraft.net.crabUtilities.jade.JadeBootstrap;
 import org.jetbrains.annotations.Contract;
+import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.NotNull;
 import crabcraft.net.crabUtilities.jade.protocol.accessor.BlockAccessor;
 import crabcraft.net.crabUtilities.jade.protocol.accessor.EntityAccessor;
@@ -188,10 +189,6 @@ public class JadeProtocol {
         return active;
     }
 
-    public static Set<ServerPlayer> snapshotEnabledPlayers() {
-        return Set.copyOf(enabledPlayers);
-    }
-
     public static void clientHandshake(ServerPlayer player, ClientHandshakePayload payload) {
         if (!active) {
             return;
@@ -200,21 +197,43 @@ public class JadeProtocol {
             player.sendSystemMessage(Component.literal("You are using a different version of Jade than the server. Please update Jade or report to the server operator").withColor(0xff0000));
             return;
         }
-        JadeMessenger.send(player, new ServerHandshakePayload(Collections.emptyMap(), shearableBlocks, blockDataProviders.mappedIds(), entityDataProviders.mappedIds()));
+        sendHandshake(player);
+    }
+
+    public static boolean resendHandshake(ServerPlayer player) {
+        if (!active || !enabledPlayers.contains(player)) return false;
+        sendHandshake(player);
+        return true;
+    }
+
+    private static void sendHandshake(ServerPlayer player) {
+        JadeMessenger.send(player, createHandshake(getClientProtocol(player), shearableBlocks));
         enabledPlayers.add(player);
     }
 
-    public static void resendHandshake(ServerPlayer player) {
-        if (!active) {
-            return;
-        }
-        JadeMessenger.send(player, new ServerHandshakePayload(Collections.emptyMap(), shearableBlocks, blockDataProviders.mappedIds(), entityDataProviders.mappedIds()));
-        enabledPlayers.add(player);
+    static ServerHandshakePayload createHandshake(int clientProtocol, List<Block> shearable) {
+        // Jade serializes blocks as numeric registry IDs. The provider lists use
+        // names, and their positions must match the request decoders' ID maps.
+        return new ServerHandshakePayload(Map.of(),
+                clientProtocol == getServerProtocol() ? shearable : List.of(),
+                blockDataProviders.mappedIds(), entityDataProviders.mappedIds());
     }
 
-    public static void onPlayerLeave(ServerPlayer player) {
-        enabledPlayers.remove(player);
-        clientProtocols.remove(player.getUUID());
+    // Velocity sends the protocol immediately before the Jade v9 handshake.
+    // A reload may separate these two messages.
+    public record ClientSession(int protocol, boolean validated) {}
+
+    public static @Nullable ClientSession onPlayerLeave(ServerPlayer player) {
+        boolean validated = enabledPlayers.remove(player);
+        Integer forwarded = clientProtocols.remove(player.getUUID());
+        if (forwarded != null) return new ClientSession(forwarded, validated);
+        return validated ? new ClientSession(getClientProtocol(player), true) : null;
+    }
+
+    public static void restoreSession(ServerPlayer player, ClientSession session) {
+        if (!active) return;
+        setClientProtocol(player.getUUID(), session.protocol());
+        if (session.validated()) sendHandshake(player);
     }
 
     public static void setClientProtocol(UUID playerId, int protocol) {
@@ -224,8 +243,8 @@ public class JadeProtocol {
     }
 
     public static int getClientProtocol(Player player) {
-        return clientProtocols.getOrDefault(
-                player.getUUID(), ((org.bukkit.entity.Player) player.getBukkitEntity()).getProtocolVersion());
+        Integer forwarded = clientProtocols.get(player.getUUID());
+        return forwarded != null ? forwarded : ((org.bukkit.entity.Player) player.getBukkitEntity()).getProtocolVersion();
     }
 
     public static int getServerProtocol() {
@@ -264,9 +283,10 @@ public class JadeProtocol {
 
                 identity.putInt("EntityId", entity.getId());
                 tag.putInt("EntityId", entity.getId());
+                int clientProtocol = getClientProtocol(player);
                 List<ServerDataProvider<EntityAccessor>> providers = entityDataProviders.get(entity);
                 for (ServerDataProvider<EntityAccessor> provider : providers) {
-                    if (!payload.dataProviders().contains(provider)) {
+                    if (!payload.dataProviders().contains(provider) || !provider.supportsProtocol(clientProtocol)) {
                         continue;
                     }
                     try {
@@ -311,8 +331,9 @@ public class JadeProtocol {
                 providers = blockDataProviders.first.get(block);
             }
 
+            int clientProtocol = getClientProtocol(player);
             for (ServerDataProvider<BlockAccessor> provider : providers) {
-                if (!payload.dataProviders().contains(provider)) {
+                if (!payload.dataProviders().contains(provider) || !provider.supportsProtocol(clientProtocol)) {
                     continue;
                 }
                 try {
@@ -334,7 +355,7 @@ public class JadeProtocol {
         }
         rebuildShearableBlocks();
         for (ServerPlayer player : enabledPlayers) {
-            JadeMessenger.send(player, new ServerHandshakePayload(Collections.emptyMap(), shearableBlocks, blockDataProviders.mappedIds(), entityDataProviders.mappedIds()));
+            resendHandshake(player);
         }
     }
 

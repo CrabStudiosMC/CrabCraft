@@ -1,5 +1,7 @@
 package crabcraft.net.crabUtilities.media.audio;
 
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.IOException;
@@ -18,6 +20,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
 
 /**
  * Loopback HTTP proxy that resolves every request through {@link MediaDestinationPolicy}. Redirects
@@ -28,46 +32,37 @@ public final class MediaPolicyProxy implements Closeable {
   private static final int MAX_REQUEST_BODY_BYTES = 1024 * 1024;
   private static final int CONNECT_TIMEOUT_MILLIS = 10_000;
 
-  private record Upstream(MediaDestinationPolicy.ApprovedDestination destination,
-                          String proxyAuthorisation) {}
-
-  private record Configuration(MediaDestinationPolicy policy, Upstream upstream) {}
+  record Upstream(MediaDestinationPolicy.ApprovedDestination destination,
+                  String proxyAuthorisation) {}
 
   private record Request(String method, String target, String version, List<String> headers) {}
 
   private final ServerSocket listener;
-  private final ExecutorService workers = Executors.newFixedThreadPool(64, r -> {
-    Thread thread = new Thread(r, "CD-media-proxy-worker");
-    thread.setDaemon(true);
-    return thread;
-  });
-  private final Thread acceptThread;
-  private volatile Configuration configuration;
+  // A CONNECT needs two independent relays. Never queue one direction behind the other.
+  static final int MAX_CLIENTS = 64;
+  private final Semaphore slots = new Semaphore(MAX_CLIENTS);
+  private final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
+  private final MediaDestinationPolicy policy;
+  private volatile Upstream upstream;
   private volatile boolean closed;
 
   public MediaPolicyProxy(MediaDestinationPolicy policy, String upstreamProxy) throws IOException {
-    this.configuration = configuration(policy, upstreamProxy);
-    this.listener = new ServerSocket();
+    this.policy = policy;
+    this.upstream = parseUpstream(policy, upstreamProxy);
+    listener = new ServerSocket();
     listener.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0));
-    this.acceptThread = new Thread(this::acceptLoop, "CD-media-proxy");
-    acceptThread.setDaemon(true);
-    acceptThread.start();
+    Thread.ofVirtual().name("CD-media-proxy").start(this::acceptLoop);
   }
 
-  void reconfigure(MediaDestinationPolicy policy, String upstreamProxy) throws IOException {
-    configuration = configuration(policy, upstreamProxy);
+  void reconfigure(Upstream upstream) {
+    this.upstream = upstream;
   }
 
   public String url() {
     return "http://127.0.0.1:" + listener.getLocalPort();
   }
 
-  private static Configuration configuration(MediaDestinationPolicy policy, String upstreamProxy)
-      throws IOException {
-    return new Configuration(policy, parseUpstream(policy, upstreamProxy));
-  }
-
-  private static Upstream parseUpstream(MediaDestinationPolicy policy, String configured)
+  static Upstream parseUpstream(MediaDestinationPolicy policy, String configured)
       throws IOException {
     if (configured == null || configured.isBlank()) return null;
     final URI configuredUri;
@@ -104,7 +99,16 @@ public final class MediaPolicyProxy implements Closeable {
     while (!closed) {
       try {
         Socket client = listener.accept();
-        workers.execute(() -> handle(client));
+        if (!slots.tryAcquire()) {
+          client.close();
+          continue;
+        }
+        try {
+          workers.execute(() -> handle(client));
+        } catch (RejectedExecutionException e) {
+          slots.release();
+          client.close();
+        }
       } catch (IOException e) {
         if (!closed) close();
       }
@@ -114,17 +118,18 @@ public final class MediaPolicyProxy implements Closeable {
   private void handle(Socket client) {
     try {
       client.setSoTimeout(30_000);
-      Request request = readRequest(client.getInputStream());
+      var input = new BufferedInputStream(client.getInputStream());
+      Request request = readRequest(input);
       if (request == null) return;
-      Configuration current = configuration;
-      if (request.method().equalsIgnoreCase("CONNECT")) handleConnect(client, request, current);
-      else handleHttp(client, request, current);
+      if (request.method().equalsIgnoreCase("CONNECT")) handleConnect(client, input, request, upstream);
+      else handleHttp(client, input, request, upstream);
     } catch (Exception e) {
       try {
-        sendError(client, 502, "Media destination rejected");
+        if (!closed) sendError(client, 502, "Media destination rejected");
       } catch (IOException ignored) {
       }
     } finally {
+      slots.release();
       try {
         client.close();
       } catch (IOException ignored) {
@@ -132,7 +137,7 @@ public final class MediaPolicyProxy implements Closeable {
     }
   }
 
-  private void handleConnect(Socket client, Request request, Configuration current)
+  private void handleConnect(Socket client, InputStream input, Request request, Upstream upstream)
       throws IOException {
     String authority = request.target();
     int separator = authority.lastIndexOf(':');
@@ -148,20 +153,22 @@ public final class MediaPolicyProxy implements Closeable {
       throw new IOException("invalid CONNECT port", e);
     }
     MediaDestinationPolicy.ApprovedDestination target =
-      current.policy().approve("https://" + bracketHost(host) + ":" + port + "/");
+      policy.approve("https://" + bracketHost(host) + ":" + port + "/");
 
-    try (Socket remote = openRemote(target, port, current.upstream())) {
-      if (current.upstream() != null) {
+    try (Socket remote = openRemote(target, port, upstream)) {
+      var responseInput = new BufferedInputStream(remote.getInputStream());
+      if (upstream != null) {
         String upstreamTarget = MediaDestinationPolicy.addressLiteral(target.addresses()[0]) + ":" + port;
-        OutputStream out = remote.getOutputStream();
+        var out = new BufferedOutputStream(remote.getOutputStream());
         writeAscii(out, "CONNECT " + upstreamTarget + " HTTP/1.1\r\n");
         writeAscii(out, "Host: " + authority + "\r\n");
-        if (current.upstream().proxyAuthorisation() != null) {
+        if (upstream.proxyAuthorisation() != null) {
           writeAscii(out,
-            "Proxy-Authorization: " + current.upstream().proxyAuthorisation() + "\r\n");
+            "Proxy-Authorization: " + upstream.proxyAuthorisation() + "\r\n");
         }
         writeAscii(out, "\r\n");
-        byte[] response = readHeaders(remote.getInputStream());
+        out.flush();
+        byte[] response = readHeaders(responseInput);
         client.getOutputStream().write(response);
         String status = new String(response, StandardCharsets.ISO_8859_1).lines()
           .findFirst().orElse("");
@@ -169,27 +176,32 @@ public final class MediaPolicyProxy implements Closeable {
       } else {
         writeAscii(client.getOutputStream(), "HTTP/1.1 200 Connection Established\r\n\r\n");
       }
+      // A player can spend minutes only receiving data. Keep the upstream idle timeout for dead streams.
       client.setSoTimeout(0);
-      remote.setSoTimeout(0);
-      relayTunnel(client, remote);
+      // Once CONNECT succeeds the socket carries opaque data. Never append an HTTP error.
+      try {
+        relayTunnel(client, input, remote, responseInput);
+      } catch (IOException ignored) {
+        // Closing either peer ends the tunnel.
+      }
     }
   }
 
-  private void handleHttp(Socket client, Request request, Configuration current) throws IOException {
+  private void handleHttp(Socket client, InputStream input, Request request, Upstream upstream) throws IOException {
     MediaDestinationPolicy.ApprovedDestination target =
-      current.policy().approve(request.target());
-    try (Socket remote = openRemote(target, target.port(), current.upstream())) {
+      policy.approve(request.target());
+    try (Socket remote = openRemote(target, target.port(), upstream)) {
       URI uri = target.uri();
       String path = uri.getRawPath();
       if (path == null || path.isEmpty()) path = "/";
       if (uri.getRawQuery() != null) path += "?" + uri.getRawQuery();
       String requestTarget = path;
-      if (current.upstream() != null) {
+      if (upstream != null) {
         requestTarget = uri.getScheme() + "://"
           + MediaDestinationPolicy.addressLiteral(target.addresses()[0]) + ":" + target.port() + path;
       }
 
-      OutputStream out = remote.getOutputStream();
+      var out = new BufferedOutputStream(remote.getOutputStream());
       writeAscii(out, request.method() + " " + requestTarget + " " + request.version() + "\r\n");
       for (String header : request.headers()) {
         String lower = header.toLowerCase(Locale.ROOT);
@@ -199,13 +211,14 @@ public final class MediaPolicyProxy implements Closeable {
         }
         writeAscii(out, header + "\r\n");
       }
-      if (current.upstream() != null && current.upstream().proxyAuthorisation() != null) {
+      if (upstream != null && upstream.proxyAuthorisation() != null) {
         writeAscii(out,
-          "Proxy-Authorization: " + current.upstream().proxyAuthorisation() + "\r\n");
+          "Proxy-Authorization: " + upstream.proxyAuthorisation() + "\r\n");
       }
       writeAscii(out, "Connection: close\r\n\r\n");
-      copyRequestBody(client.getInputStream(), out, request.headers());
-      copy(remote.getInputStream(), client.getOutputStream());
+      copyRequestBody(input, out, request.headers());
+      out.flush();
+      remote.getInputStream().transferTo(client.getOutputStream());
     }
   }
 
@@ -227,7 +240,8 @@ public final class MediaPolicyProxy implements Closeable {
     if (contentLength < 0 || contentLength > MAX_REQUEST_BODY_BYTES) {
       throw new IOException("proxy request body is too large");
     }
-    byte[] buffer = new byte[16 * 1024];
+    if (contentLength == 0) return;
+    byte[] buffer = new byte[(int) Math.min(16 * 1024, contentLength)];
     long remaining = contentLength;
     while (remaining > 0) {
       int read = client.read(buffer, 0, (int) Math.min(buffer.length, remaining));
@@ -235,7 +249,6 @@ public final class MediaPolicyProxy implements Closeable {
       remote.write(buffer, 0, read);
       remaining -= read;
     }
-    remote.flush();
   }
 
   private Socket openRemote(MediaDestinationPolicy.ApprovedDestination target, int port,
@@ -261,10 +274,11 @@ public final class MediaPolicyProxy implements Closeable {
     throw last != null ? last : new IOException("media destination did not resolve");
   }
 
-  private void relayTunnel(Socket client, Socket remote) throws IOException {
+  private void relayTunnel(Socket client, InputStream request, Socket remote, InputStream response)
+      throws IOException {
     var upstreamRelay = workers.submit(() -> {
       try {
-        copy(client.getInputStream(), remote.getOutputStream());
+        request.transferTo(remote.getOutputStream());
       } catch (IOException ignored) {
       } finally {
         try {
@@ -274,7 +288,7 @@ public final class MediaPolicyProxy implements Closeable {
       }
     });
     try {
-      copy(remote.getInputStream(), client.getOutputStream());
+      response.transferTo(client.getOutputStream());
     } finally {
       upstreamRelay.cancel(true);
     }
@@ -313,15 +327,6 @@ public final class MediaPolicyProxy implements Closeable {
     throw new IOException("proxy header is missing or too large");
   }
 
-  private static void copy(InputStream input, OutputStream output) throws IOException {
-    byte[] buffer = new byte[16 * 1024];
-    int read;
-    while ((read = input.read(buffer)) >= 0) {
-      output.write(buffer, 0, read);
-      output.flush();
-    }
-  }
-
   private static void sendError(Socket client, int status, String message) throws IOException {
     if (client == null || client.isClosed()) return;
     writeAscii(client.getOutputStream(),
@@ -330,7 +335,6 @@ public final class MediaPolicyProxy implements Closeable {
 
   private static void writeAscii(OutputStream output, String value) throws IOException {
     output.write(value.getBytes(StandardCharsets.ISO_8859_1));
-    output.flush();
   }
 
   private static String bracketHost(String host) {
@@ -346,6 +350,5 @@ public final class MediaPolicyProxy implements Closeable {
     } catch (IOException ignored) {
     }
     workers.shutdownNow();
-    acceptThread.interrupt();
   }
 }

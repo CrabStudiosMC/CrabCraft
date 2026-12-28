@@ -14,6 +14,7 @@ final class JadeResponseIsolationRegressionTest {
         requestData.putByteArray("minecraft:item_storage", new byte[]{1, 2, 3});
         requestData.putBoolean("Loot", true);
         requestData.putBoolean("Locked", true);
+        requestData.putBoolean("JadeDataTooLarge", true);
         requestData.putBoolean("SortItems", true);
         requestData.putString("untrusted-provider", "stale");
 
@@ -29,6 +30,8 @@ final class JadeResponseIsolationRegressionTest {
                 "Jade response retained stale chest contents");
         check(!response.contains("Loot") && !response.contains("Locked"),
                 "Jade response retained stale container state");
+        check(!response.contains("JadeDataTooLarge"),
+                "Jade response retained a stale truncation warning");
         check(!response.contains("untrusted-provider"),
                 "Jade response copied arbitrary client-supplied provider data");
 

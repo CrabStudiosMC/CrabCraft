@@ -40,6 +40,9 @@ jobs:
         env:
           NAPI_RS_ENFORCE_VERSION_CHECK: "1"
 
+      - name: Test 26.4 award upgrades and statistics
+        run: bun test packages/db/tests/migrate-26-4-awards.test.ts packages/db/tests/backfill-season-stats.test.ts
+
       - name: Type-check and compile bot
         run: bun run build --filter=@crabcraft/bot
         env:

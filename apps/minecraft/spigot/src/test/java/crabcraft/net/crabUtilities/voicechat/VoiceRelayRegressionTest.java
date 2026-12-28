@@ -18,8 +18,12 @@ final class VoiceRelayRegressionTest {
         check(AudioRelay.isRelayPayload(new byte[0]), "stop marker must be relayed");
 
         String route = "backend-b\0proxy:7";
-        VoiceMessages.AudioFrame stop = VoiceMessages.decodeAudioFrame(
-                VoiceMessages.encodeAudioFrame(route, speaker, false, new byte[0]));
+        byte[] encoded = VoiceMessages.encodeAudioFrame(route, speaker, false, new byte[0]);
+        check(VoiceMessages.decodeRemoteFrame(encoded, "backend-b") == null, "own frame replayed");
+        check(VoiceMessages.routeFrom("backend-b", "backend-b") && !VoiceMessages.routeFrom(null, "backend-b"),
+                "plain backend or absent route was misclassified");
+        VoiceMessages.AudioFrame stop = VoiceMessages.decodeRemoteFrame(encoded, "backend");
+        check(stop != null, "a different backend sharing our prefix was ignored");
         check(stop.speaker().equals(speaker), "stop-frame speaker changed");
         check(stop.opus().length == 0, "zero-length stop frame was not preserved");
         check(route.equals(stop.route()), "audio frame lost its hop token");
@@ -84,6 +88,14 @@ final class VoiceRelayRegressionTest {
         UUID secondGroupId = UUID.randomUUID();
 
         membership.setLocalGroup(playerId, firstGroupId);
+        var first = membership.getLocalMembers(firstGroupId);
+        membership.setLocalGroup(playerId, firstGroupId);
+        check(first == membership.getLocalMembers(firstGroupId), "unchanged roster copied per update or frame");
+        UUID peer = UUID.randomUUID();
+        membership.setLocalGroup(peer, firstGroupId);
+        check(first.size() == 1 && membership.getLocalMembers(firstGroupId).size() == 2,
+                "moving players mutated an in-flight audio roster");
+        membership.setLocalGroup(peer, null);
         membership.setLocalGroup(playerId, secondGroupId);
 
         check(membership.getLocalMembers(firstGroupId).isEmpty(),
@@ -94,18 +106,16 @@ final class VoiceRelayRegressionTest {
 
     private static void verifySequenceResetUsesNextSequence() {
         UUID channelId = UUID.randomUUID();
-        try {
-            StaticSoundPacket reset = AudioRelay.nextSequenceStop(
-                    staticPacket(channelId, 41L, new byte[]{1, 2, 3}));
-            check(reset.getSequenceNumber() == 42L,
-                    "native stop did not use the next sequence");
-            check(reset.getOpusEncodedData().length == 0,
-                    "native stop retained audio data");
-            check(channelId.equals(reset.getChannelId()),
-                    "native stop changed the speaker channel");
-        } catch (ReflectiveOperationException e) {
-            throw new AssertionError("native stop packet could not be built", e);
-        }
+        UUID sender = UUID.randomUUID();
+        StaticSoundPacket reset = AudioRelay.nextSequenceStop(
+                staticPacket(channelId, sender, 41L, new byte[]{1, 2, 3}));
+        check(sender.equals(reset.getSender()), "native stop changed the sender");
+        check(reset.getSequenceNumber() == 42L,
+                "native stop did not use the next sequence");
+        check(reset.getOpusEncodedData().length == 0,
+                "native stop retained audio data");
+        check(channelId.equals(reset.getChannelId()),
+                "native stop changed the speaker channel");
     }
 
     private static void verifyPrivateCallProtocol() {
@@ -255,15 +265,16 @@ final class VoiceRelayRegressionTest {
     }
 
     private static StaticSoundPacket staticPacket(
-            UUID channelId, long sequenceNumber, byte[] opus) {
+            UUID channelId, UUID sender, long sequenceNumber, byte[] opus) {
         return proxy(StaticSoundPacket.class, (proxy, method, args) ->
                 switch (method.getName()) {
-                    case "getChannelId", "getSender" -> channelId;
+                    case "getChannelId" -> channelId;
+                    case "getSender" -> sender;
                     case "getSequenceNumber" -> sequenceNumber;
                     case "getOpusEncodedData" -> opus;
                     case "getCategory" -> null;
                     case "staticSoundPacketBuilder" ->
-                            new TestStaticBuilder(channelId, sequenceNumber, opus);
+                            new TestStaticBuilder(channelId, sender, sequenceNumber, opus);
                     case "toStaticSoundPacket" -> proxy;
                     default -> throw new AssertionError(
                             "unexpected static packet call: " + method.getName());
@@ -338,12 +349,13 @@ final class VoiceRelayRegressionTest {
     private static final class TestStaticBuilder
             implements StaticSoundPacket.Builder<TestStaticBuilder> {
         private UUID channelId;
+        private UUID sender;
         private byte[] opus;
-        @SuppressWarnings("unused")
         private long sequenceNumber;
 
-        private TestStaticBuilder(UUID channelId, long sequenceNumber, byte[] opus) {
+        private TestStaticBuilder(UUID channelId, UUID sender, long sequenceNumber, byte[] opus) {
             this.channelId = channelId;
+            this.sender = sender;
             this.sequenceNumber = sequenceNumber;
             this.opus = opus;
         }
@@ -351,6 +363,18 @@ final class VoiceRelayRegressionTest {
         @Override
         public TestStaticBuilder channelId(UUID channelId) {
             this.channelId = channelId;
+            return this;
+        }
+
+        @Override
+        public TestStaticBuilder sender(UUID sender) {
+            this.sender = sender;
+            return this;
+        }
+
+        @Override
+        public TestStaticBuilder sequenceNumber(long sequenceNumber) {
+            this.sequenceNumber = sequenceNumber;
             return this;
         }
 
@@ -367,7 +391,7 @@ final class VoiceRelayRegressionTest {
 
         @Override
         public StaticSoundPacket build() {
-            return staticPacket(channelId, sequenceNumber, opus);
+            return staticPacket(channelId, sender, sequenceNumber, opus);
         }
     }
 }

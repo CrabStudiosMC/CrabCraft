@@ -1,11 +1,8 @@
 package crabcraft.net.crabUtilities.media.item;
 
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
-import org.bukkit.block.Jukebox;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -14,7 +11,6 @@ import org.bukkit.persistence.PersistentDataType;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -27,6 +23,7 @@ import java.util.UUID;
  * continue to work after the implementation change.</p>
  */
 public final class MediaItemCodec {
+  static final String SILENT_HORN_SOUND = "crabutilities:silent_horn";
   private static final NamespacedKey DISC_SOURCE = key("remote");
   private static final NamespacedKey DISC_VOLUME = key("volume");
   private static final NamespacedKey DISC_RANGE = key("distance");
@@ -38,33 +35,25 @@ public final class MediaItemCodec {
 
   private MediaItemCodec() {}
 
-  public record DiscData(Component title, String source, float volume, int range, String storedName) {}
+  public record DiscData(String source, float volume, int range, String storedName) {}
   public record HornData(String source, float volume, String storedName) {}
 
   public static boolean isMusicDiscHeld(Player player) {
     return player.getInventory().getItemInMainHand().getType().name().startsWith("MUSIC_DISC_");
   }
 
-  public static boolean jukeboxHasRecord(Block block) {
-    return block.getState() instanceof Jukebox jukebox
-      && jukebox.getRecord().getType() != Material.AIR;
-  }
-
   public static boolean isDisc(ItemStack item) {
-    if (item == null || !item.hasItemMeta()) return false;
-    ItemMeta meta = requireMeta(item);
-    return meta.getPersistentDataContainer().has(DISC_SOURCE, PersistentDataType.STRING);
+    return item != null && item.getPersistentDataContainer().has(DISC_SOURCE, PersistentDataType.STRING);
   }
 
   public static DiscData readDisc(ItemStack item) {
     if (!isDisc(item)) throw new IllegalArgumentException("Item has no media-disc source");
-    ItemMeta meta = requireMeta(item);
-    PersistentDataContainer data = meta.getPersistentDataContainer();
+    var data = item.getPersistentDataContainer();
     String source = Objects.requireNonNull(data.get(DISC_SOURCE, PersistentDataType.STRING));
     Float volume = data.get(DISC_VOLUME, PersistentDataType.FLOAT);
     Integer range = data.get(DISC_RANGE, PersistentDataType.INTEGER);
     String storedName = data.get(DISC_NAME, PersistentDataType.STRING);
-    return new DiscData(displayTitle(meta), source, volume == null ? 1f : volume,
+    return new DiscData(source, volume == null ? 1f : volume,
       range == null ? 0 : range, storedName == null ? "" : storedName);
   }
 
@@ -90,14 +79,13 @@ public final class MediaItemCodec {
   public static boolean isHorn(ItemStack item) {
     return item != null
       && item.getType() == Material.GOAT_HORN
-      && item.hasItemMeta()
-      && requireMeta(item).getPersistentDataContainer()
+      && item.getPersistentDataContainer()
         .has(HORN_SOURCE, PersistentDataType.STRING);
   }
 
   public static HornData readHorn(ItemStack item) {
     if (!isHorn(item)) throw new IllegalArgumentException("Item has no media-horn source");
-    PersistentDataContainer data = requireMeta(item).getPersistentDataContainer();
+    var data = item.getPersistentDataContainer();
     String source = Objects.requireNonNull(data.get(HORN_SOURCE, PersistentDataType.STRING));
     Float volume = data.get(HORN_VOLUME, PersistentDataType.FLOAT);
     String storedName = data.get(HORN_NAME, PersistentDataType.STRING);
@@ -123,7 +111,7 @@ public final class MediaItemCodec {
 
   public static String readOriginalHornInstrument(ItemStack item) {
     if (!isHorn(item)) throw new IllegalArgumentException("Item has no media-horn source");
-    return requireMeta(item).getPersistentDataContainer()
+    return item.getPersistentDataContainer()
       .get(HORN_ORIGINAL_INSTRUMENT, PersistentDataType.STRING);
   }
 
@@ -142,9 +130,13 @@ public final class MediaItemCodec {
   }
 
   public static UUID playbackId(Block block) {
-    long worldAndHeight = block.getWorld().getUID().getLeastSignificantBits() ^ block.getY();
-    long horizontal = ((long) block.getX() << 32) | (block.getZ() & 0xFFFFFFFFL);
-    return new UUID(worldAndHeight, horizontal);
+    return playbackId(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
+  }
+
+  public static UUID playbackId(UUID world, int x, int y, int z) {
+    long worldAndHeight = world.getLeastSignificantBits() ^ y;
+    long horizontal = ((long) x << 32) | (z & 0xFFFFFFFFL);
+    return new UUID(worldAndHeight, world.getMostSignificantBits() ^ horizontal);
   }
 
   public static Map<String, NamespacedKey> compatibilityKeys() {
@@ -176,13 +168,6 @@ public final class MediaItemCodec {
     data.remove(HORN_SOURCE);
     data.remove(HORN_VOLUME);
     data.remove(HORN_NAME);
-  }
-
-  private static Component displayTitle(ItemMeta meta) {
-    List<Component> lore = meta.lore();
-    return lore == null || lore.isEmpty()
-      ? Component.text("Unknown", NamedTextColor.GRAY)
-      : lore.getFirst();
   }
 
   private static NamespacedKey key(@NotNull String value) {

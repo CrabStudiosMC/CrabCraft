@@ -14,7 +14,7 @@ import crabcraft.net.crabUtilities.jade.protocol.provider.StreamServerDataProvid
 
 import java.util.List;
 
-public enum StatusEffectsProvider implements StreamServerDataProvider<EntityAccessor, List<MobEffectInstance>> {
+public enum StatusEffectsProvider implements StreamServerDataProvider.NativeRegistry<EntityAccessor, List<MobEffectInstance>> {
     INSTANCE;
 
 

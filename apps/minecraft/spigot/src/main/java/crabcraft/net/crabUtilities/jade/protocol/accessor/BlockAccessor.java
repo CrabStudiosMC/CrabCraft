@@ -1,6 +1,7 @@
 package crabcraft.net.crabUtilities.jade.protocol.accessor;
 
 import com.google.common.base.Suppliers;
+import crabcraft.net.crabUtilities.jade.protocol.JadeProtocol;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -103,6 +104,22 @@ public class BlockAccessor extends Accessor<BlockHitResult> {
     }
 
     public record SyncData(boolean showDetails, BlockHitResult hit, ItemStack serversideRep, CompoundTag data) {
+        // Most requests carry an empty stack. A data-pack display can instead
+        // supply an item with client-specific registry IDs and component codecs.
+        public static boolean canDecode(RegistryFriendlyByteBuf buffer, int clientProtocol) {
+            if (clientProtocol == JadeProtocol.getServerProtocol()) {
+                return true;
+            }
+            int start = buffer.readerIndex();
+            try {
+                buffer.readBoolean();
+                BlockHitResult.STREAM_CODEC.decode(buffer);
+                return buffer.readVarInt() == 0; // ItemStack.OPTIONAL_STREAM_CODEC empty count
+            } finally {
+                buffer.readerIndex(start);
+            }
+        }
+
         public static final StreamCodec<RegistryFriendlyByteBuf, SyncData> STREAM_CODEC = StreamCodec.composite(
             ByteBufCodecs.BOOL,
             SyncData::showDetails,

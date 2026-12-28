@@ -1,0 +1,11 @@
+# Match the backend name and Redis keys used by the Discord bot.
+bingo:
+  enabled: false
+  source-backend: ""
+  redis-stream: "crabcraft:bingo:completions"
+  active-card-key: "crabcraft:bingo:active-card"
+  excluded-worlds: []
+
+halloween:
+  enabled: false
+  excluded-worlds: []

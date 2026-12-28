@@ -2,102 +2,66 @@ package crabcraft.net.crabUtilities;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import org.bukkit.Bukkit;
+import crabcraft.net.crabUtilities.redis.RedisPools;
+import crabcraft.net.crabUtilities.redis.RedisSubscription;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.plugin.Plugin;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.JedisPool;
-import redis.clients.jedis.JedisPoolConfig;
-import redis.clients.jedis.JedisPubSub;
 
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * In-memory mirror of the Velocity-owned login streak data, fed by:
- * <ul>
- *   <li>An async Redis HGET on player join (warm the cache for whoever
- *       just connected).</li>
- *   <li>A persistent {@code crabutilities:streaks-updates} subscription
- *       that pushes every recorded login into the cache live.</li>
- * </ul>
- *
- * <p>PlaceholderAPI requests are served from this in-memory map without
- * ever touching Redis on the request path, so placeholder rendering
- * stays in microseconds even when Redis is slow or unreachable.
- */
+/** Keep local players' streaks ready for PlaceholderAPI without synchronous Redis calls. */
 public class LoginStreakCache implements Listener {
 
     public static final String HASH_KEY = "crabutilities:streaks";
     public static final String UPDATE_CHANNEL = "crabutilities:streaks-updates";
 
-    private final CrabUtilities plugin;
-    private final String redisHost;
-    private final int redisPort;
-    private final String redisPassword;
+    private final Plugin plugin;
 
+    private static final StreakSnapshot LOADING = new StreakSnapshot(0, 0, 0, 0, 0, 0, false);
     private final ConcurrentHashMap<UUID, StreakSnapshot> cache = new ConcurrentHashMap<>();
 
-    private JedisPool jedisPool;
-    private SubscriberThread subscriberThread;
+    private volatile JedisPool jedisPool;
+    private RedisSubscription subscription;
 
-    public LoginStreakCache(CrabUtilities plugin) {
+    public LoginStreakCache(Plugin plugin) {
         this.plugin = plugin;
-        this.redisHost = plugin.getConfig().getString("redis.host", "localhost");
-        this.redisPort = plugin.getConfig().getInt("redis.port", 6379);
-        this.redisPassword = plugin.getConfig().getString("redis.password", "");
     }
 
     public void start() {
-        JedisPoolConfig poolConfig = new JedisPoolConfig();
-        poolConfig.setMaxTotal(2);
-        if (redisPassword != null && !redisPassword.isEmpty()) {
-            this.jedisPool = new JedisPool(poolConfig, redisHost, redisPort, 2000, redisPassword);
-        } else {
-            this.jedisPool = new JedisPool(poolConfig, redisHost, redisPort, 2000);
-        }
-
-        primeOnlinePlayers();
-
-        subscriberThread = new SubscriberThread();
-        subscriberThread.setName("crabutilities-streak-subscriber");
-        subscriberThread.setDaemon(true);
-        subscriberThread.start();
-
+        jedisPool = RedisPools.open(plugin.getConfig(), 2);
+        subscription = new RedisSubscription(jedisPool, plugin.getLogger(),
+                this::ingest, connected -> {
+                    if (connected) plugin.getServer().getScheduler().runTask(plugin, this::primeOnlinePlayers);
+                }, UPDATE_CHANNEL);
         plugin.getLogger().info("Login streak cache started; Redis will be retried asynchronously if unavailable.");
     }
 
     public void shutdown() {
-        if (subscriberThread != null) {
-            subscriberThread.cancelled = true;
-            try {
-                if (subscriberThread.subscriber != null && subscriberThread.subscriber.isSubscribed()) {
-                    subscriberThread.subscriber.unsubscribe();
-                }
-            } catch (Exception ignored) {}
-            subscriberThread.interrupt();
-            subscriberThread = null;
-        }
+        if (subscription != null) subscription.close();
         if (jedisPool != null && !jedisPool.isClosed()) {
             try { jedisPool.close(); } catch (NoClassDefFoundError ignored) {}
             jedisPool = null;
         }
+        cache.clear();
     }
 
     public StreakSnapshot get(UUID uuid) {
-        return cache.get(uuid);
+        var current = cache.get(uuid);
+        return current == LOADING ? null : current;
     }
 
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
-        Player player = event.getPlayer();
-        UUID uuid = player.getUniqueId();
-        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> refreshOne(uuid));
+        load(List.of(event.getPlayer().getUniqueId()));
     }
 
     @EventHandler
@@ -108,47 +72,31 @@ public class LoginStreakCache implements Listener {
     }
 
     private void primeOnlinePlayers() {
-        Runnable capture = () -> {
-            List<UUID> onlinePlayers = Bukkit.getOnlinePlayers().stream()
-                    .map(Player::getUniqueId)
-                    .toList();
-            if (!onlinePlayers.isEmpty()) {
-                Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> primeFromHash(onlinePlayers));
-            }
-        };
-        if (Bukkit.isPrimaryThread()) {
-            capture.run();
-        } else {
-            Bukkit.getScheduler().runTask(plugin, capture);
-        }
+        if (jedisPool != null) load(plugin.getServer().getOnlinePlayers().stream().map(Player::getUniqueId).toList());
     }
 
-    private void primeFromHash(List<UUID> onlinePlayers) {
-        if (jedisPool == null) return;
-        try (Jedis jedis = jedisPool.getResource()) {
-            for (UUID uuid : onlinePlayers) {
-                String json = jedis.hget(HASH_KEY, uuid.toString());
-                if (json != null) ingest(json);
+    private void load(List<UUID> players) {
+        if (players.isEmpty()) return;
+        for (UUID id : players) cache.putIfAbsent(id, LOADING);
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+            JedisPool pool = jedisPool;
+            if (pool == null || pool.isClosed()) return;
+            String[] fields = players.stream().map(UUID::toString).toArray(String[]::new);
+            try (Jedis jedis = pool.getResource()) {
+                for (String json : jedis.hmget(HASH_KEY, fields)) {
+                    if (json != null) ingest(json);
+                }
+            } catch (RuntimeException e) {
+                plugin.getLogger().fine("Could not load login streaks: " + e.getMessage());
             }
-        } catch (Exception e) {
-            plugin.getLogger().fine("Failed to prime login streak cache: " + e.getMessage());
-        }
-    }
-
-    private void refreshOne(UUID uuid) {
-        if (jedisPool == null) return;
-        try (Jedis jedis = jedisPool.getResource()) {
-            String json = jedis.hget(HASH_KEY, uuid.toString());
-            if (json != null) ingest(json);
-        } catch (Exception e) {
-            plugin.getLogger().fine("Failed to load streak for " + uuid + ": " + e.getMessage());
-        }
+        });
     }
 
     private void ingest(String json) {
         try {
             JsonObject obj = JsonParser.parseString(json).getAsJsonObject();
             UUID uuid = UUID.fromString(obj.get("uuid").getAsString());
+            if (!cache.containsKey(uuid)) return;
             int current = obj.has("current_streak") ? obj.get("current_streak").getAsInt() : 0;
             int pending = obj.has("pending_streak") ? obj.get("pending_streak").getAsInt() : current;
             int longest = obj.has("longest_streak") ? obj.get("longest_streak").getAsInt() : 0;
@@ -158,7 +106,7 @@ public class LoginStreakCache implements Listener {
             boolean active = obj.has("active") ? obj.get("active").getAsBoolean() : current > 0;
             StreakSnapshot incoming =
                     new StreakSnapshot(current, pending, longest, lastLogin, startedAt, expiresAt, active);
-            cache.merge(uuid, incoming, LoginStreakCache::preferNewerSnapshot);
+            cache.computeIfPresent(uuid, (id, previous) -> preferNewerSnapshot(previous, incoming));
         } catch (Exception e) {
             plugin.getLogger().fine("Bad streak update payload: " + e.getMessage());
         }
@@ -169,7 +117,9 @@ public class LoginStreakCache implements Listener {
     }
 
     public Map<UUID, StreakSnapshot> snapshot() {
-        return Map.copyOf(cache);
+        var loaded = new java.util.HashMap<>(cache);
+        loaded.values().removeIf(value -> value == LOADING);
+        return Map.copyOf(loaded);
     }
 
     public static final class StreakSnapshot {
@@ -210,50 +160,6 @@ public class LoginStreakCache implements Listener {
         /** Live streak at {@code nowEpochSeconds}; {@code 0} once lapsed. */
         public int currentStreakAt(long nowEpochSeconds) {
             return isActiveAt(nowEpochSeconds) ? pendingStreak : 0;
-        }
-    }
-
-    private final class SubscriberThread extends Thread {
-        volatile boolean cancelled = false;
-        volatile JedisPubSub subscriber;
-
-        @Override
-        public void run() {
-            // Reconnect loop: a single JedisPubSub.subscribe blocks
-            // until the connection drops, so we wrap it in a loop with
-            // backoff for transient Redis outages.
-            long backoffMs = 1000L;
-            boolean warned = false;
-            while (!cancelled) {
-                JedisPool pool = jedisPool;
-                if (pool == null || pool.isClosed()) return;
-                try (Jedis jedis = pool.getResource()) {
-                    if (warned) {
-                        plugin.getLogger().info("Login streak Redis subscription reconnected.");
-                        warned = false;
-                        primeOnlinePlayers();
-                    }
-                    subscriber = new JedisPubSub() {
-                        @Override
-                        public void onMessage(String channel, String message) {
-                            if (UPDATE_CHANNEL.equals(channel)) ingest(message);
-                        }
-                    };
-                    backoffMs = 1000L;
-                    jedis.subscribe(subscriber, UPDATE_CHANNEL);
-                } catch (Exception e) {
-                    if (cancelled) return;
-                    if (!warned) {
-                        plugin.getLogger().warning("Login streak Redis subscription unavailable; retrying: "
-                                + e.getMessage());
-                        warned = true;
-                    } else {
-                        plugin.getLogger().fine("Streak subscription dropped: " + e.getMessage());
-                    }
-                    try { Thread.sleep(backoffMs); } catch (InterruptedException ie) { return; }
-                    backoffMs = Math.min(30_000L, backoffMs * 2L);
-                }
-            }
         }
     }
 }

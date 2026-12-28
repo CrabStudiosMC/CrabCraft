@@ -4,109 +4,82 @@ import crabcraft.net.crabUtilities.CrabMessages;
 import crabcraft.net.crabUtilities.CrabUtilities;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
-import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.scheduler.BukkitTask;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Sends online players a persistent action bar showing their coordinates and
- * facing direction, e.g. "123 64 -78 (NW)".
- *
- * Action bars fade out a few seconds after being sent if not refreshed, so
- * rather than hooking PlayerMoveEvent (which won't fire while a player is
- * standing perfectly still and not even looking around), this runs a small
- * repeating task per online player instead.
- */
-public class CoordinateHudManager implements Listener {
-
+/** Check only opted-in players, with one shared task while anyone is watching. */
+public final class CoordinateHudManager implements Listener {
+    private static final String[] DIRECTIONS = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"};
     private final CrabUtilities plugin;
-    private final PlayerSettingsService settingsService;
-    private final Map<UUID, BukkitTask> activeTasks = new ConcurrentHashMap<>();
+    private final Map<Player, Display> viewers = new HashMap<>();
+    private BukkitTask task;
 
-    private static final long REFRESH_INTERVAL_TICKS = 2L;
-
-    public CoordinateHudManager(CrabUtilities plugin, PlayerSettingsService settingsService) {
+    public CoordinateHudManager(CrabUtilities plugin, PlayerSettingsService service) {
         this.plugin = plugin;
-        this.settingsService = settingsService;
+        service.addListener(this::onSettingsChanged);
     }
 
-    @EventHandler
-    public void onJoin(PlayerJoinEvent event) {
-        startTaskFor(event.getPlayer());
+    private void onSettingsChanged(UUID id, PlayerSettings settings) {
+        Player player = Bukkit.getPlayer(id);
+        if (player == null) return;
+        if (!settings.coordinateHud()) {
+            remove(player);
+            return;
+        }
+        viewers.computeIfAbsent(player, ignored -> new Display());
+        if (task == null) task = Bukkit.getScheduler().runTaskTimer(plugin, this::refresh, 0L, 2L);
     }
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        stopTaskFor(event.getPlayer());
+        remove(event.getPlayer());
     }
 
-    /** Call this from your plugin's onEnable() to cover players already online (e.g. after /reload). */
-    public void start() {
-        Bukkit.getOnlinePlayers().forEach(this::startTaskFor);
+    private void remove(Player player) {
+        if (viewers.remove(player) != null && viewers.isEmpty()) shutdown();
     }
 
-    /** Call this from your plugin's onDisable() to clean up all running tasks. */
     public void shutdown() {
-        activeTasks.values().forEach(BukkitTask::cancel);
-        activeTasks.clear();
+        if (task != null) task.cancel();
+        task = null;
+        viewers.clear();
     }
 
-    private void startTaskFor(Player player) {
-        UUID uuid = player.getUniqueId();
-
-        BukkitTask task = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
-            if (!player.isOnline()) {
-                stopTaskFor(player);
-                return;
-            }
-
-            if (!isCoordinateHudEnabled(player)) {
-                return;
-            }
-
-            sendCoordinateActionBar(player);
-        }, 0L, REFRESH_INTERVAL_TICKS);
-
-        activeTasks.put(uuid, task);
+    private void refresh() {
+        viewers.forEach((player, display) -> {
+            Component message = display.update(Location.locToBlock(player.getX()), Location.locToBlock(player.getY()),
+                    Location.locToBlock(player.getZ()), player.getYaw());
+            if (message != null) player.sendActionBar(message);
+        });
     }
 
-    private void stopTaskFor(Player player) {
-        BukkitTask task = activeTasks.remove(player.getUniqueId());
-        if (task != null) {
-            task.cancel();
+    static final class Display {
+        private int x, y, z, direction, idle;
+        private Component message;
+
+        /** Update immediately on movement and refresh the same component once a second while still. */
+        Component update(int x, int y, int z, float yaw) {
+            int facing = Math.round(((yaw % 360f + 360f) % 360f) / 45f) % 8;
+            if (message == null || this.x != x || this.y != y || this.z != z || direction != facing) {
+                this.x = x;
+                this.y = y;
+                this.z = z;
+                direction = facing;
+                message = Component.text(x + " " + y + " " + z, CrabMessages.TEXT)
+                        .append(Component.text(" (" + DIRECTIONS[facing] + ")", CrabMessages.MUTED));
+            } else if (++idle < 10) {
+                return null;
+            }
+            idle = 0;
+            return message;
         }
-    }
-
-    private void sendCoordinateActionBar(Player player) {
-        int x = player.getLocation().getBlockX();
-        int y = player.getLocation().getBlockY();
-        int z = player.getLocation().getBlockZ();
-        String facing = getFacingDirection(player.getLocation().getYaw());
-
-        Component message = Component.text(x + " " + y + " " + z, CrabMessages.TEXT)
-                .append(Component.text(" (" + facing + ")", CrabMessages.MUTED));
-        player.sendActionBar(message);
-    }
-
-    /**
-     * Converts a yaw angle into an 8-point compass direction.
-     * Minecraft yaw convention: 0/360 = South, 90 = West, 180 = North, 270 = East.
-     */
-    private String getFacingDirection(float yaw) {
-        float normalizedYaw = (yaw % 360f + 360f) % 360f;
-        String[] directions = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"};
-        int index = Math.round(normalizedYaw / 45f) % 8;
-        return directions[index];
-    }
-
-    private boolean isCoordinateHudEnabled(Player player) {
-        return settingsService.isCoordinateHudEnabled(player.getUniqueId());
     }
 }

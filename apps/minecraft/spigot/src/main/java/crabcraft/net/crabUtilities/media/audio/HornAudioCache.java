@@ -5,129 +5,130 @@ import crabcraft.net.crabUtilities.media.MediaFeature;
 import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.IOException;
-import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
-import java.util.ArrayList;
+import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.function.Supplier;
 
-/**
- * Disk-backed cache of the first few seconds of decoded horn audio. Each entry is a small raw PCM
- * file (48 kHz mono s16le, ~0.7 MB at 7s) named by a hash of source URL + volume, stored under
- * {@code <data folder>/horn-cache/}. Survives restarts and keeps the audio out of the heap; only the
- * clip currently being played is read into memory. Bounded by an LRU over file count
- * (least-recently-played evicted first).
- */
-public final class HornAudioCache {
-  private static final int FRAME_SAMPLES = 960;          // 20ms @ 48kHz, must match FfmpegPcmStream
-  private static final int FRAME_BYTES = FRAME_SAMPLES * 2; // s16le mono
-  private static final String EXT = ".pcm";
+import static crabcraft.net.crabUtilities.media.audio.FfmpegPcmStream.FRAME_BYTES;
+import static crabcraft.net.crabUtilities.media.audio.FfmpegPcmStream.FRAME_SAMPLES;
+import static crabcraft.net.crabUtilities.media.audio.FfmpegPcmStream.FRAMES_PER_SECOND;
 
+/** Bounded disk cache of complete 48 kHz mono horn clips, evicted by last playback time. */
+final class HornAudioCache {
+  // Longer custom horns can still stream without retaining the entire clip in memory.
+  static final int MAX_CACHE_SECONDS = 60;
   private final File dir;
-  private volatile int maxFiles = 50;
+  private volatile int maxFiles;
 
-  public HornAudioCache(File dir) {
+  HornAudioCache(File dir, int maxFiles) {
     this.dir = dir;
-    if (!dir.exists() && !dir.mkdirs()) {
+    this.maxFiles = maxFiles;
+    if (!dir.isDirectory() && !dir.mkdirs()) {
       MediaFeature.warn("Could not create horn cache directory {}", dir.getAbsolutePath());
     }
   }
 
-  public void setMaxFiles(int maxFiles) {
-    this.maxFiles = Math.max(0, maxFiles);
+  void setMaxFiles(int maxFiles) {
+    this.maxFiles = maxFiles;
   }
 
-  private File fileFor(String key) {
-    return new File(dir, hash(key) + EXT);
+  record Key(String source, float volume, int seconds) {
+    String fileName() {
+      try {
+        String key = source + "|" + Float.toHexString(volume) + "|" + seconds;
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8));
+        return HexFormat.of().formatHex(digest) + ".pcm";
+      } catch (NoSuchAlgorithmException e) {
+        throw new IllegalStateException(e);
+      }
+    }
+
+    int maxFrames() {
+      return seconds * FRAMES_PER_SECOND;
+    }
   }
 
-  public boolean has(String key) {
-    File f = fileFor(key);
-    return f.isFile() && f.length() > 0;
+  boolean enabled(int seconds) {
+    return maxFiles > 0 && seconds > 0 && seconds <= MAX_CACHE_SECONDS;
   }
 
-  /** Reads a cached entry into 960-sample frames, touching it for LRU, or {@code null} on miss/error. */
-  public List<short[]> read(String key) {
-    File f = fileFor(key);
-    if (!f.isFile() || f.length() == 0) return null;
-    try {
-      byte[] bytes = Files.readAllBytes(f.toPath());
-      int frameCount = bytes.length / FRAME_BYTES;
-      if (frameCount == 0) return null;
-      List<short[]> frames = new ArrayList<>(frameCount);
-      for (int i = 0; i < frameCount; i++) {
+  boolean has(Key key) {
+    return enabled(key.seconds()) && validSize(new File(dir, key.fileName()), key) > 0;
+  }
+
+  private static int validSize(File file, Key key) {
+    long bytes = file.length();
+    if (bytes <= 0 || bytes % FRAME_BYTES != 0 || bytes > key.maxFrames() * FRAME_BYTES || !file.isFile()) return 0;
+    return (int) bytes;
+  }
+
+  /** Read off-thread. Expand just the current frame on each voice callback. */
+  Supplier<short[]> read(Key key) {
+    if (!enabled(key.seconds())) return null;
+    File file = new File(dir, key.fileName());
+    int size = validSize(file, key);
+    if (size == 0) return null;
+    try (var input = Files.newInputStream(file.toPath())) {
+      byte[] bytes = new byte[size];
+      if (input.readNBytes(bytes, 0, size) != size || input.read() != -1) return null;
+      var samples = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+      if (!file.setLastModified(System.currentTimeMillis())) {
+        MediaFeature.debug("Could not touch horn cache {}", file.getName());
+      }
+      return () -> {
+        if (!samples.hasRemaining()) return null;
         short[] frame = new short[FRAME_SAMPLES];
-        int off = i * FRAME_BYTES;
-        for (int s = 0; s < FRAME_SAMPLES; s++) {
-          frame[s] = (short) ((bytes[off + s * 2] & 0xFF) | (bytes[off + s * 2 + 1] << 8));
-        }
-        frames.add(frame);
-      }
-      if (!f.setLastModified(System.currentTimeMillis())) { // touch -> least-recently-played eviction
-        MediaFeature.debug("Could not touch horn cache {} for LRU ordering", f.getName());
-      }
-      return frames;
+        samples.get(frame);
+        return frame;
+      };
     } catch (IOException e) {
-      MediaFeature.warn("Failed reading horn cache {}: {}", f.getName(), e.getMessage());
+      MediaFeature.warn("Failed reading horn cache {}: {}", file.getName(), e.getMessage());
       return null;
     }
   }
 
-  /** Writes frames as raw s16le to disk (atomically), then evicts the oldest entries past the cap. */
-  public void write(String key, List<short[]> frames) {
-    if (maxFiles <= 0 || frames == null || frames.isEmpty()) return;
-    File f = fileFor(key);
-    File tmp = new File(dir, f.getName() + ".tmp");
-    try (OutputStream out = new BufferedOutputStream(new java.io.FileOutputStream(tmp))) {
-      byte[] buf = new byte[FRAME_BYTES];
-      for (short[] frame : frames) {
-        for (int s = 0; s < FRAME_SAMPLES; s++) {
-          buf[s * 2] = (byte) (frame[s] & 0xFF);
-          buf[s * 2 + 1] = (byte) ((frame[s] >> 8) & 0xFF);
+  synchronized void write(Key key, List<short[]> frames) {
+    if (!enabled(key.seconds()) || frames.isEmpty() || frames.size() > key.maxFrames()) return;
+    var file = dir.toPath().resolve(key.fileName());
+    var tmp = file.resolveSibling(file.getFileName() + ".tmp");
+    try {
+      try (var out = new BufferedOutputStream(Files.newOutputStream(tmp))) {
+        byte[] buffer = new byte[FRAME_BYTES];
+        var samples = ByteBuffer.wrap(buffer).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+        for (short[] frame : frames) {
+          samples.put(0, frame);
+          out.write(buffer);
         }
-        out.write(buf);
       }
-      out.flush();
       try {
-        Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-      } catch (IOException atomicFailed) {
-        Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+      } catch (AtomicMoveNotSupportedException e) {
+        Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
       }
       evict();
     } catch (IOException e) {
-      MediaFeature.warn("Failed writing horn cache {}: {}", f.getName(), e.getMessage());
-      tmp.delete();
+      MediaFeature.warn("Failed writing horn cache: {}", e.getMessage());
+      try { Files.deleteIfExists(tmp); } catch (IOException ignored) {}
     }
   }
 
   private void evict() {
-    File[] files = dir.listFiles((d, n) -> n.endsWith(EXT));
-    if (files == null || files.length <= maxFiles) return;
+    File[] files = dir.listFiles((d, n) -> n.endsWith(".pcm"));
+    int limit = maxFiles;
+    if (files == null || files.length <= limit) return;
     Arrays.sort(files, Comparator.comparingLong(File::lastModified));
-    for (int i = 0; i < files.length - maxFiles; i++) {
+    for (int i = 0; i < files.length - limit; i++) {
       if (!files[i].delete()) MediaFeature.debug("Could not evict horn cache {}", files[i].getName());
-    }
-  }
-
-  public void clear() {
-    File[] files = dir.listFiles((d, n) -> n.endsWith(EXT) || n.endsWith(".tmp"));
-    if (files != null) for (File f : files) f.delete();
-  }
-
-  private static String hash(String key) {
-    try {
-      byte[] h = MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8));
-      StringBuilder sb = new StringBuilder(h.length * 2);
-      for (byte b : h) {
-        sb.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
-      }
-      return sb.toString();
-    } catch (Exception e) {
-      throw new RuntimeException(e);
     }
   }
 }

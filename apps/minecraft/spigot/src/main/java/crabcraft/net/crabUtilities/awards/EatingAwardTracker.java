@@ -1,9 +1,8 @@
 package crabcraft.net.crabUtilities.awards;
 
+import com.google.common.collect.ImmutableSetMultimap;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
-import net.minecraft.nbt.NbtAccounter;
-import net.minecraft.nbt.NbtIo;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Statistic;
@@ -15,8 +14,6 @@ import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.persistence.PersistentDataType;
 
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
@@ -41,6 +38,13 @@ public final class EatingAwardTracker implements Listener {
                     Material.DRIED_KELP, Material.GLOW_BERRIES, Material.GOLDEN_APPLE, Material.GOLDEN_CARROT,
                     Material.MELON_SLICE, Material.MUSHROOM_STEW, Material.POTATO, Material.PUMPKIN_PIE, Material.SWEET_BERRIES),
             "eat_sweet_berries", Set.of(Material.SWEET_BERRIES));
+    private static final ImmutableSetMultimap<Material, String> AWARDS_BY_FOOD;
+
+    static {
+        var index = ImmutableSetMultimap.<Material, String>builder();
+        FOODS.forEach((award, foods) -> foods.forEach(food -> index.put(food, award)));
+        AWARDS_BY_FOOD = index.build();
+    }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onJoin(PlayerJoinEvent event) {
@@ -50,13 +54,11 @@ public final class EatingAwardTracker implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onConsume(PlayerItemConsumeEvent event) {
         if (event.isCancelled()) return;
-        Material food = event.getItem().getType();
-        if (FOODS.values().stream().noneMatch(foods -> foods.contains(food))) return;
+        var awards = AWARDS_BY_FOOD.get(event.getItem().getType());
+        if (awards.isEmpty()) return;
         Player player = event.getPlayer();
         Progress progress = progress(player);
-        FOODS.forEach((award, foods) -> {
-            if (foods.contains(food)) progress.meals.merge(award, 1L, Math::addExact);
-        });
+        for (String award : awards) progress.meals.merge(award, 1L, Math::addExact);
         save(player, progress);
     }
 
@@ -77,7 +79,7 @@ public final class EatingAwardTracker implements Listener {
         Progress progress = new Progress();
         progress.trackingStartedAt = System.currentTimeMillis();
         progress.cakeSlicesAtStart = player.getStatistic(Statistic.CAKE_SLICES_EATEN);
-        FOODS.values().stream().flatMap(Set::stream).distinct().forEach(food ->
+        AWARDS_BY_FOOD.keySet().forEach(food ->
                 progress.itemUsesAtStart.put(food.getKey().toString(), (long) player.getStatistic(Statistic.USE_ITEM, food)));
         FOODS.forEach((award, foods) -> {
             // Zero item uses prove no previous meals; non-zero uses do not prove eating.
@@ -99,10 +101,13 @@ public final class EatingAwardTracker implements Listener {
     }
 
     public static Map<String, EatingAwardSnapshot> snapshots(Path playerDataFile, JsonObject rawStats, long statsModifiedAt) {
-        if (!Files.isRegularFile(playerDataFile)) return Map.of();
+        return snapshots(SavedPlayerData.read(playerDataFile), rawStats, statsModifiedAt);
+    }
+
+    public static Map<String, EatingAwardSnapshot> snapshots(
+            SavedPlayerData playerData, JsonObject rawStats, long statsModifiedAt) {
         try {
-            var playerData = NbtIo.readCompressed(playerDataFile, NbtAccounter.defaultQuota());
-            var values = playerData.getCompound("BukkitValues");
+            var values = playerData.values();
             if (values.isEmpty()) return Map.of();
             var saved = values.get().getString(DATA_KEY.toString());
             if (saved.isEmpty()) return Map.of();
@@ -111,9 +116,9 @@ public final class EatingAwardTracker implements Listener {
             long cakeSlices = custom != null && custom.has("minecraft:eat_cake_slice")
                     ? custom.get("minecraft:eat_cake_slice").getAsLong() : 0L;
             // Cake slices come from stats JSON, which can be saved after the player's NBT data.
-            long capturedAt = Math.max(statsModifiedAt, Files.getLastModifiedTime(playerDataFile).toMillis());
+            long capturedAt = Math.max(statsModifiedAt, playerData.modifiedAt());
             return decode(saved.get()).snapshots(cakeSlices, capturedAt);
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             return Map.of();
         }
     }

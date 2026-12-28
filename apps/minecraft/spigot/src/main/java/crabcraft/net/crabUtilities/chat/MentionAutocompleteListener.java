@@ -12,6 +12,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -20,6 +21,8 @@ public class MentionAutocompleteListener implements Listener {
 
     private final CrabUtilities plugin;
     private final Map<UUID, Set<String>> sentCompletions = new HashMap<>();
+    private boolean joinRefreshPending;
+    private boolean quitRefreshPending;
 
     public MentionAutocompleteListener(CrabUtilities plugin) {
         this.plugin = plugin;
@@ -27,13 +30,23 @@ public class MentionAutocompleteListener implements Listener {
 
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
-        Bukkit.getScheduler().runTaskLater(plugin, this::refreshAll, 20L);
+        if (joinRefreshPending) return;
+        joinRefreshPending = true;
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            joinRefreshPending = false;
+            refreshAll();
+        }, 20L);
     }
 
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
         sentCompletions.remove(event.getPlayer().getUniqueId());
-        Bukkit.getScheduler().runTask(plugin, this::refreshAll);
+        if (quitRefreshPending) return;
+        quitRefreshPending = true;
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            quitRefreshPending = false;
+            refreshAll();
+        });
     }
 
     public void refreshAll() {
@@ -42,37 +55,33 @@ public class MentionAutocompleteListener implements Listener {
             return;
         }
 
-        Set<UUID> onlineIds = new LinkedHashSet<>();
-        for (Player viewer : Bukkit.getOnlinePlayers()) {
-            onlineIds.add(viewer.getUniqueId());
-            syncCompletions(viewer, mentionCompletions(viewer));
+        String prefix = plugin.getConfig().getString("global-chat.mentions.prefix", "@");
+        boolean enabled = plugin.getConfig().getBoolean("global-chat.mentions.enabled", true)
+                && prefix != null && !prefix.isEmpty();
+        var online = Bukkit.getOnlinePlayers();
+        // Most viewers see the same roster. Never share completions across different visibility sets.
+        Map<List<Player>, Set<String>> byRoster = new HashMap<>();
+        for (Player viewer : online) {
+            Set<String> completions = enabled
+                    ? byRoster.computeIfAbsent(PlayerVisibility.visibleTo(viewer, online),
+                            visible -> mentionCompletions(visible, prefix))
+                    : Set.of();
+            syncCompletions(viewer, completions);
         }
-        sentCompletions.keySet().retainAll(onlineIds);
     }
 
-    private Set<String> mentionCompletions(Player viewer) {
-        if (!plugin.getConfig().getBoolean("global-chat.mentions.enabled", true)) {
-            return Set.of();
-        }
-
-        String prefix = plugin.getConfig().getString("global-chat.mentions.prefix", "@");
-        if (prefix == null || prefix.isEmpty()) {
-            return Set.of();
-        }
-
+    static Set<String> mentionCompletions(List<Player> visible, String prefix) {
+        var aliases = MentionProcessor.aliasIndex(visible);
         Set<String> completions = new LinkedHashSet<>();
-        MentionProcessor.AliasIndex aliases = MentionProcessor.aliasIndex(
-                PlayerVisibility.visibleTo(viewer, Bukkit.getOnlinePlayers()));
         for (String name : aliases.completionNames().values()) {
-            if (!name.isEmpty()) {
-                completions.add(prefix + name);
-            }
+            if (!name.isEmpty()) completions.add(prefix + name);
         }
-        return completions;
+        return Set.copyOf(completions);
     }
 
     private void syncCompletions(Player viewer, Set<String> completions) {
         Set<String> previous = sentCompletions.getOrDefault(viewer.getUniqueId(), Set.of());
+        if (previous.equals(completions)) return;
         ArrayList<String> toRemove = new ArrayList<>(previous);
         toRemove.removeAll(completions);
         if (!toRemove.isEmpty()) {
@@ -88,7 +97,7 @@ public class MentionAutocompleteListener implements Listener {
         if (completions.isEmpty()) {
             sentCompletions.remove(viewer.getUniqueId());
         } else {
-            sentCompletions.put(viewer.getUniqueId(), Set.copyOf(completions));
+            sentCompletions.put(viewer.getUniqueId(), completions);
         }
     }
 

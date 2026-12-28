@@ -64,7 +64,7 @@ const INITIAL_GAME: SavedGame = {
   timerEnabled: true,
 };
 
-const HUNT_STORAGE_VERSION = 9;
+const HUNT_STORAGE_VERSION = 10;
 
 function readSavedGame(key: string): SavedGame {
   try {
@@ -897,7 +897,7 @@ export default function BlockHunt({ kind = "block" }: { kind?: HuntKind }) {
           )}
 
           <p className="mt-12 text-center text-[11px] text-gray-400">
-            Java Edition {catalogue.version} data and images from{" "}
+            Java Edition {catalogue.version} · Data and artwork from{" "}
             <a
               href={catalogue.source}
               target="_blank"
@@ -905,7 +905,8 @@ export default function BlockHunt({ kind = "block" }: { kind?: HuntKind }) {
               className="cursor-pointer underline underline-offset-2 hover:text-orange-500"
             >
               Minecraft Wiki
-            </a>
+            </a>{" "}
+            and CrabCraft
           </p>
         </div>
       </div>

@@ -6,7 +6,7 @@ This file records material source and binary components that are bundled or adap
 
 The Jade implementation under `apps/minecraft/spigot/src/main/java/crabcraft/net/crabUtilities/jade` is derived from [LeavesMC/Leaves](https://github.com/LeavesMC/Leaves) and is identified upstream as GPL-3.0 licensed. The GPLv3 text is included in the repository's root `LICENSE`. The Minecraft module and its distribution terms must remain GPL-compatible wherever this derivative is distributed.
 
-CrabCraft contributors have modified this implementation for standalone plug-in integration and security hardening, including modifications through 23 July 2026. A modification notice and the GPLv3 text are also included in the built Spigot JAR.
+CrabCraft contributors have modified this implementation for standalone plug-in integration, security hardening and Minecraft 26.4.1 compatibility, including modifications through 27 December 2026. A modification notice and the GPLv3 text are also included in the built Spigot JAR.
 
 ## AppleSkinSpigot
 

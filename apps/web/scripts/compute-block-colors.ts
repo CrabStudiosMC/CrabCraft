@@ -57,7 +57,7 @@ function rgbToHex(r: number, g: number, b: number): string {
   );
 }
 
-async function computeAverageColor(
+export async function computeAverageColor(
   texturePath: string
 ): Promise<string | null> {
   try {
@@ -143,4 +143,4 @@ async function main() {
   console.log(`Written to ${blocksPath}`);
 }
 
-main();
+if (import.meta.main) await main();

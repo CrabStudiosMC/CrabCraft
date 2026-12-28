@@ -12,6 +12,16 @@ public final class LiteralTitleRegressionTest {
       "media messages still depend on external configuration");
 
     String hostileTitle = "<click:run_command:'/op attacker'><red>Server maintenance";
+    MediaMessages messages = new MediaMessages();
+    var serializer = PlainTextComponentSerializer.plainText();
+    for (String prefix : new String[] {"command.create.", "command.horn.create."}) {
+      check(serializer.serialize(messages.component(prefix + "messages.name", hostileTitle))
+          .equals("Name: " + hostileTitle), "name was interpreted as markup");
+      check(serializer.serialize(messages.component(prefix + "messages.source", hostileTitle))
+          .equals("Source: " + hostileTitle), "source was interpreted as markup");
+    }
+    check(serializer.serialize(messages.component("command.horn.create.dialog.body", 13)).endsWith("13s."),
+      "horn dialog ignored configured duration");
     Component rendered = MediaMessages.literalReplacement(
       "<gold>Now playing: <yellow>{0}", Component.text(hostileTitle));
     String plain = PlainTextComponentSerializer.plainText().serialize(rendered);

@@ -6,9 +6,8 @@ import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.event.connection.LoginEvent;
 import com.velocitypowered.api.event.connection.PluginMessageEvent;
 import com.velocitypowered.api.event.player.ServerPostConnectEvent;
+import com.velocitypowered.api.network.ProtocolVersion;
 import com.velocitypowered.api.scheduler.ScheduledTask;
-import net.luckperms.api.LuckPerms;
-import net.luckperms.api.node.types.InheritanceNode;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ServerConnection;
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
@@ -17,10 +16,13 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
+import java.net.InetSocketAddress;
+import java.net.URLDecoder;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
-import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -28,11 +30,13 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 public class ConnectionListener {
 
     private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
-    private static final String ALT_GROUP = "alt";
+    private static final int MAX_INTENTION_HOST_LENGTH = 1024;
+    private static final Pattern SRV_ORIGIN = Pattern.compile("([^\\s:/?#@&]+):([0-9]{1,5})");
     private static final int MAX_JADE_HANDSHAKE_SIZE = 256;
     private static final MinecraftChannelIdentifier JADE_CLIENT_HANDSHAKE =
             MinecraftChannelIdentifier.from("jade:client_handshake");
@@ -41,6 +45,7 @@ public class ConnectionListener {
             MinecraftChannelIdentifier.from("crabcraft:client_protocol");
 
     private final CrabUtilitiesVelocity plugin;
+    private final LuckPermsAltGroups altGroups;
     private final Set<UUID> announcedPlayers = ConcurrentHashMap.newKeySet();
     private final Set<UUID> silentJoinPlayers = ConcurrentHashMap.newKeySet();
     private final Set<UUID> nicknameSeeds = ConcurrentHashMap.newKeySet();
@@ -49,7 +54,23 @@ public class ConnectionListener {
 
     public ConnectionListener(CrabUtilitiesVelocity plugin) {
         this.plugin = plugin;
+        this.altGroups = connectAltGroups(plugin);
         plugin.getServer().getChannelRegistrar().register(JADE_CLIENT_HANDSHAKE, CLIENT_PROTOCOL);
+    }
+
+    private static LuckPermsAltGroups connectAltGroups(CrabUtilitiesVelocity plugin) {
+        if (!plugin.getServer().getPluginManager().isLoaded("luckperms")) {
+            plugin.getLogger().info("LuckPerms is absent. Alt group synchronisation is disabled.");
+            return null;
+        }
+        try {
+            var groups = new LuckPermsAltGroups(plugin.getLogger());
+            plugin.getLogger().info("LuckPerms API connected.");
+            return groups;
+        } catch (IllegalStateException | LinkageError error) {
+            plugin.getLogger().warn("LuckPerms is unavailable. Alt group synchronisation is disabled.", error);
+            return null;
+        }
     }
 
     @Subscribe(order = PostOrder.EARLY)
@@ -80,11 +101,7 @@ public class ConnectionListener {
         if (!event.getResult().isAllowed()) return;
         Player player = event.getPlayer();
         String uuid = player.getUniqueId().toString();
-        String virtualHost = player.getVirtualHost()
-                .map(address -> address.getHostString())
-                .orElse("");
-        if (VanishManager.canVanish(player)
-                && isSilentJoinHost(virtualHost, plugin.getConfig().getSilentJoinHosts())) {
+        if (shouldJoinSilently(player, plugin.getConfig().getSilentJoinHosts())) {
             silentJoinPlayers.add(player.getUniqueId());
         } else {
             silentJoinPlayers.remove(player.getUniqueId());
@@ -106,11 +123,7 @@ public class ConnectionListener {
         // configured play-time requirement for the current streak day.
         startLoginStreakSession(player);
 
-        LuckPerms luckPerms = plugin.getLuckPerms();
-        if (luckPerms == null) return; // LuckPerms not available
-
         UUID playerId = player.getUniqueId();
-        String username = player.getUsername();
         plugin.runDatabaseTask("alt-status-check", () -> {
             var altQueryService = plugin.getAltQueryService();
             if (altQueryService == null) return;
@@ -126,32 +139,8 @@ public class ConnectionListener {
                 }
             }
 
-            if (!isPlayerActive(playerId)) return;
-
-            if (isAlt) {
-                luckPerms.getUserManager().modifyUser(playerId, user -> {
-                    if (!isPlayerActive(playerId)) return;
-                    user.data().add(InheritanceNode.builder(ALT_GROUP).build());
-                }).whenComplete((ignored, e) -> {
-                    if (e != null) {
-                        plugin.getLogger().error("Failed to assign '{}' group to alt {} ({})",
-                                ALT_GROUP, username, uuid, e);
-                    } else if (isPlayerActive(playerId)) {
-                        plugin.getLogger().info("Alt account {} ({}) — assigned '{}' group",
-                                username, uuid, ALT_GROUP);
-                    }
-                });
-            } else {
-                // Clean up stale alt group if the alt was removed from the database
-                luckPerms.getUserManager().modifyUser(playerId, user -> {
-                    if (!isPlayerActive(playerId)) return;
-                    user.data().remove(InheritanceNode.builder(ALT_GROUP).build());
-                }).whenComplete((ignored, e) -> {
-                    if (e != null) {
-                        plugin.getLogger().error("Failed to remove '{}' group from {} ({})",
-                                ALT_GROUP, username, uuid, e);
-                    }
-                });
+            if (altGroups != null && isPlayerActive(playerId)) {
+                altGroups.sync(player, isAlt);
             }
         });
     }
@@ -495,13 +484,10 @@ public class ConnectionListener {
     }
 
     private String formatDiscord(String template, Player player, String serverName) {
-        String result = template
-                .replace("{name}", getPlainDisplayName(player))
-                .replace("{username}", player.getUsername());
-        if (serverName != null) {
-            result = result.replace("{server}", serverName);
-        }
-        return result;
+        String name = getPlainDisplayName(player);
+        return DiscordWebhook.format(template, serverName == null
+                ? Map.of("name", name, "username", player.getUsername())
+                : Map.of("name", name, "username", player.getUsername(), "server", serverName));
     }
 
     private void ensureNicknameSeed(Player player) {
@@ -602,13 +588,45 @@ public class ConnectionListener {
         return plugin.getConfig().getIgnoredServers().contains(serverName.toLowerCase());
     }
 
-    static boolean isSilentJoinHost(String host, List<String> silentHosts) {
-        if (host == null || silentHosts == null) return false;
-        String normalised = host.strip().toLowerCase(Locale.ROOT);
-        while (normalised.endsWith(".")) {
-            normalised = normalised.substring(0, normalised.length() - 1);
+    static boolean shouldJoinSilently(Player player, List<String> silentHosts) {
+        // Both host names are supplied by the client and only select a mode for authorised staff.
+        if (!VanishManager.canVanish(player) || silentHosts == null || silentHosts.isEmpty()) return false;
+        String primary = player.getVirtualHost().map(InetSocketAddress::getHostString).orElse("");
+        if (primary.isBlank()) return false;
+        if (isSilentJoinHost(primary, silentHosts)) return true;
+        return player.getProtocolVersion().compareTo(ProtocolVersion.MINECRAFT_26_4) >= 0
+                && isSilentJoinHost(srvOriginHost(player.getRawVirtualHost().orElse("")), silentHosts);
+    }
+
+    private static String srvOriginHost(String raw) {
+        // Since 26.4, SRV joins send the resolved host first. Velocity strips the
+        // query from getVirtualHost(), leaving the original alias only in _o.
+        int nul = raw.indexOf('\0');
+        if (nul >= 0) raw = raw.substring(0, nul);
+        int query = raw.indexOf('?');
+        if (query <= 0 || raw.length() > MAX_INTENTION_HOST_LENGTH) return null;
+        String origin = null;
+        try {
+            for (String property : raw.substring(query + 1).split("&")) {
+                int equals = property.indexOf('=');
+                String key = equals < 0 ? property : property.substring(0, equals);
+                if (!"_o".equals(URLDecoder.decode(key, StandardCharsets.UTF_8))) continue;
+                if (equals < 0 || origin != null) return null;
+                origin = URLDecoder.decode(property.substring(equals + 1), StandardCharsets.UTF_8);
+            }
+        } catch (IllegalArgumentException malformedEscape) {
+            return null;
         }
-        return silentHosts.contains(normalised);
+        if (origin == null) return null;
+        var match = SRV_ORIGIN.matcher(origin);
+        if (!match.matches()) return null;
+        int port = Integer.parseInt(match.group(2));
+        return port > 0 && port <= 65535 ? match.group(1) : null;
+    }
+
+    static boolean isSilentJoinHost(String host, List<String> silentHosts) {
+        String normalised = VelocityConfig.normaliseSilentJoinHost(host);
+        return !normalised.isEmpty() && silentHosts != null && silentHosts.contains(normalised);
     }
 
     private boolean isPlayerActive(UUID playerId) {

@@ -73,7 +73,7 @@ updates:
     ignore:
       # This is CrabCraft's own floating deployment image, not an external
       # dependency that Dependabot should try to update.
-      - dependency-name: "crabcraftmc/crabcraft/web"
+      - dependency-name: "crabstudiosmc/crabcraft/web"
     commit-message:
       prefix: "chore(deps)"
 

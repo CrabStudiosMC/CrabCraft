@@ -780,16 +780,40 @@
     "texture": "snow"
   },
   {
+    "id": "snow_bricks",
+    "name": "Snow Bricks",
+    "color": "#EEF5F9",
+    "texture": "crabcraft/snow_bricks"
+  },
+  {
     "id": "ice",
     "name": "Ice",
     "color": "#92B8FE",
     "texture": "ice"
   },
   {
+    "id": "brittle_ice",
+    "name": "Brittle Ice",
+    "color": "#A0CAF6",
+    "texture": "crabcraft/brittle_ice"
+  },
+  {
     "id": "packed_ice",
     "name": "Packed Ice",
     "color": "#8FB4FB",
     "texture": "ice_packed"
+  },
+  {
+    "id": "packed_ice_bricks",
+    "name": "Packed Ice Bricks",
+    "color": "#8FB8EF",
+    "texture": "crabcraft/packed_ice_bricks"
+  },
+  {
+    "id": "chiseled_packed_ice",
+    "name": "Chiseled Packed Ice",
+    "color": "#8FBBF0",
+    "texture": "crabcraft/chiseled_packed_ice"
   },
   {
     "id": "blue_ice",
@@ -892,6 +916,24 @@
     "name": "Calcite",
     "color": "#E1E2DE",
     "texture": "calcite"
+  },
+  {
+    "id": "calcite_pillar",
+    "name": "Calcite Pillar",
+    "color": "#DEDCD7",
+    "texture": "crabcraft/calcite_pillar"
+  },
+  {
+    "id": "polished_calcite",
+    "name": "Polished Calcite",
+    "color": "#E5E3DE",
+    "texture": "crabcraft/polished_calcite"
+  },
+  {
+    "id": "polished_calcite_bricks",
+    "name": "Polished Calcite Bricks",
+    "color": "#D9D7D0",
+    "texture": "crabcraft/polished_calcite_bricks"
   },
   {
     "id": "dripstone_block",
@@ -1690,6 +1732,12 @@
     "name": "Chiseled Deepslate",
     "color": "#39393A",
     "texture": "deepslate/chiseled_deepslate"
+  },
+  {
+    "id": "chiseled_soulshale",
+    "name": "Chiseled Soulshale",
+    "color": "#395360",
+    "texture": "crabcraft/chiseled_soulshale"
   },
   {
     "id": "cracked_polished_blackstone_bricks",

@@ -6,36 +6,24 @@ import {
 
 export const SEASON_PLAY_BUTTON_ID = "season-play";
 
-// Sent as a normal (non-Components-V2) message so the text renders full
-// width and the event link unfurls into its embed card; the button rides
-// at the bottom of the message.
-const ANNOUNCEMENT = `## <:Crab:1397355651822256299> Release date **confirmed**
+/** Reusable season access panel posted via /admin send. */
+export function buildSeasonAccessMessage(roleId: string) {
+  const role = roleId ? `<@&${roleId}>` : "Season 7";
+  const content = `## <:Crab:1397355651822256299> Season 7 access
 
 Hey @everyone!
--# (long message, but please read it all!)
 
-As per the results of the poll above, the confirmed Season 7 release date is <t:1783706400:F> (<t:1783706400:R>).
+If your Minecraft account is already linked and whitelisted, click **Play S7** below to get the ${role} role. If we can't find your account, the button will offer to open a ticket.
 
-**Get a notification when we launch:** https://discord.com/events/1215756131671212163/1523077214961143891
-### What we're doing for the sulfur update (26.2):
-1. As soon as we can, we will be updating the server to Minecraft 26.2
-2. Any chunks with no player activity will be purged to allow for the new cave biome to be generated
-3. A world border of 4k (8k total diameter) will be active while the server is running 26.1.2
+### Deep Freeze
+Once the server upgrades, use **Minecraft Java Edition 26.4.1** to join. Check that your mods and resource packs support that version before switching.
 
-If you plan to play Season 7, click the button at the bottom of this message to receive the <@&1516779370109206578> role. **(you must click this)**
-
-The server launches on 26.1.2, but we **highly recommend** creating your Minecraft instances on 26.2 since we plan to upgrade within the first few weeks. The server will support 26.2 clients, but 26.2 content will be added later.
-
-A CrabCraft modpack with all recommended mods will be sent tomorrow.
-
-We plan to make a few posts on <:Reddit_Logo:1511844016793325648> Reddit before the release, so if you'd like to help us by upvoting you can select the <@&1511843400603799602> role in <id:customize> ❤️
+Heading into an ice cave? Bring leather armour for protection against freezing and watch your step on brittle ice.
 
 ~ <:Crabby:1523297819048415383> **Crabby**`;
 
-/** The season release announcement (posted via /admin send). */
-export function buildSeasonAccessMessage() {
   return {
-    content: ANNOUNCEMENT,
+    content,
     components: [buildSeasonAccessButton()],
   };
 }

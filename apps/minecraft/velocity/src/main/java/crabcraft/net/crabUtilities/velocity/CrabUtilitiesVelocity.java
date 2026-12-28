@@ -8,6 +8,7 @@ import com.velocitypowered.api.event.connection.LoginEvent;
 import com.velocitypowered.api.event.connection.PostLoginEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
+import com.velocitypowered.api.plugin.Dependency;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.ProxyServer;
@@ -44,10 +45,8 @@ import crabcraft.net.crabUtilities.velocity.db.LoginStreakService;
 import crabcraft.net.crabUtilities.velocity.moderation.ModerationCommands;
 import crabcraft.net.crabUtilities.velocity.moderation.ModerationService;
 import crabcraft.net.crabUtilities.velocity.moderation.PunishmentEditor;
-import crabcraft.net.crabUtilities.velocity.moderation.PunishmentMessages;
+import net.kyori.adventure.text.Component;
 import crabcraft.net.crabUtilities.velocity.update.UpdateService;
-import net.luckperms.api.LuckPerms;
-import net.luckperms.api.LuckPermsProvider;
 import org.slf4j.Logger;
 
 import java.nio.file.Path;
@@ -63,7 +62,8 @@ import java.util.concurrent.TimeUnit;
         name = "CrabUtilities",
         version = BuildInfo.VERSION,
         url = "https://www.crabcraft.net",
-        authors = {"Max"}
+        authors = {"Max"},
+        dependencies = @Dependency(id = "luckperms", optional = true)
 )
 public class CrabUtilitiesVelocity {
 
@@ -92,7 +92,7 @@ public class CrabUtilitiesVelocity {
     private StatsQueryService statsQueryService;
     private AdvancementDbWriter advancementDbWriter;
     private AdvancementQueryService advancementQueryService;
-    private VelocityConfig config;
+    private volatile VelocityConfig config;
     private UpdateService updateService;
     private AltQueryService altQueryService;
     private LoginStreakService loginStreakService;
@@ -104,7 +104,6 @@ public class CrabUtilitiesVelocity {
     private volatile TagService tagService;
     private volatile ModerationService moderation;
     private PunishmentEditor punishmentEditor;
-    private LuckPerms luckPerms;
     private volatile ExecutorService databaseExecutor;
     private final Object lifecycleLock = new Object();
 
@@ -129,14 +128,6 @@ public class CrabUtilitiesVelocity {
             config.getDbUrl(), config.getDbUsername(), config.getDbPassword(), logger
         );
         initialiseDatabaseServices(config);
-
-        try {
-            this.luckPerms = LuckPermsProvider.get();
-            logger.info("LuckPerms API connected.");
-        } catch (IllegalStateException e) {
-            logger.warn("LuckPerms not available — alt whitelist checks disabled.", e);
-            this.luckPerms = null;
-        }
 
         startRuntimeConsumers(config);
         this.chatBridge = new VelocityChatBridge(this);
@@ -165,9 +156,15 @@ public class CrabUtilitiesVelocity {
     @Subscribe(order = PostOrder.FIRST)
     public void checkAdmission(LoginEvent event) {
         var service = moderation;
-        var denial = service == null ? PunishmentMessages.error("The server is starting. Please try again later.")
-                : service.denial(event.getPlayer());
+        var denial = service == null ? startupMessage() : service.denial(event.getPlayer());
         if (denial != null) event.setResult(ResultedEvent.ComponentResult.denied(denial));
+    }
+
+    private Component startupMessage() {
+        // A login can arrive before even the bundled messages have been loaded.
+        VelocityConfig loaded = config;
+        return loaded == null ? Component.text("The server is starting. Please try again later.")
+                : loaded.messages().render("punishments.feedback.starting");
     }
 
     @Subscribe
@@ -353,7 +350,6 @@ public class CrabUtilitiesVelocity {
     public VanishManager getVanishManager() { return vanishManager; }
     public ModerationService getModeration() { return moderation; }
     public PunishmentEditor getPunishmentEditor() { return punishmentEditor; }
-    public LuckPerms getLuckPerms() { return luckPerms; }
     public CallManager getCallManager() { return callManager; }
 
     public boolean runDatabaseTask(String taskName, Runnable task) {

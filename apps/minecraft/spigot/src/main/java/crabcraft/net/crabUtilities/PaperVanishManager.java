@@ -7,6 +7,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerAdvancementDoneEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.metadata.FixedMetadataValue;
@@ -80,6 +81,12 @@ public final class PaperVanishManager implements Listener, PluginMessageListener
         event.quitMessage(null);
         states.remove(event.getPlayer().getUniqueId());
         event.getPlayer().removeMetadata("vanished", plugin);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onAdvancement(PlayerAdvancementDoneEvent event) {
+        // Paper sends this system message to everyone, even viewers who cannot see the player.
+        if (isVanished(event.getPlayer())) event.message(null);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)

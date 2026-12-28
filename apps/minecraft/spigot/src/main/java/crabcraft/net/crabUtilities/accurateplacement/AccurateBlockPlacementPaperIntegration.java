@@ -1,5 +1,8 @@
 package crabcraft.net.crabUtilities.accurateplacement;
 
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.custom.DiscardedPayload;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Player;
@@ -14,6 +17,16 @@ final class AccurateBlockPlacementPaperIntegration {
     }
 
     static void verify() {
+    }
+
+    static void sendPassiveHello(Player player) {
+        // CraftPlayer.sendPluginMessage skips channels absent from minecraft:register.
+        ((CraftPlayer) player).getHandle().connection.send(new ClientboundCustomPayloadPacket(passiveHello()));
+    }
+
+    static DiscardedPayload passiveHello() {
+        return new DiscardedPayload(Identifier.parse(AccurateBlockPlacementManager.CARPET_CHANNEL),
+                AccurateBlockPlacementManager.helloPayload());
     }
 
     static int currentSequence(Player player) {

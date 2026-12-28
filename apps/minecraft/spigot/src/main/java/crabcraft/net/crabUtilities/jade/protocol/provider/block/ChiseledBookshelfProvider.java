@@ -15,7 +15,7 @@ import crabcraft.net.crabUtilities.jade.protocol.provider.StreamServerDataProvid
 
 import static net.minecraft.world.level.block.CampfireBlock.FACING;
 
-public enum ChiseledBookshelfProvider implements StreamServerDataProvider<BlockAccessor, ItemStack> {
+public enum ChiseledBookshelfProvider implements StreamServerDataProvider.NativeRegistry<BlockAccessor, ItemStack> {
     INSTANCE;
 
     private static final Identifier MC_CHISELED_BOOKSHELF = JadeProtocol.mc_id("shelf");

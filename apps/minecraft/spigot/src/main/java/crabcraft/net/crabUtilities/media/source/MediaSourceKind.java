@@ -2,14 +2,14 @@ package crabcraft.net.crabUtilities.media.source;
 
 import crabcraft.net.crabUtilities.media.file.MediaConfig;
 
-import java.util.regex.Pattern;
-import java.util.regex.PatternSyntaxException;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.util.Locale;
 
-/** Classifies a submitted link using the administrator's provider rules. */
+/** Creation and editing only. Configured filters can narrow the two providers. */
 public enum MediaSourceKind {
   YOUTUBE("youtube"),
-  SOUNDCLOUD("soundcloud"),
-  HTTP("http");
+  SOUNDCLOUD("soundcloud");
 
   private final String permissionSuffix;
 
@@ -21,28 +21,22 @@ public enum MediaSourceKind {
     return permissionSuffix;
   }
 
-  public int itemModel(MediaConfig config) {
-    return switch (this) {
-      case YOUTUBE -> config.getRemoteCustomModelDataYoutube();
-      case SOUNDCLOUD -> config.getRemoteCustomModelDataSoundcloud();
-      case HTTP -> config.getRemoteCustomModelDataHttp();
-    };
-  }
-
   public static MediaSourceKind classify(String source, MediaConfig config) {
-    if (source == null) return null;
-    if (matchesEntireSource(source, config.getRemoteFilterYoutube())) return YOUTUBE;
-    if (matchesEntireSource(source, config.getRemoteFilterSoundcloud())) return SOUNDCLOUD;
-    if (matchesEntireSource(source, config.getRemoteFilterHttp())) return HTTP;
-    return null;
-  }
-
-  public static boolean matchesEntireSource(String source, String expression) {
-    if (source == null || expression == null) return false;
+    if (source == null || source.isBlank()) return null;
     try {
-      return Pattern.compile(expression).matcher(source).matches();
-    } catch (PatternSyntaxException ignored) {
-      return false;
+      URI uri = new URI(source);
+      if (uri.getHost() == null || uri.getUserInfo() != null
+          || !("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))) return null;
+      var kind = switch (uri.getHost().toLowerCase(Locale.ROOT)) {
+        case "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be" -> YOUTUBE;
+        case "soundcloud.com", "www.soundcloud.com", "m.soundcloud.com", "on.soundcloud.com" -> SOUNDCLOUD;
+        default -> null;
+      };
+      if (kind == null) return null;
+      var rule = config.rules().get(kind);
+      return rule != null && rule.filter().matcher(source).matches() ? kind : null;
+    } catch (URISyntaxException ignored) {
+      return null;
     }
   }
 }
