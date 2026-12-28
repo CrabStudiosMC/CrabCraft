@@ -1,6 +1,5 @@
 package crabcraft.net.crabUtilities.media.audio;
 
-import crabcraft.net.crabUtilities.media.audio.TrackResolver.ResolvedTrack;
 import crabcraft.net.crabUtilities.media.file.MediaConfig;
 
 import java.io.IOException;
@@ -10,24 +9,17 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.IntStream;
 
 import com.sun.net.httpserver.HttpServer;
 
 public final class MediaPlaybackRegressionTest {
   public static void main(String[] args) throws Exception {
     verifyCache();
-    verifyConcurrentLookup();
     verifyBoundedProcesses();
     verifyFrames();
     verifyCacheFiles();
@@ -35,62 +27,29 @@ public final class MediaPlaybackRegressionTest {
   }
 
   private static void verifyCache() {
-    var key = new TrackCache.Key("https://youtu.be/abcdefghijk?si=test", "");
-    check(key.equals(new TrackCache.Key("https://www.youtube.com/watch?v=abcdefghijk", "")),
-      "share links do not reuse the same video resolution");
+    var key = new DiscAudioCache.Key("https://youtu.be/abcdefghijk?si=test", "");
+    check(key.equals(new DiscAudioCache.Key("https://www.youtube.com/watch?v=abcdefghijk", "")),
+      "share links do not reuse the same disc cache entry");
     check(TrackResolver.providerHost("youtu.be").equals(TrackResolver.providerHost("www.youtube.com"))
         && !TrackResolver.providerHost("notyoutube.com").equals("youtube.com"), "provider cooldown scope");
-    check(!key.equals(new TrackCache.Key(key.source(), "other-account")), "cookie scopes mixed");
-    check(!key.equals(new TrackCache.Key(key.source() + "&t=60", "")), "timestamp discarded");
-    check(!key.equals(new TrackCache.Key("https://example.org/?next=" + key.source(), "")),
-      "unrelated host shared a YouTube resolution");
-
-    long now = 1_900_000_000L;
-    var cache = new TrackCache(Clock.fixed(Instant.ofEpochSecond(now), ZoneOffset.UTC));
-    var stale = new ResolvedTrack("https://example.org/track?expire=" + (now + 10), "old", null);
-    var current = new ResolvedTrack("https://example.org/track?expire=" + (now + 600), "new", null);
-    check(!cache.lookup(key, false, () -> stale).cached(), "cold resolution reported a hit");
-    check(cache.lookup(key, false, () -> current).track() == current, "nearly expired URL reused");
-    cache.invalidate(key, stale);
-    cache.backoff(key, stale);
-    check(cache.lookup(key, false, () -> null).track() == current, "old failure removed newer resolution");
-    cache.backoff(key, current);
-    check(cache.lookup(key, true, () -> current).track() == null, "failed decode retried immediately");
-    cache = new TrackCache(Clock.fixed(Instant.ofEpochSecond(now), ZoneOffset.UTC));
-    cache.lookup(key, false, () -> current);
-    cache.invalidate(key, current);
-    check(cache.lookup(key, false, () -> null).track() == null, "invalidation did not remove stale URL");
-    check(cache.lookup(key, false, () -> current).track() == null, "failed source retried immediately");
-    check(cache.lookup(key, true, () -> current).track() == null, "refresh bypassed provider backoff");
-  }
-
-  private static void verifyConcurrentLookup() throws Exception {
-    var cache = new TrackCache(Clock.systemUTC());
-    var key = new TrackCache.Key("https://example.org/track", "");
-    var resolved = new ResolvedTrack(key.source(), "track", 3);
-    var count = new AtomicInteger();
-    var start = new CountDownLatch(1);
-    try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
-      var requests = IntStream.range(0, 32).mapToObj(i -> workers.submit(() -> {
-        start.await();
-        return cache.lookup(key, false, () -> {
-          count.incrementAndGet();
-          try { Thread.sleep(50); } catch (InterruptedException e) { throw new AssertionError(e); }
-          return resolved;
-        }).track();
-      })).toList();
-      start.countDown();
-      for (var request : requests) check(request.get(5, TimeUnit.SECONDS) == resolved, "lost resolution");
-    }
-    check(count.get() == 1, "32 simultaneous plays launched " + count + " extractors");
+    check(!key.equals(new DiscAudioCache.Key(key.source(), "other-account")), "cookie scopes mixed");
+    check(!key.equals(new DiscAudioCache.Key(key.source() + "&t=60", "")), "timestamp discarded");
+    check(!key.equals(new DiscAudioCache.Key("https://example.org/?next=" + key.source(), "")),
+      "unrelated host shared a YouTube cache entry");
   }
 
   private static void verifyBoundedProcesses() throws Exception {
     var result = MediaProcess.run(fixture("pipes"), 10);
     check(result.exitCode() == 0 && result.output().length == MediaProcess.MAX_OUTPUT_BYTES + 1
         && result.error().length() == 4096, "large subprocess pipes were blocked or unbounded");
-    check(!TrackResolver.failureMessage(new MediaProcess.Result(1, new byte[0],
-        "HTTP 403 https://host/?secret=token")).contains("secret"), "provider URL leaked in logs");
+    String denied = "HTTP Error 403: Forbidden https://host/?secret=token";
+    String audio = TrackResolver.failureMessage(denied, true);
+    check(audio.contains("audio request") && audio.contains("403") && !audio.contains("secret"),
+      "missing or unsafe audio failure diagnostic");
+    check(TrackResolver.failureMessage(denied, false).contains("metadata request"), "lookup failure mislabelled");
+    check(TrackResolver.failureMessage("Tunnel connection failed: 403 Forbidden", true).contains("proxy"),
+      "proxy rejection mislabelled");
+    check(!TrackResolver.failureMessage("video ID abc403xyz", true).contains("403"), "video ID read as HTTP status");
     try {
       MediaProcess.run(fixture("stall"), 1);
       throw new AssertionError("stalled process escaped the deadline");
@@ -185,21 +144,14 @@ public final class MediaPlaybackRegressionTest {
     String ffmpeg = System.getenv("CRABCRAFT_TEST_FFMPEG");
     if (ffmpeg == null) return;
     String ytDlpPath = System.getenv("CRABCRAFT_TEST_YTDLP");
-    var runtimeChecks = new AtomicInteger();
     Path temp = Files.createTempDirectory(Path.of("."), "crab-extraction");
-    var extractor = ytDlpPath == null ? null : new BinaryProvisioner.Extractor(ytDlpPath, temp, () -> {
-      runtimeChecks.incrementAndGet();
-      return "";
-    });
+    var extractor = ytDlpPath == null ? null : new BinaryProvisioner.Extractor(ytDlpPath, temp);
     var server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
     byte[] wav = wav();
     var requests = new AtomicInteger();
-    var decoderAgent = new AtomicReference<String>();
-    var extractorAgent = new AtomicReference<String>();
     server.createContext("/", exchange -> {
       try (exchange) {
         requests.incrementAndGet();
-        decoderAgent.set(exchange.getRequestHeaders().getFirst("User-Agent"));
         exchange.getResponseHeaders().set("Content-Type", "audio/wav");
         exchange.getResponseHeaders().set("Content-Length", Integer.toString(wav.length));
         if (exchange.getRequestMethod().equals("HEAD")) {
@@ -208,26 +160,6 @@ public final class MediaPlaybackRegressionTest {
           exchange.sendResponseHeaders(200, wav.length);
           exchange.getResponseBody().write(wav);
         }
-      }
-    });
-    AtomicInteger pageRequests = new AtomicInteger();
-    AtomicInteger staleRequests = new AtomicInteger();
-    server.createContext("/player", exchange -> {
-      try (exchange) {
-        int revision = pageRequests.incrementAndGet();
-        extractorAgent.set(exchange.getRequestHeaders().getFirst("User-Agent"));
-        byte[] html = ("<html><head><title>Local fixture</title></head><body><audio controls>"
-            + "<source src=\"/audio" + revision + ".wav\" type=\"audio/wav\"></audio></body></html>")
-            .getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        exchange.getResponseHeaders().set("Content-Type", "text/html");
-        exchange.sendResponseHeaders(200, html.length);
-        exchange.getResponseBody().write(html);
-      }
-    });
-    server.createContext("/audio1.wav", exchange -> {
-      try (exchange) {
-        staleRequests.incrementAndGet();
-        exchange.sendResponseHeaders(403, -1);
       }
     });
     var limitedRequests = new AtomicInteger();
@@ -239,10 +171,10 @@ public final class MediaPlaybackRegressionTest {
     });
     server.start();
     String url = "http://127.0.0.1:" + server.getAddress().getPort();
-    var settings = new MediaConfig.Providers("", "", "", "", "");
+    var settings = new MediaConfig.Providers("", "", "", "");
     try (var pipeline = new AudioPipeline(ffmpeg, extractor,
         MediaDestinationPolicy.forTrustedLofiConfiguration(), settings)) {
-      try (var audio = pipeline.open(url + "/clip.wav", 1f, 1, false, () -> false)) {
+      try (var audio = pipeline.open(url + "/clip.wav", 1f, 1, () -> false)) {
         check(audio != null, "direct file could not start");
         var frames = audio.pcm().frames();
         int count = 0;
@@ -250,20 +182,13 @@ public final class MediaPlaybackRegressionTest {
         check(count == 50, "one-second FFmpeg clip yielded " + count + " frames");
       }
       check(requests.get() == 1, "direct audio made redundant network requests");
-      check(runtimeChecks.get() == 0, "direct playback waited for JavaScript setup");
       if (extractor != null) {
-        try (var audio = pipeline.open(url + "/source", 0.5f, 1, false, () -> false)) {
+        try (var audio = pipeline.open(url + "/source", 0.5f, 1, () -> false)) {
           check(audio != null && audio.pcm().frames().get()[0] == 500, "yt-dlp → FFmpeg volume or playback failed");
         }
-        var stale = pipeline.resolve(url + "/player");
-        check(stale != null && stale.streamUrl().endsWith("/audio1.wav"), "fixture did not cache initial URL");
-        try (var audio = pipeline.open(url + "/player", 1f, 1, false, () -> false)) {
-          check(audio != null && audio.track().streamUrl().endsWith("/audio2.wav"),
-            "stale cached URL did not recover with a fresh URL");
+        try (var audio = pipeline.open(url + "/source", 1f, 0, () -> false)) {
+          check(audio != null && audio.pcm().frames().get()[0] == 1000, "CrabFM metadata playback failed");
         }
-        check(extractorAgent.get() != null && extractorAgent.get().equals(decoderAgent.get()),
-          "playback user agent differed from the extracted source");
-        check(pageRequests.get() == 2 && staleRequests.get() == 1, "stale URL retried too many times");
         var trusted = MediaDestinationPolicy.forTrustedLofiConfiguration();
         try (var proxy = new MediaPolicyProxy(trusted, "")) {
           var failure = new AtomicReference<String>();
@@ -274,11 +199,17 @@ public final class MediaPlaybackRegressionTest {
             "a different URL retried a rate-limited provider");
           check(resolver.resolve(url + "/another.wav") != null, "provider rate limit blocked direct playback");
         }
-        check(runtimeChecks.get() == 1, "extractors did not share one runtime");
-        System.out.println("Verified local yt-dlp extraction, HTTP 429 cooldown, stale URL refresh and FFmpeg decoding.");
+        System.out.println("Verified local yt-dlp extraction, HTTP 429 cooldown, direct streams and FFmpeg decoding.");
       }
     } finally {
       server.stop(0);
+      // Cancellation is asynchronous so a jukebox eject never stalls the server thread.
+      for (int i = 0; i < 80; i++) {
+        try (var files = Files.list(temp)) {
+          if (files.findAny().isEmpty()) break;
+        }
+        Thread.sleep(50);
+      }
       Files.deleteIfExists(temp);
     }
   }

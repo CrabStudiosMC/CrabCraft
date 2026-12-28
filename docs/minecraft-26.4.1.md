@@ -117,10 +117,10 @@ separately. Compile-time API versions alone cannot establish runtime support.
 
 If you use custom discs, horns or CrabFM, review the
 [media setup](../README.md#custom-discs-and-horns) before the first start.
-Missing or blank `media.providers.yt-dlp-js-runtime` now enables automatic
-Deno setup. Keep any existing HTTP proxy and cookie configuration private.
-The server needs HTTPS access to GitHub for managed downloads. An explicit
-runtime choice keeps Deno installation under operator control.
+The plugin uses yt-dlp and FFmpeg. It ignores the old JavaScript runtime
+setting and leaves existing Deno files untouched. Some YouTube links may
+require JavaScript and fail to play. Keep proxy and cookie settings private.
+Managed binaries require outbound HTTPS access to GitHub.
 
 Allow up to 2 GiB per backend for the default disc cache or change
 `media.discs.cache` in `modules/media.yml`. Only new or replacement links

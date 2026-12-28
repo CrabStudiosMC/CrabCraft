@@ -192,12 +192,15 @@ permission and filter no longer enable new links. Existing provider filters in
 `modules/media.yml` can narrow the accepted links. URLs are stored on items,
 so keep secrets out of them.
 
-FFmpeg saves completed disc audio in `plugins/CrabUtilities/media/disc-cache/`
-as it plays. Each track keeps its compressed audio and can play at different
-volumes across jukeboxes. Replays use local FFmpeg and skip the provider,
-yt-dlp and Deno, even after a restart. Live streams, tracks with unknown
-duration (including direct files) and longer tracks still stream. Ejecting
-early discards an incomplete recording. Horns have a separate clip cache.
+For discs and horns, yt-dlp streams audio into FFmpeg. An existing direct
+audio file such as an MP3, Ogg or WAV goes straight to FFmpeg. The optional
+HTTP proxy in `media.providers.yt-dlp-proxy` applies to both paths.
+
+Completed discs are saved as compressed audio in
+`plugins/CrabUtilities/media/disc-cache/`. Local replay needs only FFmpeg
+and works at any volume, even after restart. Ejecting early discards an
+incomplete recording. Live streams, unknown durations and tracks over the
+configured limit stay uncached. Horns have a separate clip cache.
 
 Configure `media.discs.cache` in `modules/media.yml`. The default limit is
 2 GiB (`max-size-mb: 2048`) with a 15-minute track limit
@@ -207,29 +210,23 @@ startup and during use. Set `enabled: false` and run `/crabutilities reload medi
 to stop cache reads and writes. To clear stored audio, remove the contents of
 `disc-cache/` while the server is stopped. Keep that directory private.
 
-Configure the decoder and extractor under `media.providers` in the same file.
-Older direct audio links such as MP3, Ogg and WAV skip yt-dlp.
+Under `media.providers`, the `auto` settings check `PATH` first. On Linux
+x64 and arm64 with glibc, the plugin can download missing yt-dlp and FFmpeg
+binaries from GitHub, verify their checksums and reuse them from
+`plugins/CrabUtilities/media/bin`. It checks for yt-dlp updates on startup
+at most once per day. Set explicit executable paths to manage them yourself.
+Keep `plugins/CrabUtilities/media/yt-dlp-tmp` writable and executable so
+yt-dlp can unpack its libraries even when the system `/tmp` is mounted `noexec`.
 
-On Linux x64 and arm64 with glibc, `auto` checks `PATH` first and downloads
-missing FFmpeg, yt-dlp and Deno binaries into `plugins/CrabUtilities/media/bin`.
-The server needs outbound HTTPS to GitHub and permission to run files there.
-During installation and playback, yt-dlp unpacks native libraries under
-`plugins/CrabUtilities/media/yt-dlp-tmp`. Keep that directory writable and
-on a filesystem that permits execution. The system `/tmp` can stay `noexec`.
-The plugin verifies checksums before running downloads and reuses verified
-copies on restart. Direct audio can play while Deno installs. At startup, the
-plugin checks for managed yt-dlp updates if the last successful check was
-over a day ago.
+JavaScript runtimes are disabled. The old `yt-dlp-js-runtime` setting is
+ignored. [YouTube support is limited without JavaScript](https://github.com/yt-dlp/yt-dlp/issues/15012).
+A link can return HTTP 403 even after its title loads. To allow only SoundCloud
+for new or replacement links, set `media.creation.remote.youtube.filter` to
+`''` in `modules/media.yml` and run `/crabutilities reload media`. Existing items
+and cached tracks keep working where the audio is available.
 
-For YouTube, `yt-dlp-js-runtime` defaults to `"auto"`. A blank value also
-selects auto. The plugin uses Deno 2.3+ on `PATH` or installs the pinned
-[Deno release](https://github.com/denoland/deno/releases/tag/v2.9.10).
-To skip the Deno download, set `"node"` (Node.js 22+), `"deno"` (PATH only)
-or an explicit runtime such as `"deno:/opt/deno/bin/deno"`. Official yt-dlp
-executables include [EJS](https://github.com/yt-dlp/yt-dlp/wiki/EJS).
-Access restrictions still apply. HTTP 429 pauses new lookups for that provider
-for one minute. Restart after changing binary paths. Use
-`/crabutilities reload media` for runtime settings.
+HTTP 429 pauses new lookups for that provider for one minute. Restart after
+changing binary paths. For proxy or cache changes, run `/crabutilities reload media`.
 
 Only the operator-configured `voicechat.lofi.youtube-url` can reach private
 networks. CrabFM releases the decoder after a minute without listeners and

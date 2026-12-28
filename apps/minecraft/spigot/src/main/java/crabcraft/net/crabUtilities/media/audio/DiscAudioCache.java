@@ -40,6 +40,18 @@ import static crabcraft.net.crabUtilities.media.audio.FfmpegPcmStream.FRAMES_PER
 
 /** Compressed, volume-independent disc audio. All file I/O runs off the tick and voice threads. */
 final class DiscAudioCache {
+  private static final Pattern YOUTUBE_LINK = Pattern.compile(
+    "https?://(?:(?:(?:www|music|m)\\.)?youtube\\.com/(?:watch\\?v=|shorts/|live/)|youtu\\.be/)"
+      + "([\\w-]{11})(?:[?&](?:si|feature)=[\\w-]+)*");
+
+  record Key(String source, String cookies) {
+    Key {
+      // Only discard sharing tags. Preserve timestamps, playlists and custom URL parameters.
+      var match = YOUTUBE_LINK.matcher(source);
+      if (match.matches()) source = "https://www.youtube.com/watch?v=" + match.group(1);
+    }
+  }
+
   private static final Pattern OWNED = Pattern.compile("[0-9a-f]{64}\\.(disc|part)");
   private static final int DIGEST_BYTES = 32;
   // Matroska preserves Opus pre-skip. NUT can also mux AAC without seekable headers (e.g. ADTS).
@@ -94,7 +106,7 @@ final class DiscAudioCache {
     }
   }
 
-  private Path path(TrackCache.Key key) {
+  private Path path(Key key) {
     // Never persist the resolver's temporary URL, headers, cookie path or proxy settings.
     byte[] id = (key.source() + "\0" + key.cookies()).getBytes(StandardCharsets.UTF_8);
     return directory.resolve(HexFormat.of().formatHex(digest().digest(id)) + ".disc");
@@ -160,7 +172,7 @@ final class DiscAudioCache {
     entries.put(entry.path, new Entry(entry.path, entry.bytes, now));
   }
 
-  synchronized void invalidate(TrackCache.Key key) {
+  synchronized void invalidate(Key key) {
     Path path = path(key);
     Entry entry = entries.get(path);
     if (entry == null) return;
@@ -174,7 +186,7 @@ final class DiscAudioCache {
   }
 
   /** Verify the complete file before handing a single frame to a listener. Reuse the open descriptor. */
-  Hit read(TrackCache.Key key) {
+  Hit read(Key key) {
     if (!enabled()) return null;
     Path path = path(key);
     FileChannel channel = null;
@@ -211,7 +223,7 @@ final class DiscAudioCache {
     }
   }
 
-  synchronized Recording begin(TrackCache.Key key, ResolvedTrack track) {
+  synchronized Recording begin(Key key, ResolvedTrack track) {
     Integer seconds = track.durationSeconds();
     if (!enabled() || seconds == null || seconds < 1 || seconds > settings.maxSeconds()) return null;
     if (!indexed) maintain();
@@ -316,8 +328,9 @@ final class DiscAudioCache {
       synchronized (DiscAudioCache.this) {
         writing.remove(target);
         try {
-          // Duration metadata is rounded. Permit a little codec padding, not a partial song.
-          if (enabled() && frames >= seconds * FRAMES_PER_SECOND - 5
+          // Both processes must finish cleanly. Providers may round a duration up to the next second.
+          int tolerance = Math.min(FRAMES_PER_SECOND, seconds * FRAMES_PER_SECOND / 10);
+          if (enabled() && frames >= seconds * FRAMES_PER_SECOND - tolerance
               && frames <= settings.maxSeconds() * FRAMES_PER_SECOND && makeRoom(0)) {
             long now = clock.millis();
             Files.setLastModifiedTime(temporary, FileTime.fromMillis(now));

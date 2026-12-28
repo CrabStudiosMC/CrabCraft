@@ -15,8 +15,7 @@ public record MediaConfig(boolean debug, Disc discs, Horn horns, Providers provi
                      DiscCache cache) {}
   public record DiscCache(boolean enabled, long maxBytes, int expireDays, int maxSeconds) {}
   public record Horn(float volume, int range, int maxSeconds, int cooldownTicks, int cacheSize) {}
-  public record Providers(String ytDlpPath, String ffmpegPath, String cookies, String proxy,
-                          String jsRuntime) {}
+  public record Providers(String ytDlpPath, String ffmpegPath, String cookies, String proxy) {}
   public record Rule(Pattern filter, int model) {}
 
   public static MediaConfig load(ConfigurationSection config) {
@@ -24,6 +23,7 @@ public record MediaConfig(boolean debug, Disc discs, Horn horns, Providers provi
     for (MediaSourceKind kind : MediaSourceKind.values()) {
       String path = "media.creation.remote." + kind.permissionSuffix();
       String filter = config.getString(path + ".filter", "");
+      if (filter.isBlank()) continue;
       try {
         rules.put(kind, new Rule(Pattern.compile(filter), config.getInt(path + ".custom-model")));
       } catch (PatternSyntaxException ignored) {
@@ -51,8 +51,7 @@ public record MediaConfig(boolean debug, Disc discs, Horn horns, Providers provi
       new Providers(config.getString("media.providers.yt-dlp-path", "auto"),
         config.getString("media.providers.ffmpeg-path", "auto"),
         config.getString("media.providers.yt-dlp-cookies", ""),
-        config.getString("media.providers.yt-dlp-proxy", ""),
-        config.getString("media.providers.yt-dlp-js-runtime", "auto").strip()),
+        config.getString("media.providers.yt-dlp-proxy", "")),
       Map.copyOf(rules));
   }
 }

@@ -1,7 +1,5 @@
 package crabcraft.net.crabUtilities.media.audio;
 
-import com.google.common.base.Supplier;
-import com.google.common.base.Suppliers;
 import crabcraft.net.crabUtilities.media.MediaFeature;
 
 import java.io.IOException;
@@ -23,18 +21,9 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
-import java.util.regex.Pattern;
-import java.util.zip.ZipInputStream;
 
 /** Find operator-managed media tools first, then install verified binaries in the plugin directory. */
 public final class BinaryProvisioner {
-  private static final String DENO_RELEASE = "https://github.com/denoland/deno/releases/download/v2.9.10/";
-  // From deno-<arch>-unknown-linux-gnu.sha256sum. Verify the executable on install and every restart.
-  private static final String DENO_SHA256_AMD64 =
-    "33a65bff89cc744cdd766078f37b5076e0b1f3b1b3b0c18d1ef1c0025c0638c2";
-  private static final String DENO_SHA256_ARM64 =
-    "a72e11920836981a83b020911a006e95c6c61c68bbb5314f48a48c3312b9fba5";
-  private static final Pattern DENO_VERSION = Pattern.compile("^deno (\\d{1,6})\\.(\\d{1,6})\\.\\d+\\b");
   private static final String YT_DLP_LATEST_RELEASE =
     "https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
   private static final String YT_DLP_CHECKSUMS = "SHA2-256SUMS";
@@ -52,7 +41,7 @@ public final class BinaryProvisioner {
   private static final Platform PLATFORM = platform(System.getProperty("os.name", ""), System.getProperty("os.arch", ""));
 
   enum Tool {
-    FFMPEG("ffmpeg", "-version"), YT_DLP("yt-dlp", "--version"), DENO("deno", "--version");
+    FFMPEG("ffmpeg", "-version"), YT_DLP("yt-dlp", "--version");
 
     final String command;
     final String versionFlag;
@@ -63,16 +52,7 @@ public final class BinaryProvisioner {
     }
   }
 
-  /** Both pipelines share a single Deno check, even when a lookup races startup. */
-  record Extractor(String path, Path tempDirectory, Supplier<String> automaticRuntime) {
-    Extractor {
-      automaticRuntime = Suppliers.memoize(automaticRuntime);
-    }
-
-    String runtime(String setting) {
-      return setting.isBlank() || setting.equalsIgnoreCase("auto") ? automaticRuntime.get() : setting;
-    }
-  }
+  record Extractor(String path, Path tempDirectory) {}
 
   private final Extractor extractor;
   private final String ffmpegPath;
@@ -88,7 +68,7 @@ public final class BinaryProvisioner {
     ytDlpTemp = media.resolve("yt-dlp-tmp");
     ffmpegPath = resolve(Tool.FFMPEG, settings.ffmpegPath());
     String ytDlpPath = ffmpegPath == null ? null : resolve(Tool.YT_DLP, settings.ytDlpPath());
-    extractor = ytDlpPath == null ? null : new Extractor(ytDlpPath, ytDlpTemp, this::resolveDeno);
+    extractor = ytDlpPath == null ? null : new Extractor(ytDlpPath, ytDlpTemp);
     if (ffmpegPath == null) {
       MediaFeature.error("Media playback needs FFmpeg. Check media.providers.ffmpeg-path in modules/media.yml.");
     } else if (ytDlpPath == null) {
@@ -102,16 +82,6 @@ public final class BinaryProvisioner {
   public String getYtDlpPath() { return extractor == null ? null : extractor.path(); }
   public String getFfmpegPath() { return ffmpegPath; }
 
-  private String resolveDeno() {
-    String path = resolve(Tool.DENO, "auto");
-    if (path == null) {
-      MediaFeature.warn("Deno unavailable. For YouTube, install Deno 2.3+ or configure media.providers.yt-dlp-js-runtime.");
-      return "";
-    }
-    MediaFeature.info("YouTube JavaScript runtime ready (Deno: {})", path);
-    return path.equals("deno") ? "deno" : "deno:" + path;
-  }
-
   private String resolve(Tool tool, String setting) {
     boolean auto = "auto".equalsIgnoreCase(setting);
     if (!auto && !setting.isBlank()) return verify(setting, tool) ? setting : null;
@@ -119,11 +89,7 @@ public final class BinaryProvisioner {
     if (!auto || PLATFORM == null || Thread.currentThread().isInterrupted()) return null;
 
     Path path = bin.resolve(tool.command).toAbsolutePath();
-    Download pinned = switch (tool) {
-      case DENO -> PLATFORM.deno();
-      case FFMPEG -> PLATFORM.ffmpeg();
-      case YT_DLP -> null;
-    };
+    Download pinned = tool == Tool.FFMPEG ? PLATFORM.ffmpeg() : null;
     String expected = pinned == null ? readStoredSha256(bin.resolve("yt-dlp.sha256")) : pinned.sha256();
     if (expected != null && hasSha256(path, expected) && verify(path.toString(), tool)) {
       if (tool == Tool.YT_DLP) cachedDigest = expected;
@@ -155,29 +121,14 @@ public final class BinaryProvisioner {
     }
   }
 
-  record Download(String url, String sha256) {
-    boolean copyTo(InputStream source, OutputStream target) throws IOException {
-      if (!url.endsWith(".zip")) return copyVerified(source, target, sha256);
-      // Only the Deno releases are zipped. No archive-supplied path ever reaches the filesystem.
-      try (var archive = new ZipInputStream(source)) {
-        var entry = archive.getNextEntry();
-        if (entry == null || !"deno".equals(entry.getName()) || entry.getSize() > MAX_BINARY_BYTES) {
-          throw new IOException("unexpected Deno archive");
-        }
-        return copyVerified(archive, target, sha256) && archive.getNextEntry() == null;
-      }
-    }
-  }
-
-  record Platform(String ytDlpAsset, Download ffmpeg, Download deno) {}
+  record Download(String url, String sha256) {}
+  record Platform(String ytDlpAsset, Download ffmpeg) {}
 
   static Platform platform(String os, String arch) {
     if (!os.equalsIgnoreCase("linux")) return null;
     return switch (arch.toLowerCase(Locale.ROOT)) {
-      case "amd64", "x86_64" -> new Platform("yt-dlp_linux", new Download(FFMPEG_URL_AMD64, FFMPEG_SHA256_AMD64),
-        new Download(DENO_RELEASE + "deno-x86_64-unknown-linux-gnu.zip", DENO_SHA256_AMD64));
-      case "aarch64", "arm64" -> new Platform("yt-dlp_linux_aarch64", new Download(FFMPEG_URL_ARM64, FFMPEG_SHA256_ARM64),
-        new Download(DENO_RELEASE + "deno-aarch64-unknown-linux-gnu.zip", DENO_SHA256_ARM64));
+      case "amd64", "x86_64" -> new Platform("yt-dlp_linux", new Download(FFMPEG_URL_AMD64, FFMPEG_SHA256_AMD64));
+      case "aarch64", "arm64" -> new Platform("yt-dlp_linux_aarch64", new Download(FFMPEG_URL_ARM64, FFMPEG_SHA256_ARM64));
       default -> null;
     };
   }
@@ -239,13 +190,6 @@ public final class BinaryProvisioner {
       && (output.contains("PYI-") || output.contains("_wrapper.abi3"));
   }
 
-  static boolean supportedDeno(String output) {
-    var version = DENO_VERSION.matcher(output);
-    if (!version.find()) return false;
-    int major = Integer.parseInt(version.group(1));
-    return major > 2 || major == 2 && Integer.parseInt(version.group(2)) >= 3;
-  }
-
   private boolean verify(String path, Tool tool) {
     try {
       checkVersion(path, tool, ytDlpTemp);
@@ -254,7 +198,8 @@ public final class BinaryProvisioner {
       Thread.currentThread().interrupt();
     } catch (IOException e) {
       // Missing PATH candidates are routine on hosts that rely on automatic provisioning.
-      if (path.equals(tool.command) && e.getMessage() != null && e.getMessage().contains("error=2,")) {
+      if (path.equals(tool.command) && e.getMessage() != null
+          && (e.getMessage().contains("error=2,") || e.getMessage().contains("error: 2 ("))) {
         MediaFeature.debug("{} is absent from PATH: {}", path, e.getMessage());
       } else {
         MediaFeature.warn("Could not verify {}: {}", path, e.getMessage());
@@ -266,12 +211,7 @@ public final class BinaryProvisioner {
   static void checkVersion(String path, Tool tool, Path ytDlpTemp) throws IOException, InterruptedException {
     for (int attempt = 1; attempt <= SELF_EXTRACT_ATTEMPTS; attempt++) {
       var result = MediaProcess.run(List.of(path, tool.versionFlag), 10, tool == Tool.YT_DLP ? ytDlpTemp : null);
-      if (result.exitCode() == 0) {
-        if (tool == Tool.DENO && !supportedDeno(new String(result.output(), StandardCharsets.UTF_8))) {
-          throw new IOException("unsupported Deno version, expected 2.3 or later");
-        }
-        return;
-      }
+      if (result.exitCode() == 0) return;
       if (!isSelfExtractionError(result.error()) || attempt == SELF_EXTRACT_ATTEMPTS) {
         // Only report bounded output from a version probe. Playback stderr can contain credentials.
         String detail = result.error().isBlank()
@@ -318,7 +258,7 @@ public final class BinaryProvisioner {
       tmp = Files.createTempFile(target.getParent(), target.getFileName().toString(), ".tmp");
       try (var input = fetch(client, download.url(), Duration.ofMinutes(5));
            var file = Files.newOutputStream(tmp)) {
-        if (!download.copyTo(input, file)) throw new IOException("SHA-256 mismatch");
+        if (!copyVerified(input, file, download.sha256())) throw new IOException("SHA-256 mismatch");
       }
       if (!tmp.toFile().setExecutable(true)) throw new IOException("cannot make " + tmp + " executable");
       checkVersion(tmp.toString(), tool, ytDlpTemp);

@@ -8,20 +8,25 @@ import com.google.gson.JsonParser;
 import crabcraft.net.crabUtilities.media.MediaFeature;
 import crabcraft.net.crabUtilities.media.file.MediaConfig;
 
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
 
-/** Resolves sources off the main thread. Each trust policy owns a separate cache. */
+/** Resolves sources off the main thread. Failures and provider cooldowns stay within each trust policy. */
 public final class TrackResolver {
+  private static final String INFO = "CRAB_TRACK=";
+  private static final Pattern FORBIDDEN = Pattern.compile("(?i)http(?: error)? 403\\b|\\b403 forbidden\\b");
   private static final Pattern RATE_LIMIT = Pattern.compile("(?i)http(?: error)? 429\\b|too many requests");
   private static final Pattern USER_AGENT = Pattern.compile("[ -~]{1,512}");
   private static final Pattern AUDIO_FILE = Pattern.compile("(?i).+\\.(?:aac|flac|m4a|mp3|oga|ogg|opus|wav)");
@@ -30,7 +35,8 @@ public final class TrackResolver {
   private final MediaPolicyProxy proxy;
   private final MediaConfig.Providers settings;
   private final BiConsumer<String, String> failureLogger;
-  private final TrackCache cache = new TrackCache(Clock.systemUTC());
+  private final Cache<String, Boolean> failed = CacheBuilder.newBuilder()
+    .maximumSize(256).expireAfterWrite(30, TimeUnit.SECONDS).build();
   private final Cache<String, Boolean> rateLimited = CacheBuilder.newBuilder()
     .maximumSize(64).expireAfterWrite(1, TimeUnit.MINUTES).build();
   private final Cache<String, String> loggedFailures = CacheBuilder.newBuilder()
@@ -38,7 +44,7 @@ public final class TrackResolver {
 
   TrackResolver(BinaryProvisioner.Extractor ytDlp, MediaDestinationPolicy policy, MediaPolicyProxy proxy,
                 MediaConfig.Providers settings) {
-    this(ytDlp, policy, proxy, settings, (host, reason) -> MediaFeature.warn("Cannot resolve {}: {}", host, reason));
+    this(ytDlp, policy, proxy, settings, (host, reason) -> MediaFeature.warn("Media request failed for {}: {}", host, reason));
   }
 
   TrackResolver(BinaryProvisioner.Extractor ytDlp, MediaDestinationPolicy policy, MediaPolicyProxy proxy,
@@ -62,73 +68,104 @@ public final class TrackResolver {
     }
   }
 
-  public ResolvedTrack resolve(String url) {
-    return lookup(url, false).track();
+  DiscAudioCache.Key key(String url) {
+    return new DiscAudioCache.Key(url, effectiveCookies());
   }
 
-  TrackCache.Key key(String url) {
-    return new TrackCache.Key(url, effectiveCookies());
+  // The stream owns the downloader until it hands it to FFmpeg. Direct files need no downloader.
+  record Input(ResolvedTrack track, Process downloader) implements AutoCloseable {
+    @Override public void close() { MediaProcess.stop(downloader); }
   }
 
-  TrackCache.Lookup lookup(String url, boolean refresh) {
-    var key = key(url);
-    return lookup(key, url, refresh);
+  ResolvedTrack resolve(String url) throws InterruptedException {
+    var input = open(url, false, () -> false);
+    return input == null ? null : input.track();
   }
 
-  TrackCache.Lookup lookup(TrackCache.Key key, String url, boolean refresh) {
-    return cache.lookup(key, refresh, () -> resolveUncached(url, key.cookies()));
+  boolean recentlyFailed(String url) {
+    return failed.getIfPresent(url) != null;
   }
 
-  void invalidate(TrackCache.Key key, ResolvedTrack failed) {
-    cache.invalidate(key, failed);
-  }
-
-  void backoff(TrackCache.Key key, ResolvedTrack failed) {
-    cache.backoff(key, failed);
-  }
-
-  private ResolvedTrack resolveUncached(String url, String cookies) {
+  Input open(String url, boolean stream, BooleanSupplier cancelled) throws InterruptedException {
     String host = "media source";
+    if (cancelled.getAsBoolean() || recentlyFailed(url)) return null;
     try {
       URI source = policy.approve(url).uri();
       host = source.getHost();
       String path = source.getPath();
-      // Public file links and operator-hosted audio do not need an extractor.
       if (AUDIO_FILE.matcher(path).matches()) {
-        return new ResolvedTrack(url, path.substring(path.lastIndexOf('/') + 1), null);
+        return new Input(new ResolvedTrack(url, path.substring(path.lastIndexOf('/') + 1), null), null);
       }
-      String provider = providerHost(host);
-      if (rateLimited.getIfPresent(provider) != null) return null;
+      if (rateLimited.getIfPresent(providerHost(host)) != null) return null;
       if (ytDlp == null) throw new IOException("yt-dlp is unavailable");
-      List<String> command = command(ytDlp.path(), cookies, proxy.url(), url, ytDlp.runtime(settings.jsRuntime()));
-      for (int attempt = 1; ; attempt++) {
-        MediaProcess.Result result = MediaProcess.run(command, 30, ytDlp.tempDirectory());
-        if (result.exitCode() == 0) {
-          if (result.output().length > MediaProcess.MAX_OUTPUT_BYTES) {
-            throw new IOException("oversized metadata");
-          }
-          ResolvedTrack track = parseOutput(new String(result.output(), StandardCharsets.UTF_8));
-          policy.approve(track.streamUrl());
-          loggedFailures.invalidate(url);
-          return track;
-        }
-        if (RATE_LIMIT.matcher(result.error()).find()) {
-          rateLimited.put(provider, true);
-          throw new IOException("provider rate limit. Pausing new lookups for one minute");
-        }
-        if (attempt >= BinaryProvisioner.SELF_EXTRACT_ATTEMPTS
-            || !BinaryProvisioner.isSelfExtractionError(result.error())) {
-          throw new IOException(failureMessage(result));
-        }
-        Thread.sleep(200L * attempt);
+      var args = command(ytDlp.path(), effectiveCookies(), proxy.url(), url, stream);
+      if (stream) {
+        // Only the policy proxy may access the network. Disable yt-dlp's external FFmpeg fallback.
+        args.addAll(1, List.of("--ffmpeg-location", ytDlp.tempDirectory().toAbsolutePath().toString()));
       }
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
+      return extract(args, url, host, stream, cancelled);
     } catch (IOException e) {
-      String reason = e.getMessage() == null ? "media request failed" : e.getMessage();
-      if (shouldLogFailure(url, reason)) failureLogger.accept(host, reason);
+      if (!cancelled.getAsBoolean()) report(url, host, e.getMessage());
+      return null;
     }
-    return null;
+  }
+
+  private Input extract(List<String> args, String url, String host, boolean stream, BooleanSupplier cancelled)
+      throws IOException, InterruptedException {
+    Process process = MediaProcess.start(args, ytDlp.tempDirectory());
+    boolean keep = false;
+    try {
+      // With -o -, yt-dlp dedicates stdout to audio and writes --print to stderr.
+      var metadata = new CompletableFuture<ResolvedTrack>();
+      Thread.ofVirtual().name("CD-track-info").start(() -> readInfo(process, metadata, url, host, cancelled));
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+      while ((!metadata.isDone() || (!stream && process.isAlive())) && !cancelled.getAsBoolean()) {
+        if (System.nanoTime() >= deadline) throw new IOException("yt-dlp timed out");
+        Thread.sleep(50);
+      }
+      if (cancelled.getAsBoolean()) return null;
+      var track = metadata.join();
+      if (track == null || (!stream && process.exitValue() != 0)) return null;
+      policy.approve(track.streamUrl());
+      keep = stream;
+      return new Input(track, stream ? process : null);
+    } finally {
+      if (!keep) MediaProcess.stop(process);
+    }
+  }
+
+  private void readInfo(Process process, CompletableFuture<ResolvedTrack> metadata,
+                        String url, String host, BooleanSupplier cancelled) {
+    try (var in = new BufferedInputStream(process.getErrorStream())) {
+      var line = new ByteArrayOutputStream();
+      for (;;) {
+        int c = in.read();
+        if (c == -1 || c == 10) {
+          String value = line.toString(StandardCharsets.UTF_8).strip();
+          line.reset();
+          if (!metadata.isDone() && value.startsWith(INFO)) {
+            metadata.complete(parseOutput(value.substring(INFO.length())));
+          } else if (!cancelled.getAsBoolean()) {
+            // Closing the decoder at the horn limit or ejecting a disc can break the pipe.
+            boolean limited = RATE_LIMIT.matcher(value).find();
+            if (limited) rateLimited.put(providerHost(host), true);
+            if (limited || value.contains("[PYI-") || (value.startsWith("ERROR:") && !value.contains("Broken pipe"))) {
+              report(url, host, failureMessage(value, metadata.isDone()));
+            }
+          }
+          if (c == -1) break;
+        } else if (line.size() < MediaProcess.MAX_OUTPUT_BYTES) line.write(c);
+      }
+    } catch (IOException ignored) {
+      // Ejection closes the pipe. Never log raw stderr or signed media URLs.
+    } finally {
+      metadata.complete(null);
+    }
+  }
+
+  private void report(String url, String host, String reason) {
+    failed.put(url, true);
+    if (shouldLogFailure(url, reason)) failureLogger.accept(host, reason);
   }
 
   static String providerHost(String host) {
@@ -137,45 +174,42 @@ public final class TrackResolver {
   }
 
   // Provider errors can contain signed URLs and private account details.
-  static String failureMessage(MediaProcess.Result result) {
-    String error = result.error().toLowerCase(Locale.ROOT);
+  static String failureMessage(String message, boolean hasMetadata) {
+    String error = message.toLowerCase(Locale.ROOT);
     if (error.contains("[pyi-") || error.contains("failed to map segment from shared object")
-        || BinaryProvisioner.isSelfExtractionError(result.error())) {
-      return "yt-dlp failed to start (exit " + result.exitCode()
-        + "). Check free space and write/execute permissions in media/yt-dlp-tmp";
+        || BinaryProvisioner.isSelfExtractionError(message)) {
+      return "yt-dlp failed to start. Check free space and permissions in media/yt-dlp-tmp";
     }
-    if (error.contains("sign in") || error.contains("403") || error.contains("private video")) {
-      return "provider denied access. Use an authorised, accessible source";
+    if (RATE_LIMIT.matcher(error).find()) return "provider rate limit, pausing requests for one minute";
+    if (FORBIDDEN.matcher(error).find()) {
+      if (error.contains("tunnel connection failed")) return "proxy refused the connection (HTTP 403)";
+      return hasMetadata ? "audio request refused after metadata lookup (HTTP 403)"
+        : "metadata request refused (HTTP 403)";
     }
+    if (error.contains("private video")) return "private video";
+    if (error.contains("sign in")) return "provider requires sign-in";
+    if (error.contains("requested format is not available")) return "no playable format available";
     if (error.contains("javascript") || error.contains("js runtime") || error.contains("challenge")) {
-      return "check yt-dlp, its EJS package and the JavaScript runtime";
+      return "source requires a JavaScript runtime, which is disabled";
     }
     if (error.contains("timed out")) return "provider timed out";
     if (error.contains("no such option")) return "unsupported option. Check the yt-dlp version";
-    return "yt-dlp exited with code " + result.exitCode();
+    return "yt-dlp could not retrieve this source";
   }
 
-  static List<String> command(String ytDlp, String cookies, String policyProxyUrl, String url,
-                              String jsRuntime) {
-    List<String> command = new ArrayList<>(List.of(
-      ytDlp, "--ignore-config", "-f", "bestaudio[protocol=https]/bestaudio/best",
-      "--no-playlist", "--playlist-end", "1", "--no-warnings", "--no-cache-dir",
-      "--socket-timeout", "15", "--proxy", policyProxyUrl));
-    if (!jsRuntime.isBlank()) {
-      // yt-dlp otherwise prefers its implicit Deno on PATH even when the operator chose Node.
-      command.add("--no-js-runtimes");
-      command.add("--js-runtimes");
-      command.add(jsRuntime);
-    }
-    if (!cookies.isBlank()) {
-      command.add("--cookies");
-      command.add(cookies);
-    }
-    command.add("--print");
-    command.add("%(.{title,url,duration,is_live,live_status,acodec,http_headers})j");
-    command.add("--");
-    command.add(url);
-    return command;
+  static List<String> command(String ytDlp, String cookies, String policyProxyUrl, String url, boolean stream) {
+    List<String> args = new ArrayList<>(List.of(ytDlp, "--ignore-config", "--no-plugin-dirs",
+      "--no-js-runtimes", "--no-remote-components", "--no-playlist", "--playlist-end", "1",
+      "--no-warnings", "--no-cache-dir", "--socket-timeout", "15", "--proxy", policyProxyUrl,
+      "-f", "bestaudio[protocol=https]/bestaudio/best", "--quiet", "--no-progress",
+      "--print", (stream ? "before_dl:" : "") + INFO + "%(.{title,url,duration,is_live,live_status,acodec,http_headers})j",
+      "-o", "-"));
+    if (stream) args.addAll(List.of("--no-simulate", "--downloader", "native", "--fixup", "never",
+      "--no-part", "--retries", "0", "--fragment-retries", "0", "--abort-on-unavailable-fragments"));
+    else args.add("--simulate");
+    if (!cookies.isBlank()) args.addAll(List.of("--cookies", cookies));
+    args.addAll(List.of("--", url));
+    return args;
   }
 
   boolean shouldLogFailure(String url, String failure) {
@@ -235,5 +269,4 @@ public final class TrackResolver {
     File cookieFile = new File(cookies);
     return cookieFile.isFile() ? cookieFile.getAbsolutePath() : "";
   }
-
 }

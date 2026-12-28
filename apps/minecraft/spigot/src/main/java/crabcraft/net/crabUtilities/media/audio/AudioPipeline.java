@@ -27,27 +27,27 @@ final class AudioPipeline implements AutoCloseable {
     resolver = new TrackResolver(ytDlp, policy, proxy, settings);
   }
 
-  TrackResolver.ResolvedTrack resolve(String source) {
+  TrackResolver.ResolvedTrack resolve(String source) throws InterruptedException {
     return resolver.resolve(source);
   }
 
   /** Disc hits precede DNS, extractor and signed-URL lookup, including after a restart. */
   AudioEngine.OpenedStream openDisc(String source, float volume, DiscAudioCache cache,
                                    BooleanSupplier cancelled) throws IOException, InterruptedException {
-    return open(source, volume, 0, false, cancelled, cache);
+    return open(source, volume, 0, cancelled, cache);
   }
 
-  AudioEngine.OpenedStream open(String source, float volume, int maxSeconds, boolean refresh,
+  AudioEngine.OpenedStream open(String source, float volume, int maxSeconds,
                                BooleanSupplier cancelled) throws IOException, InterruptedException {
-    return open(source, volume, maxSeconds, refresh, cancelled, null);
+    return open(source, volume, maxSeconds, cancelled, null);
   }
 
-  private AudioEngine.OpenedStream open(String source, float volume, int maxSeconds, boolean refresh,
+  private AudioEngine.OpenedStream open(String source, float volume, int maxSeconds,
                                        BooleanSupplier cancelled, DiscAudioCache cache)
       throws IOException, InterruptedException {
     if (cancelled.getAsBoolean()) return null;
     TrackResolver current = resolver;
-    var key = current.key(source);
+    var key = cache == null ? null : current.key(source);
     if (cache != null) {
       var hit = cache.read(key);
       if (hit != null) {
@@ -64,34 +64,24 @@ final class AudioPipeline implements AutoCloseable {
       }
     }
     if (cancelled.getAsBoolean()) return null;
-    var lookup = current.lookup(key, source, refresh);
-    for (int attempt = 0; lookup.track() != null && !cancelled.getAsBoolean(); attempt++) {
-      var track = lookup.track();
-      var recording = cache == null ? null : cache.begin(key, track);
-      FfmpegPcmStream pcm;
-      try {
-        pcm = FfmpegPcmStream.stream(ffmpeg, track, volume, policy, proxy, maxSeconds, recording);
-      } catch (IOException | RuntimeException e) {
-        if (recording != null) recording.finish(0);
-        throw e;
-      }
-      var opened = ready(track, pcm, cancelled);
-      if (opened != null || cancelled.getAsBoolean()) return opened;
-      // Only retry stale links or unsupported stream-copy formats before any audio was heard.
-      if (attempt == 0 && lookup.cached() && !source.equals(track.streamUrl())) {
-        current.invalidate(key, track);
-        lookup = current.lookup(key, source, false);
-        continue;
-      }
-      if (recording != null) {
-        var plain = FfmpegPcmStream.stream(ffmpeg, track, volume, policy, proxy, maxSeconds, null);
-        opened = ready(track, plain, cancelled);
-        if (opened != null || cancelled.getAsBoolean()) return opened;
-      }
-      current.backoff(key, track);
-      throw new IOException("FFmpeg produced no audio");
+    // Discs and horns use one yt-dlp session for metadata and audio. CrabFM may be a live manifest.
+    var input = current.open(source, cache != null || maxSeconds > 0, cancelled);
+    if (input == null) return null;
+    var recording = cache != null && input.downloader() != null ? cache.begin(key, input.track()) : null;
+    FfmpegPcmStream pcm;
+    try {
+      pcm = FfmpegPcmStream.stream(ffmpeg, input, volume, proxy, maxSeconds, recording);
+    } catch (IOException | RuntimeException e) {
+      input.close();
+      if (recording != null) recording.finish(0);
+      throw e;
     }
-    return null;
+    var opened = ready(input.track(), pcm, cancelled);
+    // yt-dlp may have already reported the upstream failure after delivering metadata.
+    if (opened == null && !cancelled.getAsBoolean() && !current.recentlyFailed(source)) {
+      throw new IOException("no audio received from media source");
+    }
+    return opened;
   }
 
   private static AudioEngine.OpenedStream ready(TrackResolver.ResolvedTrack track, FfmpegPcmStream pcm,

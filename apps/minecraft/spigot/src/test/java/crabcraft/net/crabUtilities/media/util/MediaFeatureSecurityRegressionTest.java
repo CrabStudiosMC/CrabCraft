@@ -45,6 +45,11 @@ public final class MediaFeatureSecurityRegressionTest {
         "http://169.254.169.254/https://soundcloud.com/artist/track", "https://youtube.com.example.org/watch?v=abc")) {
       check(MediaSourceKind.classify(other, legacy) == null, "old filters allowed another provider");
     }
+    yaml.set("media.creation.remote.youtube.filter", "");
+    var soundCloudOnly = MediaConfig.load(yaml);
+    check(MediaSourceKind.classify("https://youtu.be/abc", soundCloudOnly) == null
+        && MediaSourceKind.classify("https://soundcloud.com/artist/track", soundCloudOnly) == MediaSourceKind.SOUNDCLOUD,
+      "empty YouTube filter should allow only SoundCloud links");
     yaml.set("media.creation.remote.youtube.filter", "[");
     yaml.set("media.horns.cache.enabled", false);
     yaml.set("media.discs.cache.enabled", false);

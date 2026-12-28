@@ -1,14 +1,12 @@
 package crabcraft.net.crabUtilities.media.audio;
 
-import com.sun.net.httpserver.HttpServer;
-import crabcraft.net.crabUtilities.media.audio.TrackCache.Key;
+import crabcraft.net.crabUtilities.media.audio.DiscAudioCache.Key;
 import crabcraft.net.crabUtilities.media.audio.TrackResolver.ResolvedTrack;
 import crabcraft.net.crabUtilities.media.file.MediaConfig.DiscCache;
 import crabcraft.net.crabUtilities.media.file.MediaConfig.Providers;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -18,7 +16,6 @@ import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 
 public final class DiscAudioCacheRegressionTest {
   private static final Clock NOW = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
@@ -30,7 +27,7 @@ public final class DiscAudioCacheRegressionTest {
   private static final byte[] PAYLOAD = {0x1a, 0x45, (byte) 0xdf, (byte) 0xa3, 1, 2, 3, 4};
 
   public static void main(String[] args) throws Exception {
-    var root = Files.createTempDirectory("disc-cache-test");
+    var root = Files.createTempDirectory(Path.of("."), "disc-cache-test").toAbsolutePath();
     try {
       verifyRestart(root.resolve("restart"));
       verifyBounds(root.resolve("bounds"));
@@ -106,6 +103,17 @@ public final class DiscAudioCacheRegressionTest {
       recording.finish(frames);
       check(!hit(cache, FIRST), "aborted, incomplete or overlong stream published");
     }
+    var rounded = new ResolvedTrack("audio", "Test", 243);
+    var complete = cache.begin(SECOND, rounded);
+    complete.start(new ByteArrayInputStream(PAYLOAD));
+    complete.finish(12136); // 242.72 seconds, reported as 243.
+    check(hit(cache, SECOND), "rounding discarded a completed track");
+    cache.invalidate(SECOND);
+    var truncated = cache.begin(SECOND, rounded);
+    truncated.start(new ByteArrayInputStream(PAYLOAD));
+    truncated.finish(12000);
+    check(!hit(cache, SECOND), "truncated track published");
+
     var capture = cache.begin(FIRST, TRACK);
     capture.start(new ByteArrayInputStream(PAYLOAD));
     cache.configure(new DiscCache(false, 1 << 20, 14, 900));
@@ -162,38 +170,39 @@ public final class DiscAudioCacheRegressionTest {
       "-b:a", "64k", "-f", format, "pipe:1"), 10);
     byte[] sound = synthetic.output();
     check(synthetic.exitCode() == 0 && sound.length > 0, "failed to generate synthetic " + codec);
-    var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    var requests = new AtomicInteger();
-    server.createContext("/audio", exchange -> {
-      try (exchange) {
-        requests.incrementAndGet();
-        exchange.getResponseHeaders().set("Content-Type", "application/octet-stream");
-        exchange.sendResponseHeaders(200, sound.length);
-        exchange.getResponseBody().write(sound);
-      }
-    });
-    String endpoint = "http://127.0.0.1:" + server.getAddress().getPort();
-    String source = endpoint + "/watch";
+    String source = "http://127.0.0.1/watch";
     var dir = root.resolve(format);
-    var settings = new Providers("", "", "", "", "auto");
+    var settings = new Providers("", "", "", "");
     var policy = MediaDestinationPolicy.forTrustedLofiConfiguration();
-    var script = Files.writeString(root.resolve("fixture"), "#!/bin/sh\necho '{\"title\":\"Local\",\"duration\":2,"
-      + "\"acodec\":\"" + codec + "\",\"url\":\"" + endpoint + "/audio?token=secret\"}'\n");
+    var sample = Files.write(root.resolve("sample"), sound);
+    var calls = root.resolve(format + ".calls");
+    var script = Files.writeString(root.resolve("fixture"), """
+      #!/bin/sh
+      set -eu
+      cd "$(dirname "$0")"
+      echo 1 >> %s.calls
+      echo 'CRAB_TRACK={"title":"Local","duration":2,"acodec":"%s","url":"http://127.0.0.1:1/unavailable"}' >&2
+      cat sample
+      """.formatted(format, codec));
     check(script.toFile().setExecutable(true, true), "fixture not executable");
-    var extractor = new BinaryProvisioner.Extractor(script.toString(), root.resolve("yt-dlp-tmp"), () -> "");
+    var extractor = new BinaryProvisioner.Extractor(script.toString(), root.resolve("yt-dlp-tmp"));
     List<short[]> first;
-    server.start();
     try (var pipeline = new AudioPipeline(ffmpeg, extractor, policy, settings)) {
       var cache = new DiscAudioCache(dir, DEFAULT, NOW);
       first = play(pipeline, source, 1f, cache);
-      check(requests.get() == 1, "first playback fetched the same audio twice");
+      check(Files.readAllLines(calls).size() == 1, "first playback fetched the same audio twice");
+      // The decoder can exit successfully after receiving a prefix of a broken download.
+      Files.writeString(script, "exit 1\n", java.nio.file.StandardOpenOption.APPEND);
+      try (var failed = pipeline.openDisc(source + "/failed", 1f, cache, () -> false)) {
+        check(failed != null && failed.pcm().readClip(105).isEmpty(), "downloader failure looked complete");
+      }
+      check(cache.read(new Key(source + "/failed", "")) == null, "failed download persisted");
       try (var files = Files.list(dir)) {
         Path file = files.filter(p -> p.toString().endsWith(".disc")).findFirst().orElseThrow();
         check(Files.size(file) < sound.length * 2L, "cache stored uncompressed audio");
       }
-    } finally {
-      server.stop(0);
     }
+    Files.delete(sample);
     // Neither the resolver nor the original source is available after a restart.
     try (var offline = new AudioPipeline(ffmpeg, null, policy, settings)) {
       var cache = new DiscAudioCache(dir, DEFAULT, NOW);

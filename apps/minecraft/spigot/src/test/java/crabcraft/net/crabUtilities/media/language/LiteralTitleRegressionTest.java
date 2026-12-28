@@ -1,8 +1,11 @@
 package crabcraft.net.crabUtilities.media.language;
 
+import crabcraft.net.crabUtilities.media.source.MediaSourceKind;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+
+import java.util.EnumSet;
 
 public final class LiteralTitleRegressionTest {
   public static void main(String[] args) {
@@ -22,6 +25,15 @@ public final class LiteralTitleRegressionTest {
     }
     check(serializer.serialize(messages.component("command.horn.create.dialog.body", 13)).endsWith("13s."),
       "horn dialog ignored configured duration");
+    var enabled = EnumSet.of(MediaSourceKind.SOUNDCLOUD);
+    var filtered = new MediaMessages(() -> enabled);
+    check(serializer.serialize(filtered.component("command.create.dialog.body")).equals("Paste a SoundCloud link."),
+      "disc dialog advertised a disabled provider");
+    check(serializer.serialize(filtered.component("command.horn.create.dialog.body", 7))
+      .equals("Paste a SoundCloud link. Horn audio is limited to 7s."), "horn dialog ignored provider settings");
+    enabled.clear();
+    check(serializer.serialize(filtered.component("error.command.unsupported-source")).contains("disabled"),
+      "disabled providers still suggested after reload");
     Component rendered = MediaMessages.literalReplacement(
       "<gold>Now playing: <yellow>{0}", Component.text(hostileTitle));
     String plain = PlainTextComponentSerializer.plainText().serialize(rendered);

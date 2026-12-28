@@ -72,17 +72,16 @@ public final class MediaSecurityRegressionTest {
     }
 
     List<String> command = TrackResolver.command(
-      "yt-dlp", "", "http://127.0.0.1:12345", "https://www.youtube.com/watch?v=abc", "node");
-    check(command.contains("--no-js-runtimes") && command.indexOf("--no-js-runtimes") < command.indexOf("--js-runtimes")
-        && command.get(command.indexOf("--js-runtimes") + 1).equals("node"),
-      "configured yt-dlp runtime was ignored");
-    String deno = "deno:/srv/My Server/plugins/CrabUtilities/media/bin/deno";
-    var managed = TrackResolver.command("yt-dlp", "", "http://127.0.0.1:12345", "https://youtu.be/abc", deno);
-    check(managed.get(managed.indexOf("--js-runtimes") + 1).equals(deno), "Deno path split or lost");
+      "yt-dlp", "", "http://127.0.0.1:12345", "https://www.youtube.com/watch?v=abc", true);
+    check(command.contains("--no-js-runtimes") && !command.contains("--js-runtimes")
+        && command.contains("--no-remote-components") && command.contains("--no-plugin-dirs"),
+      "playback could start JavaScript or load extra components");
+    check(command.contains("--no-simulate") && command.get(command.indexOf("-o") + 1).equals("-")
+        && command.get(command.indexOf("--downloader") + 1).equals("native"),
+      "provider audio must go from yt-dlp to stdout");
     int printOption = command.indexOf("--print");
-    check(printOption >= 0
-        && command.get(printOption + 1).equals("%(.{title,url,duration,is_live,live_status,acodec,http_headers})j"),
-      "yt-dlp is not constrained to one provenance-preserving JSON object");
+    check(printOption >= 0 && command.get(printOption + 1).startsWith("before_dl:CRAB_TRACK="),
+      "metadata must precede audio on a separate pipe");
     int proxyOption = command.indexOf("--proxy");
     check(proxyOption >= 0 && command.get(proxyOption + 1).equals("http://127.0.0.1:12345"),
       "yt-dlp is not forced through the destination-policy proxy");

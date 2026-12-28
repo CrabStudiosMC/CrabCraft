@@ -94,11 +94,7 @@ public final class AudioEngine {
         provisioned.countDown();
       }
       if (isReady()) onReady.run();
-      if (isReady() && binaries.extractor() != null) {
-        // Direct files can already play while the optional runtime is being installed.
-        binaries.extractor().runtime(plugin.getMediaConfig().providers().jsRuntime());
-        if (isReady()) binaries.refreshCachedExtractor();
-      }
+      if (isReady() && binaries.extractor() != null) binaries.refreshCachedExtractor();
     });
   }
 
@@ -143,11 +139,11 @@ public final class AudioEngine {
   }
 
   /** Only the administrator-configured CrabFM source may use the private-network policy. */
-  public OpenedStream openLofiStream(String identifier, float volume, boolean refresh)
+  public OpenedStream openLofiStream(String identifier, float volume)
       throws IOException, InterruptedException {
     provisioned.await();
     AudioPipeline pipeline = lofi;
-    return pipeline == null ? null : pipeline.open(identifier, volume, 0, refresh, executor::isShutdown);
+    return pipeline == null ? null : pipeline.open(identifier, volume, 0, executor::isShutdown);
   }
 
   public record OpenedStream(TrackResolver.ResolvedTrack track, FfmpegPcmStream pcm)
@@ -259,7 +255,7 @@ public final class AudioEngine {
           onMain(() -> consumer.accept(track));
           return;
         }
-        try (var opened = media.open(source, volume, seconds, false, executor::isShutdown)) {
+        try (var opened = media.open(source, volume, seconds, executor::isShutdown)) {
           if (opened == null) return;
           onMain(() -> consumer.accept(opened.track()));
           hornCache.write(key, opened.pcm().readClip(key.maxFrames()));
@@ -332,7 +328,7 @@ public final class AudioEngine {
           return;
         }
         var opened = display == null
-          ? media.open(source, volume, maxSeconds, false, () -> !active())
+          ? media.open(source, volume, maxSeconds, () -> !active())
           : media.openDisc(source, volume, discCache, () -> !active());
         if (opened == null) {
           finish("error.play.no-matches");

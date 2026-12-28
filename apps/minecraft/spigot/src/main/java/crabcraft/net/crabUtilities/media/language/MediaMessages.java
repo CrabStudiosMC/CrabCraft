@@ -1,14 +1,27 @@
 package crabcraft.net.crabUtilities.media.language;
 
+import crabcraft.net.crabUtilities.media.source.MediaSourceKind;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
 
 /** Renders Crab Utilities' built-in media messages. */
 public final class MediaMessages {
+  private final Supplier<Set<MediaSourceKind>> sources;
+
+  public MediaMessages() {
+    this(() -> Set.of(MediaSourceKind.values()));
+  }
+
+  public MediaMessages(Supplier<Set<MediaSourceKind>> sources) {
+    this.sources = sources;
+  }
+
   private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
   private static final Map<String, String> TEMPLATES = Map.ofEntries(
     Map.entry("error.command.cant-perform", "<#f77069>You can't run that command."),
@@ -16,7 +29,7 @@ public final class MediaMessages {
     Map.entry("error.command.disc-name-empty", "<#f77069>Please give the disc a name."),
     Map.entry("error.command.horn-name-empty", "<#f77069>Please give the horn a name."),
     Map.entry("error.command.url-empty", "<#f77069>Please paste a link first."),
-    Map.entry("error.command.unsupported-source", "<#f77069>Use a YouTube or SoundCloud link."),
+    Map.entry("error.command.unsupported-source", "<#f77069>Use a {providers} link."),
     Map.entry("error.command.invalid-settings",
       "<#f77069>The volume or range is outside the allowed limits."),
     Map.entry("error.play.no-matches", "<#f77069>Couldn't find that track."),
@@ -28,7 +41,7 @@ public final class MediaMessages {
     Map.entry("command.create.description", "<#F4F1EA>Create a playable disc."),
     Map.entry("command.create.dialog.title", "<#FCD05C>Create a Music Disc"),
     Map.entry("command.create.dialog.body",
-      "<#b0b0b0>Paste a YouTube or SoundCloud link."),
+      "<#b0b0b0>Paste a {providers} link."),
     Map.entry("command.create.dialog.input.url", "<#FCD05C>Link"),
     Map.entry("command.create.dialog.input.name", "<#FCD05C>Disc name"),
     Map.entry("command.create.dialog.input.volume", "<#FCD05C>Volume"),
@@ -56,7 +69,7 @@ public final class MediaMessages {
     Map.entry("command.horn.create.description", "<#F4F1EA>Create a playable horn."),
     Map.entry("command.horn.create.dialog.title", "<#FCD05C>Create a Goat Horn"),
     Map.entry("command.horn.create.dialog.body",
-      "<#b0b0b0>Paste a YouTube or SoundCloud link. "
+      "<#b0b0b0>Paste a {providers} link. "
         + "Horn audio is limited to {0}s."),
     Map.entry("command.horn.create.dialog.input.url", "<#FCD05C>Link"),
     Map.entry("command.horn.create.dialog.input.name", "<#FCD05C>Horn name"),
@@ -94,8 +107,16 @@ public final class MediaMessages {
     return literalReplacement(template(key), literal);
   }
 
-  private static String template(String key) {
-    return TEMPLATES.getOrDefault(key, "<red>Missing media message: " + key);
+  private String template(String key) {
+    String text = TEMPLATES.getOrDefault(key, "<red>Missing media message: " + key);
+    if (!text.contains("{providers}")) return text;
+    var enabled = sources.get();
+    if (enabled.isEmpty()) {
+      return "<#f77069>New media links are disabled." + (text.contains("{0}") ? " Horn audio is limited to {0}s." : "");
+    }
+    String providers = enabled.size() == 2 ? "YouTube or SoundCloud"
+      : enabled.contains(MediaSourceKind.YOUTUBE) ? "YouTube" : "SoundCloud";
+    return text.replace("{providers}", providers);
   }
 
   static Component literalReplacement(String template, Component replacement) {

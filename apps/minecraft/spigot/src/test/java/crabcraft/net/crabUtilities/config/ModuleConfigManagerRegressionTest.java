@@ -131,18 +131,17 @@ public final class ModuleConfigManagerRegressionTest {
                 "custom media value was overwritten by a default");
         check(custom.getString("media.providers.yt-dlp-path", "").equals("auto"),
                 "missing media provider default was not added");
-        check("auto".equals(custom.getString("media.providers.yt-dlp-js-runtime")),
-                "existing installs without a runtime setting did not enable automatic Deno");
-        custom.set("media.providers.yt-dlp-js-runtime", "node");
+        check(!custom.contains("media.providers.yt-dlp-js-runtime"), "obsolete runtime default was added");
+        custom.set("media.providers.yt-dlp-proxy", "http://localhost:3128");
         check(!ModuleConfigManager.mergeDefaults(custom, load("modules/media.yml"))
-                        && "node".equals(custom.getString("media.providers.yt-dlp-js-runtime")),
-                "operator runtime was replaced");
+                        && "http://localhost:3128".equals(custom.getString("media.providers.yt-dlp-proxy")),
+                "operator proxy was replaced");
     }
 
     private static void verifyCustomCommentsArePreserved() throws Exception {
         YamlConfiguration defaults = load("modules/media.yml");
         YamlConfiguration custom = load("modules/media.yml");
-        String path = "media.providers.yt-dlp-js-runtime";
+        String path = "media.providers.yt-dlp-proxy";
         custom.setInlineComments(path, List.of());
         custom.setComments("media.providers.yt-dlp-path", List.of(" Our local binary"));
         check(!ModuleConfigManager.mergeDefaults(custom, defaults), "reload rewrote existing settings");

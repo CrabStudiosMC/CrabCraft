@@ -24,7 +24,7 @@ public final class MediaFeature {
   private final CrabUtilities javaPlugin;
   private final File dataFolder;
   private volatile MediaConfig config;
-  private final MediaMessages language = new MediaMessages();
+  private final MediaMessages language = new MediaMessages(() -> config.rules().keySet());
   private AutoCloseable packetEventsRegistration;
   private volatile AudioEngine audio;
   private boolean enabled;

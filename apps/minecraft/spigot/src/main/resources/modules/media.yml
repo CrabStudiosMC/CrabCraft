@@ -1,7 +1,7 @@
 media:
   debug: false
 
-  # Filters apply only to new or replacement links.
+  # Filters apply only to new or replacement links. Set a filter to '' to disable that provider.
   creation:
     remote:
       youtube:
@@ -41,6 +41,5 @@ media:
   providers:
     yt-dlp-path: "auto"
     ffmpeg-path: "auto"
-    yt-dlp-js-runtime: "auto"  # Uses Deno for YouTube. Set "node" to use Node.js.
     yt-dlp-cookies: ""
-    yt-dlp-proxy: ""
+    yt-dlp-proxy: ""  # Optional HTTP proxy for both downloads and direct streams.

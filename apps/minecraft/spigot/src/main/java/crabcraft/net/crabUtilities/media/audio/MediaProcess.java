@@ -38,17 +38,11 @@ final class MediaProcess {
 
   static Result run(List<String> command, int timeoutSeconds, Path tempDirectory)
       throws IOException, InterruptedException {
-    var builder = builder(command);
-    if (tempDirectory != null) {
-      String temp = extractionDirectory(tempDirectory).toString();
-      for (String key : List.of("TMPDIR", "TMP", "TEMP")) builder.environment().put(key, temp);
-    }
-    Process process = builder.start();
+    Process process = start(command, tempDirectory);
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
     var output = drain(process.getInputStream(), MAX_OUTPUT_BYTES + 1);
     var error = drain(process.getErrorStream(), MAX_ERROR_BYTES);
     try {
-      process.getOutputStream().close();
       if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) throw new TimeoutException();
       return new Result(process.exitValue(),
         output.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS),
@@ -58,13 +52,44 @@ final class MediaProcess {
     } catch (ExecutionException e) {
       throw new IOException("could not read process output", e.getCause());
     } finally {
-      if (process.isAlive()) {
-        process.descendants().forEach(ProcessHandle::destroyForcibly);
-        process.destroyForcibly();
-      }
+      stop(process);
       output.cancel(true);
       error.cancel(true);
     }
+  }
+
+  static Process start(List<String> command, Path tempDirectory) throws IOException {
+    var builder = builder(command);
+    if (tempDirectory != null) {
+      String temp = extractionDirectory(tempDirectory).toString();
+      for (String key : List.of("TMPDIR", "TMP", "TEMP")) builder.environment().put(key, temp);
+    }
+    Process process = builder.start();
+    try {
+      process.getOutputStream().close();
+      return process;
+    } catch (IOException e) {
+      stop(process);
+      throw e;
+    }
+  }
+
+  static void stop(Process process) {
+    if (process == null || !process.isAlive()) return;
+    // Let the yt-dlp launcher clean up its extracted libraries. Never wait on the server thread.
+    Thread.ofVirtual().name("CD-process-stop").start(() -> {
+      var children = process.descendants().toList();
+      children.forEach(ProcessHandle::destroy);
+      if (children.isEmpty()) process.toHandle().destroy();
+      try {
+        if (process.waitFor(3, TimeUnit.SECONDS) && children.stream().noneMatch(ProcessHandle::isAlive)) return;
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+      children.forEach(ProcessHandle::destroyForcibly);
+      process.descendants().forEach(ProcessHandle::destroyForcibly);
+      process.toHandle().destroyForcibly();
+    });
   }
 
   // PyInstaller unpacks native libraries before yt-dlp can parse any command-line options.

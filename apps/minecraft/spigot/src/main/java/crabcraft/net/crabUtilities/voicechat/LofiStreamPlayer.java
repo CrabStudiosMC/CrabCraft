@@ -111,20 +111,18 @@ final class LofiStreamPlayer implements AutoCloseable {
     }
 
     private void playLoop() {
-        boolean refresh = false;
         boolean warned = false;
         try {
             while (running && !Thread.currentThread().isInterrupted()) {
                 StaticAudioChannel destination = awaitListeners();
                 if (!running) return;
-                try (var stream = AudioEngine.getInstance().openLofiStream(sourceUrl, musicVolume, refresh)) {
+                try (var stream = AudioEngine.getInstance().openLofiStream(sourceUrl, musicVolume)) {
                     if (!running) return;
                     if (stream != null && hasListeners()) {
                         warned = false;
                         long start = System.nanoTime();
                         boolean ended = play(destination, stream);
-                        refresh = ended && !canReplay(stream.pcm().endedCleanly(), System.nanoTime() - start);
-                        if (!refresh) continue;
+                        if (!ended || canReplay(stream.pcm().endedCleanly(), System.nanoTime() - start)) continue;
                     } else if (stream == null && !warned) {
                         logger.warning("Could not resolve CrabFM. Retrying in five minutes.");
                         warned = true;
