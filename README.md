@@ -213,6 +213,9 @@ Older direct audio links such as MP3, Ogg and WAV skip yt-dlp.
 On Linux x64 and arm64 with glibc, `auto` checks `PATH` first and downloads
 missing FFmpeg, yt-dlp and Deno binaries into `plugins/CrabUtilities/media/bin`.
 The server needs outbound HTTPS to GitHub and permission to run files there.
+During installation and playback, yt-dlp unpacks native libraries under
+`plugins/CrabUtilities/media/yt-dlp-tmp`. Keep that directory writable and
+on a filesystem that permits execution. The system `/tmp` can stay `noexec`.
 The plugin verifies checksums before running downloads and reuses verified
 copies on restart. Direct audio can play while Deno installs. At startup, the
 plugin checks for managed yt-dlp updates if the last successful check was

@@ -102,7 +102,7 @@ public final class TrackResolver {
       if (ytDlp == null) throw new IOException("yt-dlp is unavailable");
       List<String> command = command(ytDlp.path(), cookies, proxy.url(), url, ytDlp.runtime(settings.jsRuntime()));
       for (int attempt = 1; ; attempt++) {
-        MediaProcess.Result result = MediaProcess.run(command, 30);
+        MediaProcess.Result result = MediaProcess.run(command, 30, ytDlp.tempDirectory());
         if (result.exitCode() == 0) {
           if (result.output().length > MediaProcess.MAX_OUTPUT_BYTES) {
             throw new IOException("oversized metadata");
@@ -139,6 +139,11 @@ public final class TrackResolver {
   // Provider errors can contain signed URLs and private account details.
   static String failureMessage(MediaProcess.Result result) {
     String error = result.error().toLowerCase(Locale.ROOT);
+    if (error.contains("[pyi-") || error.contains("failed to map segment from shared object")
+        || BinaryProvisioner.isSelfExtractionError(result.error())) {
+      return "yt-dlp failed to start (exit " + result.exitCode()
+        + "). Check free space and write/execute permissions in media/yt-dlp-tmp";
+    }
     if (error.contains("sign in") || error.contains("403") || error.contains("private video")) {
       return "provider denied access. Use an authorised, accessible source";
     }

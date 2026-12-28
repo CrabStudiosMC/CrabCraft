@@ -1,10 +1,19 @@
 package crabcraft.net.crabUtilities.media.audio;
 
+import com.sun.net.httpserver.HttpServer;
+import crabcraft.net.crabUtilities.media.file.MediaConfig;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
@@ -18,6 +27,7 @@ public final class BinaryProvisionerRegressionTest {
     verifyPublishedChecksumsAreParsed();
     verifyDenoRuntime();
     verifyDenoArchive();
+    verifyRestrictedTempDirectory();
     var x64 = BinaryProvisioner.platform("Linux", "amd64");
     var arm = BinaryProvisioner.platform("Linux", "aarch64");
     check(x64.ytDlpAsset().equals("yt-dlp_linux") && x64.ffmpeg().url().endsWith("linux-x64"), "wrong x86 binaries");
@@ -43,6 +53,86 @@ public final class BinaryProvisionerRegressionTest {
     }
   }
 
+  private static void verifyRestrictedTempDirectory() throws Exception {
+    if (!Files.isExecutable(Path.of("/bin/sh"))) return;
+    // Keep the executable fixture off the system temp mount, just like a hosted Paper server.
+    Path media = Files.createTempDirectory(Path.of("."), "test media ").toAbsolutePath().normalize();
+    Path temp = media.resolve("yt-dlp-tmp");
+    Path target = media.resolve("bin/yt-dlp");
+    byte[] fixture = """
+      #!/bin/sh
+      set -eu
+      expected=$(dirname "$0")/../yt-dlp-tmp
+      if [ "$TMPDIR" != "$(cd "$expected" && pwd)" ] || [ "$TMP" != "$TMPDIR" ] || [ "$TEMP" != "$TMPDIR" ]; then
+        echo 'system temp mount is noexec' >&2
+        exit 17
+      fi
+      test -z "${HTTPS_PROXY:-}${http_proxy:-}"
+      mkdir "$TMPDIR/_MEI$$"
+      rmdir "$TMPDIR/_MEI$$"
+      if [ "$1" = --version ]; then echo '2026.01.01'; exit 0; fi
+      echo '{"title":"Local","url":"http://127.0.0.1/audio.wav"}'
+      """.getBytes(StandardCharsets.UTF_8);
+    byte[] broken = """
+      #!/bin/sh
+      echo 'libz.so.1: failed to map segment from shared object https://example.org/?token=secret' >&2
+      exit 127
+      """.getBytes(StandardCharsets.UTF_8);
+    var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext("/", exchange -> {
+      try (exchange) {
+        byte[] data = exchange.getRequestURI().getPath().equals("/broken") ? broken : fixture;
+        exchange.sendResponseHeaders(200, data.length);
+        exchange.getResponseBody().write(data);
+      }
+    });
+    server.start();
+    try {
+      String url = "http://127.0.0.1:" + server.getAddress().getPort();
+      var sha = MessageDigest.getInstance("SHA-256");
+      var download = new BinaryProvisioner.Download(url + "/working", HexFormat.of().formatHex(sha.digest(fixture)));
+      BinaryProvisioner.installChecked(download, target, BinaryProvisioner.Tool.YT_DLP, temp);
+      check(Files.isDirectory(temp), "staged binary did not get a private extraction directory");
+      Files.delete(temp);
+      BinaryProvisioner.checkVersion(target.toString(), BinaryProvisioner.Tool.YT_DLP, temp);
+      Files.delete(temp);
+      var policy = MediaDestinationPolicy.forTrustedLofiConfiguration();
+      try (var proxy = new MediaPolicyProxy(policy, "")) {
+        var extractor = new BinaryProvisioner.Extractor(target.toString(), temp, () -> "");
+        var settings = new MediaConfig.Providers("", "", "", "", "");
+        var resolver = new TrackResolver(extractor, policy, proxy, settings,
+          (host, reason) -> { throw new AssertionError(reason); });
+        check(resolver.resolve(url + "/watch") != null, "playback lost the extraction directory");
+      }
+      var bad = new BinaryProvisioner.Download(url + "/broken", HexFormat.of().formatHex(sha.digest(broken)));
+      try {
+        BinaryProvisioner.installChecked(bad, target, BinaryProvisioner.Tool.YT_DLP, temp);
+        throw new AssertionError("broken update installed");
+      } catch (IOException e) {
+        check(e.getMessage().contains("127") && e.getMessage().contains("failed to map segment")
+            && !e.getMessage().contains("secret"), "lost or unsafe version diagnostic: " + e);
+      }
+      check(BinaryProvisioner.hasSha256(target, download.sha256()), "failed update replaced working copy");
+      Files.delete(temp);
+      Files.createFile(temp);
+      try {
+        BinaryProvisioner.checkVersion(target.toString(), BinaryProvisioner.Tool.YT_DLP, temp);
+        throw new AssertionError("silently fell back to system temp");
+      } catch (IOException e) {
+        check(e.getMessage().contains("extraction directory") && e.getMessage().contains(temp.toString()),
+          "missing temp path in error");
+      }
+      String error = TrackResolver.failureMessage(new MediaProcess.Result(127, new byte[0],
+        "failed to map segment from shared object https://example.org/?token=secret"));
+      check(error.contains("yt-dlp-tmp") && !error.contains("secret"), "unsafe playback diagnostic");
+    } finally {
+      server.stop(0);
+      try (var paths = Files.walk(media)) {
+        for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
+      }
+    }
+  }
+
   private static void verifyDenoRuntime() throws Exception {
     check(BinaryProvisioner.supportedDeno("deno 2.3.0 (stable, release, x86_64-unknown-linux-gnu)\nv8 13")
         && BinaryProvisioner.supportedDeno("deno 2.10.2"), "supported Deno rejected");
@@ -51,7 +141,7 @@ public final class BinaryProvisionerRegressionTest {
         && !BinaryProvisioner.supportedDeno("node 24.0.0"), "incompatible Deno on PATH accepted");
 
     var calls = new AtomicInteger();
-    var extractor = new BinaryProvisioner.Extractor("yt-dlp", () -> {
+    var extractor = new BinaryProvisioner.Extractor("yt-dlp", Path.of("yt-dlp-tmp"), () -> {
       calls.incrementAndGet();
       return "deno:/test/deno";
     });

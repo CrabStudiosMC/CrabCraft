@@ -180,7 +180,7 @@ public final class DiscAudioCacheRegressionTest {
     var script = Files.writeString(root.resolve("fixture"), "#!/bin/sh\necho '{\"title\":\"Local\",\"duration\":2,"
       + "\"acodec\":\"" + codec + "\",\"url\":\"" + endpoint + "/audio?token=secret\"}'\n");
     check(script.toFile().setExecutable(true, true), "fixture not executable");
-    var extractor = new BinaryProvisioner.Extractor(script.toString(), () -> "");
+    var extractor = new BinaryProvisioner.Extractor(script.toString(), root.resolve("yt-dlp-tmp"), () -> "");
     List<short[]> first;
     server.start();
     try (var pipeline = new AudioPipeline(ffmpeg, extractor, policy, settings)) {
