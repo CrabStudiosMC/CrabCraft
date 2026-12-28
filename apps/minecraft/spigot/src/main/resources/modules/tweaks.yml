@@ -1,11 +1,8 @@
 tweaks:
+  # World and travel
   sleep-broadcast:
     enabled: false
-    single-format: "<#FCD05C><player><#F4F1EA> slept to skip the night."
-    # Also supports <count>.
-    multiple-format: "<#FCD05C><players><#F4F1EA> slept to skip the night."
 
-  # Allow non-rectangular frames.
   custom-nether-portals:
     enabled: false
     frame-materials: ["OBSIDIAN", "CRYING_OBSIDIAN"]
@@ -15,9 +12,14 @@ tweaks:
       max-portal-height: 23
 
   end-portals:
-    prevent-entry: false  # Both directions. End gateways still work.
+    prevent-entry: false  # End gateways still work.
 
-  # Checks every 30s. Lower at 47+ MSPT and raise after 10 checks at 40 MSPT or less.
+  happy-ghast:
+    ridden-speed-boost:
+      enabled: false
+      multiplier: 2.0
+
+  # Adjust distances every 30 seconds based on server tick time.
   view-distance:
     enabled: false
     simulation-distance:
@@ -27,12 +29,7 @@ tweaks:
       minimum: 8
       maximum: 16
 
-  happy-ghast:
-    ridden-speed-boost:
-      enabled: false
-      multiplier: 2.0
-
-  # Toss items into a water cauldron to convert concrete powder or dirt.
+  # Crafting and trading
   cauldron:
     concrete:
       enabled: false
@@ -42,15 +39,14 @@ tweaks:
   unlock-all-recipes:
     enabled: false
 
-  # Share cure discounts and Hero of the Village with nearby players.
   shared-villager-discounts:
     enabled: false
     radius: 100.0
 
+  # Mobs and drops
   enderman-grief:
     prevent: false
 
-  # Multipliers affect the number of shells after vanilla drop and Looting rolls.
   shulker-shells:
     enabled: false
     player-kill-multiplier: 2

@@ -27,6 +27,7 @@ public final class ModuleConfigManager {
                     "integrations",
                     "integrations.yml",
                     List.of("mod-protocols", "bluemap")),
+            new ModuleSpec("events", "events.yml", List.of("bingo", "halloween")),
             new ModuleSpec("chat", "chat.yml", List.of("global-chat", "public-chat")),
             new ModuleSpec("voicechat", "voicechat.yml", List.of("voicechat")),
             new ModuleSpec("media", "media.yml", List.of("media")),
@@ -37,6 +38,7 @@ public final class ModuleConfigManager {
             new ModuleSpec("tweaks", "tweaks.yml", List.of("tweaks")));
 
     private static final String CORE = "core";
+    private static final String MESSAGES = "messages";
     private static final String MODULE_DIRECTORY = "modules";
 
     private static final Map<String, ModuleSpec> BY_NAME = new LinkedHashMap<>();
@@ -48,13 +50,14 @@ public final class ModuleConfigManager {
             BY_NAME.put(module.name(), module);
             module.sections().forEach(section -> BY_SECTION.put(section, module));
         }
-        List<String> targets = new ArrayList<>(List.of("all", CORE));
+        List<String> targets = new ArrayList<>(List.of("all", CORE, MESSAGES));
         targets.addAll(BY_NAME.keySet());
         RELOAD_TARGETS = List.copyOf(targets);
     }
 
     private final CrabUtilities plugin;
     private final Path dataFolder;
+    private volatile MessageTemplates messages;
     private final Map<ModuleSpec, YamlConfiguration> moduleConfigs = new LinkedHashMap<>();
 
     public ModuleConfigManager(CrabUtilities plugin) {
@@ -77,11 +80,20 @@ public final class ModuleConfigManager {
             return;
         }
 
+        if (normalised.equals(MESSAGES)) {
+            messages = loadMessages();
+            return;
+        }
+
         ModuleSpec module = BY_NAME.get(normalised);
         if (module == null) {
             throw new IllegalArgumentException("Unknown configuration module: " + target);
         }
         reloadModule(module);
+    }
+
+    public MessageTemplates messages() {
+        return messages;
     }
 
     public List<String> reloadTargets() {
@@ -167,9 +179,40 @@ public final class ModuleConfigManager {
         }
     }
 
+    private MessageTemplates loadMessages() {
+        String resource = "messages.yml";
+        Path path = dataFolder.resolve(resource);
+        if (Files.notExists(path)) plugin.saveResource(resource, false);
+        try {
+            return readMessages(load(path), loadResource(resource));
+        } catch (IOException | InvalidConfigurationException e) {
+            throw new ModuleConfigException(configurationErrorMessage(e), e);
+        }
+    }
+
+    // Message keys can share section names with feature switches. Keep them separate.
+    static MessageTemplates readMessages(Configuration custom, Configuration defaults)
+            throws InvalidConfigurationException {
+        Map<String, String> values = new LinkedHashMap<>();
+        for (String key : defaults.getKeys(true)) {
+            if (defaults.isConfigurationSection(key)) {
+                if (custom.contains(key) && !custom.isConfigurationSection(key)) {
+                    throw new InvalidConfigurationException("Expected a section in messages.yml at " + key);
+                }
+                continue;
+            }
+            if (!(custom.get(key, defaults.get(key)) instanceof String text)) {
+                throw new InvalidConfigurationException("Expected text in messages.yml at " + key);
+            }
+            values.put(key, text);
+        }
+        return new MessageTemplates(values);
+    }
+
     private void reloadAll() {
         try {
             ensureModuleFiles();
+            MessageTemplates nextMessages = loadMessages();
 
             PreparedConfiguration core = prepare(
                     dataFolder.resolve("config.yml"),
@@ -190,6 +233,7 @@ public final class ModuleConfigManager {
             }
 
             plugin.reloadConfig();
+            messages = nextMessages;
             moduleConfigs.clear();
             for (Map.Entry<ModuleSpec, PreparedConfiguration> entry
                     : preparedModules.entrySet()) {

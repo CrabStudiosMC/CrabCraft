@@ -1,5 +1,9 @@
 package crabcraft.net.crabUtilities.config;
 
+import crabcraft.net.crabUtilities.moderation.ModerationMessages;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.InputStream;
@@ -14,10 +18,44 @@ public final class ModuleConfigManagerRegressionTest {
 
     public static void main(String[] args) throws Exception {
         verifyBundledLayoutAndMergedView();
+        verifyMessages();
         verifyDefaultMergePreservesCustomValues();
         verifyValueStagingDoesNotMutateCachedConfiguration();
         verifyPathOwnership();
         verifyCustomCommentsArePreserved();
+    }
+
+    private static void verifyMessages() throws Exception {
+        var defaults = load("messages.yml");
+        var chat = load("modules/chat.yml");
+        var tweaks = load("modules/tweaks.yml");
+        for (String key : defaults.getKeys(true)) {
+            if (!defaults.isConfigurationSection(key)) {
+                check(!chat.contains(key) && !tweaks.contains(key), "duplicate message setting " + key);
+            }
+        }
+        var custom = new YamlConfiguration();
+        custom.set("global-chat.format", "Chat <message>");
+        custom.set("punishments.mute-reminder.permanent", "Blocked: <reason>");
+        custom.set("punishments.history.entry", "Entry #<id>");
+        var messages = ModuleConfigManager.readMessages(custom, defaults);
+        var plain = PlainTextComponentSerializer.plainText();
+        check(plain.serialize(messages.render("punishments.history.entry", Placeholder.unparsed("id", "7")))
+                .equals("Entry #7"), "history template ignored");
+        check(plain.serialize(ModerationMessages.muted(messages, "<red>literal", null))
+                .equals("Blocked: <red>literal"), "mute reason was parsed as markup");
+        check(messages.get("punishments.buttons.confirm").equals("Confirm undo")
+                && !custom.contains("punishments.buttons.confirm"), "missing defaults or mutation");
+        custom.set("global-chat.format", "New chat <message>");
+        check(ModuleConfigManager.readMessages(custom, defaults).get("global-chat.format").startsWith("New")
+                && messages.get("global-chat.format").startsWith("Chat"), "message snapshot mutated");
+        custom.set("punishments.history.entry", List.of("wrong"));
+        try {
+            ModuleConfigManager.readMessages(custom, defaults);
+            throw new AssertionError("list accepted in place of text");
+        } catch (InvalidConfigurationException expected) {
+            check(expected.getMessage().contains("punishments.history.entry"), "invalid template not identified");
+        }
     }
 
     private static void verifyValueStagingDoesNotMutateCachedConfiguration() {
@@ -99,6 +137,9 @@ public final class ModuleConfigManagerRegressionTest {
     }
 
     private static void verifyPathOwnership() {
+        check(moduleName("bingo.source-backend").equals("events")
+                        && moduleName("halloween.enabled").equals("events"),
+                "seasonal events are not loaded by the events module");
         check(moduleName("media.providers.ffmpeg-path").equals("media"),
                 "media path was routed to the wrong module");
         check(moduleName("mod-protocols.jade.enabled").equals("integrations"),
@@ -119,6 +160,7 @@ public final class ModuleConfigManagerRegressionTest {
                 .toList();
         check(names.equals(List.of(
                         "integrations",
+                        "events",
                         "chat",
                         "voicechat",
                         "media",

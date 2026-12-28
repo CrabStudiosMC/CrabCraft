@@ -4,8 +4,6 @@ import crabcraft.net.crabUtilities.NicknameComponentResolver;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.event.ClickEvent;
-import net.kyori.adventure.text.minimessage.MiniMessage;
-import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -21,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -32,25 +31,22 @@ import java.util.stream.Collectors;
  *
  * <p>The incoming component may contain safe player-selected colours and
  * decorations. Mention replacements preserve the surrounding component tree;
- * only the configured highlight is deserialized, with the matched token bound
- * through {@link Placeholder#unparsed} so a name can't inject tags.
+ * the highlighter binds the matched token as literal text in the current template.
  */
 public class MentionProcessor {
 
     private final Pattern prefixPattern;
     private final String prefix;
-    private final String highlightFormat;
-    private final MiniMessage miniMessage;
+    private final Function<String, Component> highlight;
     private final Predicate<Player> isVanished;
 
-    public MentionProcessor(boolean enabled, String prefix, String highlightFormat,
-                            MiniMessage miniMessage, Predicate<Player> isVanished) {
+    public MentionProcessor(boolean enabled, String prefix, Function<String, Component> highlight,
+                            Predicate<Player> isVanished) {
         this.prefixPattern = enabled && prefix != null && !prefix.isEmpty()
                 ? Pattern.compile(prefix, Pattern.LITERAL | Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE)
                 : null;
         this.prefix = prefix;
-        this.highlightFormat = highlightFormat;
-        this.miniMessage = miniMessage;
+        this.highlight = highlight;
         this.isVanished = isVanished;
     }
 
@@ -94,8 +90,7 @@ public class MentionProcessor {
                         if (!target.uuid().equals(senderUuid)) {
                             mentioned.add(target.uuid());
                         }
-                        return miniMessage.deserialize(
-                                highlightFormat, Placeholder.unparsed("name", token))
+                        return highlight.apply(token)
                                 .clickEvent(ClickEvent.suggestCommand(messageCommand(target.username())));
                     }
                     return builder;

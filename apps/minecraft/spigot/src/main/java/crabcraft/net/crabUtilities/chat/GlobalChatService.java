@@ -12,7 +12,6 @@ import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.event.ClickEvent;
-import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -51,14 +50,12 @@ public class GlobalChatService {
     private final boolean publicChatEnabled;
     private final String publicChatStream;
     private final long publicChatMaxMessages;
-    private final String format;
     private final MentionProcessor mentionProcessor;
     private final boolean soundEnabled;
     private final Sound mentionSound;
 
     /** Identity of this process; used to drop our own echoed messages. */
     private final UUID serverId = UUID.randomUUID();
-    private final MiniMessage miniMessage = MiniMessage.miniMessage();
 
     private JedisPool jedisPool;
     private RedisSubscription subscription;
@@ -77,15 +74,12 @@ public class GlobalChatService {
                 : configuredPublicChatStream;
         this.publicChatMaxMessages = Math.max(1L,
                 plugin.getConfig().getLong("public-chat.max-messages", 500L));
-        this.format = plugin.getConfig().getString("global-chat.format",
-                "<display_name><gray>:</gray> <message>");
 
         boolean mentionsEnabled = plugin.getConfig().getBoolean("global-chat.mentions.enabled", true);
         String prefix = plugin.getConfig().getString("global-chat.mentions.prefix", "@");
-        String highlight = plugin.getConfig().getString("global-chat.mentions.highlight",
-                "<yellow><name></yellow>");
-        this.mentionProcessor = new MentionProcessor(mentionsEnabled, prefix, highlight,
-                miniMessage, plugin::isVanished);
+        this.mentionProcessor = new MentionProcessor(mentionsEnabled, prefix,
+                token -> plugin.messages().render("global-chat.mentions.highlight", Placeholder.unparsed("name", token)),
+                plugin::isVanished);
 
         this.soundEnabled = plugin.getConfig().getBoolean("global-chat.mentions.sound.enabled", true);
         String soundKey = plugin.getConfig().getString("global-chat.mentions.sound.key",
@@ -135,7 +129,7 @@ public class GlobalChatService {
         Component styledMessage = SafeChatMiniMessage.deserialize(rawMessage);
         MentionProcessor.Result mention = mentionProcessor.process(styledMessage, senderUuid);
         Component clickableDisplayName = displayName.clickEvent(ClickEvent.suggestCommand(messageCommand(username)));
-        Component line = miniMessage.deserialize(format,
+        Component line = plugin.messages().render("global-chat.format",
                 Placeholder.component("display_name", clickableDisplayName),
                 Placeholder.unparsed("username", username),
                 Placeholder.component("message", linkifyUrls(mention.message())));

@@ -1,8 +1,8 @@
+# Turn this off to use vanilla spawning regardless of /settings.
 phantoms:
-  # Set false to ignore /settings and use vanilla spawning.
   suppress-for-opted-out: true
 
-# Restrict unverified players in every world. Operators are exempt.
+# Restrictions apply to unverified players in every world.
 restricted-area:
   enabled: false
   bypass-permission: "crabutilities.restricted-area.bypass"

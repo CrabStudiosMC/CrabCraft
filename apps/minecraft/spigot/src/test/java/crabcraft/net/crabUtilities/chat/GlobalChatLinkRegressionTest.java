@@ -38,8 +38,7 @@ final class GlobalChatLinkRegressionTest {
 
     private static void checkNoMentionSkipsLookup() {
         // No Bukkit server is installed. Even asking for online players would fail here.
-        var processor = new MentionProcessor(true, "@", "<name>",
-                net.kyori.adventure.text.minimessage.MiniMessage.miniMessage(), player -> false);
+        var processor = new MentionProcessor(true, "@", Component::text, player -> false);
         var input = SafeChatMiniMessage.deserialize("just a <gold>normal</gold> chat message");
         var result = processor.process(input, UUID.randomUUID());
         check(result.message() == input && result.mentioned().isEmpty(), "ordinary message changed");

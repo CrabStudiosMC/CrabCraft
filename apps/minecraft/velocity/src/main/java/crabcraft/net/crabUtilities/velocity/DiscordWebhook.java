@@ -9,10 +9,14 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class DiscordWebhook {
 
+    private static final Pattern VARIABLE = Pattern.compile("\\{([a-z_]+)}");
     private final HttpClient httpClient;
     private final String webhookUrl;
     private final Logger logger;
@@ -22,6 +26,12 @@ public class DiscordWebhook {
         this.webhookUrl = webhookUrl;
         this.logger = logger;
         this.httpClient = HttpClient.newHttpClient();
+    }
+
+    /** Substitute once so text in a nickname or reason cannot introduce another variable. */
+    public static String format(String template, Map<String, String> values) {
+        return VARIABLE.matcher(template).replaceAll(match ->
+                Matcher.quoteReplacement(values.getOrDefault(match.group(1), match.group())));
     }
 
     public void send(String message) {

@@ -2,6 +2,7 @@ package crabcraft.net.crabUtilities.chat.bridge;
 
 import crabcraft.net.crabUtilities.CrabUtilities;
 import crabcraft.net.crabUtilities.chatbridge.ChatBridgeProtocol;
+import crabcraft.net.crabUtilities.config.MessageTemplates;
 import crabcraft.net.crabUtilities.moderation.ModerationMessages;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
@@ -24,6 +25,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Lets Paper own local chat processing while Velocity remains authoritative
@@ -36,10 +38,13 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
 
     private final CrabUtilities plugin;
     private final Consumer<Player> activityRecorder;
+    private final Supplier<MessageTemplates> messages;
     private final Set<UUID> staffChatDisabled = ConcurrentHashMap.newKeySet();
     private final Map<UUID, ChatBridgeProtocol.Packet> muteStates = new ConcurrentHashMap<>();
 
-    public PaperChatBridge(CrabUtilities plugin, Consumer<Player> activityRecorder) {
+    public PaperChatBridge(CrabUtilities plugin, Consumer<Player> activityRecorder,
+                           Supplier<MessageTemplates> messages) {
+        this.messages = messages;
         this.plugin = plugin;
         this.activityRecorder = activityRecorder;
     }
@@ -86,9 +91,9 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
             // Never treat a missing join packet as permission to chat. Request a fresh
             // snapshot through this player's own backend connection.
             sendToProxy(player, ChatBridgeProtocol.muteRequest(), false);
-            player.sendMessage(Component.text("Chat is still connecting. Please try again.", NamedTextColor.RED));
+            player.sendMessage(messages.get().render("punishments.chat-connecting"));
         } else {
-            player.sendMessage(ModerationMessages.muted(state.content(), state.expiresAt()));
+            player.sendMessage(ModerationMessages.muted(messages.get(), state.content(), state.expiresAt()));
         }
         return true;
     }

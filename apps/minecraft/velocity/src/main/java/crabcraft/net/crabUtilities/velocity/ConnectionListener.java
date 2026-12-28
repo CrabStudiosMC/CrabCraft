@@ -22,6 +22,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -483,13 +484,10 @@ public class ConnectionListener {
     }
 
     private String formatDiscord(String template, Player player, String serverName) {
-        String result = template
-                .replace("{name}", getPlainDisplayName(player))
-                .replace("{username}", player.getUsername());
-        if (serverName != null) {
-            result = result.replace("{server}", serverName);
-        }
-        return result;
+        String name = getPlainDisplayName(player);
+        return DiscordWebhook.format(template, serverName == null
+                ? Map.of("name", name, "username", player.getUsername())
+                : Map.of("name", name, "username", player.getUsername(), "server", serverName));
     }
 
     private void ensureNicknameSeed(Player player) {

@@ -1,6 +1,7 @@
 package crabcraft.net.crabUtilities.afk;
 
 import crabcraft.net.crabUtilities.chat.bridge.PaperChatBridge;
+import crabcraft.net.crabUtilities.config.MessageTemplates;
 import crabcraft.net.crabUtilities.chatbridge.ChatBridgeProtocol;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
@@ -227,7 +228,9 @@ final class AfkRegressionTest {
                         "activity was recorded before successful plugin-message delivery");
                 activities++;
                 manager.recordActivity(activePlayer);
-            });
+            }, () -> new MessageTemplates(java.util.Map.of(
+                    "punishments.mute-reminder.permanent", "Muted: <reason>",
+                    "punishments.appeal", "Appeal")));
             check(!bridge.canSpeak(PLAYER), "voice allowed before mute synchronisation");
             bridge.onPluginMessageReceived(ChatBridgeProtocol.CHANNEL, player,
                     ChatBridgeProtocol.muteState(PLAYER, null, null));

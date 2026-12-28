@@ -1,7 +1,8 @@
 media:
   debug: false
+
+  # Filters apply only to new or replacement links.
   creation:
-    # Filters apply only to new or replacement links on discs and horns.
     remote:
       youtube:
         custom-model: 0
@@ -9,22 +10,24 @@ media:
       soundcloud:
         custom-model: 0
         filter: 'https?://(?:(?:www|m|on)\.)?soundcloud\.com/[^\s]+'
+
+  # Jukeboxes and chest playlists
   discs:
     volume: 1.0
-    # Allow automatic custom playback via chest playlists and hoppers.
-    # Hoppers also require hopper.disable-move-event=false in Paper.
-    allow-hoppers: true
-    # Compressed disc audio is shared across jukeboxes and retained across restarts.
-    # Live streams and tracks without a known duration stay uncached.
-    cache:
-      enabled: true
-      max-size-mb: 2048
-      expire-after-days: 14  # Since last play. Least recently used tracks are evicted first.
-      max-track-duration-minutes: 15  # Longer tracks still stream.
+    allow-hoppers: true  # Hoppers require hopper.disable-move-event=false in Paper.
     range:
       min: 4
       max: 32
       default: 24
+
+    # Expiry starts from the last play. Live streams stay uncached.
+    cache:
+      enabled: true
+      max-size-mb: 2048
+      expire-after-days: 14
+      max-track-duration-minutes: 15  # Longer tracks still stream.
+
+  # Goat horns
   horns:
     volume: 1.0
     range: 128
@@ -32,12 +35,12 @@ media:
     cooldown-ticks: 140
     cache:
       enabled: true
-      size: 50  # Least recently played clips are evicted first.
+      size: 50  # Number of clips.
+
+  # "auto" checks PATH first, then downloads verified tools when supported.
   providers:
-    # Binary paths accept "auto" (PATH then verified download), "" (PATH only), or a path.
     yt-dlp-path: "auto"
     ffmpeg-path: "auto"
-    yt-dlp-js-runtime: "auto"  # Find or install Deno. Use "deno" or "node" for PATH only.
-    # Optional Netscape cookie file and HTTP proxy. Keep credentials private.
+    yt-dlp-js-runtime: "auto"  # Uses Deno for YouTube. Set "node" to use Node.js.
     yt-dlp-cookies: ""
     yt-dlp-proxy: ""

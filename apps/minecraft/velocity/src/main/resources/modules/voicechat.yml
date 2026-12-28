@@ -1,0 +1,5 @@
+voicechat:
+  cross-server:
+    enabled: true
+    # Keep player routes alive longer than a server switch takes.
+    player-home-ttl-seconds: 300

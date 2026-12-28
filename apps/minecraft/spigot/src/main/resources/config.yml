@@ -1,31 +1,21 @@
-# Reload config.yml and modules/ with /crabutilities reload.
-# Leave season blank to disable stats, awards and advancement sync.
-season: ""
+# Edit text in messages.yml and feature settings in modules/
 
-# Match this backend's registered Velocity name, e.g. "smp". Empty disables metrics.
-metrics:
-  server: ""
-
+# Network services
 redis:
   host: "localhost"
   port: 6379
   password: ""
 
-# Match the Discord bot's Redis keys and backend name.
-bingo:
-  enabled: false
-  source-backend: ""
-  redis-stream: "crabcraft:bingo:completions"
-  active-card-key: "crabcraft:bingo:active-card"
-  excluded-worlds: []
+# Use this server's name from velocity.toml. Leave blank to disable metrics.
+metrics:
+  server: ""
 
-halloween:
-  enabled: false
-  excluded-worlds: []
-
+# Leave the season blank to disable stats, awards and advancement sync.
+season: ""
 stats-push:
   interval-minutes: 5
 
+# Plugin updates
 auto-update:
   enabled: true
   check-interval-hours: 6

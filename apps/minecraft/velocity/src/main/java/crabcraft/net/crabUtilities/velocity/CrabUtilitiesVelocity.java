@@ -45,7 +45,7 @@ import crabcraft.net.crabUtilities.velocity.db.LoginStreakService;
 import crabcraft.net.crabUtilities.velocity.moderation.ModerationCommands;
 import crabcraft.net.crabUtilities.velocity.moderation.ModerationService;
 import crabcraft.net.crabUtilities.velocity.moderation.PunishmentEditor;
-import crabcraft.net.crabUtilities.velocity.moderation.PunishmentMessages;
+import net.kyori.adventure.text.Component;
 import crabcraft.net.crabUtilities.velocity.update.UpdateService;
 import org.slf4j.Logger;
 
@@ -92,7 +92,7 @@ public class CrabUtilitiesVelocity {
     private StatsQueryService statsQueryService;
     private AdvancementDbWriter advancementDbWriter;
     private AdvancementQueryService advancementQueryService;
-    private VelocityConfig config;
+    private volatile VelocityConfig config;
     private UpdateService updateService;
     private AltQueryService altQueryService;
     private LoginStreakService loginStreakService;
@@ -156,9 +156,15 @@ public class CrabUtilitiesVelocity {
     @Subscribe(order = PostOrder.FIRST)
     public void checkAdmission(LoginEvent event) {
         var service = moderation;
-        var denial = service == null ? PunishmentMessages.error("The server is starting. Please try again later.")
-                : service.denial(event.getPlayer());
+        var denial = service == null ? startupMessage() : service.denial(event.getPlayer());
         if (denial != null) event.setResult(ResultedEvent.ComponentResult.denied(denial));
+    }
+
+    private Component startupMessage() {
+        // A login can arrive before even the bundled messages have been loaded.
+        VelocityConfig loaded = config;
+        return loaded == null ? Component.text("The server is starting. Please try again later.")
+                : loaded.messages().render("punishments.feedback.starting");
     }
 
     @Subscribe

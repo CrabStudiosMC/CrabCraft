@@ -1,7 +1,6 @@
 package crabcraft.net.crabUtilities.sleep;
 
 import crabcraft.net.crabUtilities.CrabUtilities;
-import crabcraft.net.crabUtilities.CrabMessages;
 import crabcraft.net.crabUtilities.NicknameComponentResolver;
 import crabcraft.net.crabUtilities.PlayerVisibility;
 import net.kyori.adventure.text.Component;
@@ -39,13 +38,6 @@ import java.util.Objects;
  */
 public class SleepBroadcastListener implements Listener {
 
-    // Uses the shared pastel highlight and off-white body colours.
-    private static final String DEFAULT_SINGLE_FORMAT =
-            CrabMessages.HIGHLIGHT_TAG + "<player>"
-                    + CrabMessages.TEXT_TAG + " slept to skip the night.";
-    private static final String DEFAULT_MULTIPLE_FORMAT =
-            CrabMessages.HIGHLIGHT_TAG + "<players>"
-                    + CrabMessages.TEXT_TAG + " slept to skip the night.";
     private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
 
     // Some forks use a different return type for getSkipReason. Resolve it by name on the
@@ -131,11 +123,9 @@ public class SleepBroadcastListener implements Listener {
                 continue;
             }
 
-            String format = visibleNames.size() == 1
-                    ? plugin.getConfig().getString(
-                            "tweaks.sleep-broadcast.single-format", DEFAULT_SINGLE_FORMAT)
-                    : plugin.getConfig().getString(
-                            "tweaks.sleep-broadcast.multiple-format", DEFAULT_MULTIPLE_FORMAT);
+            String format = plugin.messages().get(visibleNames.size() == 1
+                    ? "tweaks.sleep-broadcast.single-format"
+                    : "tweaks.sleep-broadcast.multiple-format");
             viewer.sendMessage(formatMessage(format, visibleNames));
         }
     }

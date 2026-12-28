@@ -67,7 +67,7 @@ public class MessageManager {
     boolean denyMutedSender(Player player) {
         var mute = plugin.getModeration().mute(player.getUniqueId());
         if (mute == null) return false;
-        deliver(player, ModerationMessages.muted(mute.reason(), mute.expiresAt()));
+        deliver(player, ModerationMessages.muted(plugin.getConfig().messages(), mute.reason(), mute.expiresAt()));
         return true;
     }
 

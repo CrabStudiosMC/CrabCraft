@@ -7,6 +7,7 @@ import com.velocitypowered.api.event.connection.PluginMessageEvent;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ServerConnection;
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
+import crabcraft.net.crabUtilities.config.MessageTemplates;
 import crabcraft.net.crabUtilities.moderation.ModerationMessages;
 import crabcraft.net.crabUtilities.moderation.PunishmentEdit;
 import crabcraft.net.crabUtilities.velocity.CrabUtilitiesVelocity;
@@ -49,12 +50,12 @@ public final class PunishmentEditor {
 
     public void open(Player player, Punishment p) {
         if (p.reason().length() > PunishmentEdit.MAX_REASON) {
-            player.sendMessage(PunishmentMessages.error("Cannot open this punishment in the editor."));
+            player.sendMessage(messages().render("punishments.feedback.editor-unavailable"));
             return;
         }
         String remaining = null;
         if (p.active() && (p.type().equals("ban") || p.type().equals("mute"))) {
-            remaining = p.expiresAt() == null ? "Permanent"
+            remaining = p.expiresAt() == null ? messages().get("punishments.status.permanent")
                     : ModerationMessages.duration(p.expiresAt() - Instant.now().getEpochSecond());
         }
         var request = new PunishmentEdit.Open(UUID.randomUUID(), p.id(), p.player(), type(p), p.reason(), remaining, null);
@@ -66,10 +67,11 @@ public final class PunishmentEditor {
     void openHistory(Player player, UUID uuid, String name, int page, boolean hasNext, List<Punishment> entries) {
         boolean canEdit = player.hasPermission("crabutilities.editpunishment");
         var rows = entries.stream().map(p -> {
-            String status = p.removedAt() != null ? "Undone" : p.type().equals("kick") ? "Completed"
-                    : p.active() ? "Active" : "Expired";
+            String statusKey = p.removedAt() != null ? "undone" : p.type().equals("kick") ? "completed"
+                    : p.active() ? "active" : "expired";
+            String status = messages().get("punishments.status." + statusKey);
             String expiry = p.expiresAt() != null ? date(p.expiresAt())
-                    : p.type().equals("ban") || p.type().equals("mute") ? "Permanent" : null;
+                    : p.type().equals("ban") || p.type().equals("mute") ? messages().get("punishments.status.permanent") : null;
             return new PunishmentEdit.Entry(p.id(), type(p), status, p.reason(), p.staff(), date(p.createdAt()),
                     expiry, p.removedBy(), p.removedAt() == null ? null : date(p.removedAt()), p.removalReason(),
                     canEdit && p.removedAt() == null && p.reason().length() <= PunishmentEdit.MAX_REASON,
@@ -80,23 +82,29 @@ public final class PunishmentEditor {
         send(player, request, choice -> plugin.getModeration().historyAction(player, uuid, name, page, hasNext, entries, choice));
     }
 
-    private static String type(Punishment p) {
-        if (p.banUuids().size() > 1) return (p.ipBan() ? "IP ban" : "Ban") + " (" + p.banUuids().size() + " accounts)";
-        return p.ipBan() ? "IP ban" : Character.toUpperCase(p.type().charAt(0)) + p.type().substring(1);
+    private MessageTemplates messages() {
+        return plugin.getConfig().messages();
+    }
+
+    private String type(Punishment p) {
+        String type = messages().get("punishments.types." + PunishmentMessages.kind(p));
+        if (p.banUuids().size() <= 1) return type;
+        return messages().get("punishments.types.group")
+                .replace("<count>", Integer.toString(p.banUuids().size())).replace("<type>", type);
     }
 
     private void send(Player player, PunishmentEdit.Open request, Consumer<PunishmentEdit.Save> submit) {
         ServerConnection server = player.getCurrentServer().orElse(null);
         byte[] data = PunishmentEdit.encode(request);
         if (server == null || data.length > PunishmentEdit.MAX_OPEN_BYTES) {
-            player.sendMessage(PunishmentMessages.error("Cannot open this punishment dialogue."));
+            player.sendMessage(messages().render("punishments.feedback.dialog-unavailable"));
             return;
         }
         var edit = new Pending(request.token(), server, Instant.now().plus(PunishmentEdit.LIFETIME), submit);
         pending.put(player, edit);
         if (!player.isActive() || !server.sendPluginMessage(CHANNEL, data)) {
             pending.remove(player, edit);
-            player.sendMessage(PunishmentMessages.error("Could not open the punishment dialogue. Please try again."));
+            player.sendMessage(messages().render("punishments.feedback.dialog-failed"));
         }
     }
 
@@ -118,7 +126,7 @@ public final class PunishmentEditor {
         var save = PunishmentEdit.decode(event.getData(), PunishmentEdit.Save.class);
         if (edit == null || edit.server() != server || save == null || !edit.token().equals(save.token())
                 || !pending.remove(player, edit) || Instant.now().isAfter(edit.deadline())) {
-            player.sendMessage(PunishmentMessages.error("This dialogue has expired. Please open it again."));
+            player.sendMessage(messages().render("punishments.feedback.dialog-expired"));
             return;
         }
         if (save.action() == null || save.reason() == null || save.reason().length() > PunishmentEdit.MAX_REASON

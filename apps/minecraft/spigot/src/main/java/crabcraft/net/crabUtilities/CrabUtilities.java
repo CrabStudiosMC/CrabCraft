@@ -14,6 +14,7 @@ import crabcraft.net.crabUtilities.halloween.HalloweenManager;
 import crabcraft.net.crabUtilities.cauldron.CauldronRecipeListener;
 import crabcraft.net.crabUtilities.chat.*;
 import crabcraft.net.crabUtilities.chat.bridge.PaperChatBridge;
+import crabcraft.net.crabUtilities.config.MessageTemplates;
 import crabcraft.net.crabUtilities.config.ModuleConfigManager;
 import crabcraft.net.crabUtilities.coordinates.CoordinateHelperCommand;
 import crabcraft.net.crabUtilities.enderman.EndermanGriefListener;
@@ -101,9 +102,7 @@ public final class CrabUtilities extends JavaPlugin {
         // Detect EssentialsX (optional) and register event listeners
         this.essentials = Bukkit.getPluginManager().getPlugin("Essentials");
 
-        // Write any missing core/module defaults and expose one merged
-        // in-memory view to existing configuration consumers. Legacy values
-        // are deliberately not migrated; administrators move them manually.
+        // Load all settings and messages before registering any listeners.
         saveDefaultConfig();
         this.moduleConfigManager = new ModuleConfigManager(this);
         moduleConfigManager.initialise();
@@ -258,7 +257,7 @@ public final class CrabUtilities extends JavaPlugin {
         // Private and staff chat enter through Paper so InteractiveChat, emoji
         // plugins and other local processors see them before Velocity routes
         // them across the network.
-        this.chatBridge = new PaperChatBridge(this, afkManager::recordActivity);
+        this.chatBridge = new PaperChatBridge(this, afkManager::recordActivity, this::messages);
         chatBridge.start();
         getServer().getMessenger().registerIncomingPluginChannel(
                 this, PunishmentEdit.CHANNEL, new PunishmentDialog(this));
@@ -375,6 +374,10 @@ public final class CrabUtilities extends JavaPlugin {
         moduleConfigManager.saveValues(values);
     }
 
+    public MessageTemplates messages() {
+        return moduleConfigManager.messages();
+    }
+
     public List<String> getConfigReloadTargets() {
         return moduleConfigManager.reloadTargets();
     }
@@ -393,6 +396,8 @@ public final class CrabUtilities extends JavaPlugin {
                 reloadVoicechatRuntime(messages);
             }
             case "core" -> reloadCoreRuntime(messages);
+            case "messages" -> messages.add("Chat, sleep and moderation messages reloaded.");
+            case "events" -> reloadEventsRuntime(messages);
             case "integrations" -> reloadIntegrationsRuntime(messages);
             case "chat" -> reloadChatRuntime(messages);
             case "voicechat" -> reloadVoicechatRuntime(messages);
@@ -430,6 +435,7 @@ public final class CrabUtilities extends JavaPlugin {
 
         reloadChatRuntime(messages);
         reloadGameplayRuntime(messages);
+        reloadEventsRuntime(messages);
 
         if (updateService != null) {
             updateService.shutdown();
@@ -460,6 +466,19 @@ public final class CrabUtilities extends JavaPlugin {
         messages.add("Player settings and unverified-player protection reloaded.");
     }
 
+    private void reloadEventsRuntime(List<String> messages) {
+        stopBingo();
+        startBingo();
+        messages.add(bingoManager != null
+                ? "Weekly bingo tracking restarted."
+                : "Weekly bingo tracking inactive (disabled in config).");
+        stopHalloween();
+        startHalloween();
+        messages.add(halloweenManager != null
+                ? "Halloween tracking restarted."
+                : "Halloween tracking inactive (disabled in config).");
+    }
+
     private void reloadIntegrationsRuntime(List<String> messages) {
         JadeBootstrap.disable(this);
         AppleSkinIntegration.disable(this);
@@ -477,17 +496,6 @@ public final class CrabUtilities extends JavaPlugin {
                 && simpleVoiceAnimationsIntegration.isActive()
                 ? "Simple Voice Animations integration active."
                 : "Simple Voice Animations integration inactive (disabled in config).");
-
-        stopBingo();
-        startBingo();
-        messages.add(bingoManager != null
-                ? "Weekly bingo tracking restarted."
-                : "Weekly bingo tracking inactive (disabled in config).");
-        stopHalloween();
-        startHalloween();
-        messages.add(halloweenManager != null
-                ? "Halloween tracking restarted."
-                : "Halloween tracking inactive (disabled in config).");
 
         stopSignMarkers();
         startSignMarkers();

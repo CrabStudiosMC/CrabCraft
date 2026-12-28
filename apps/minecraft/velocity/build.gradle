@@ -54,6 +54,8 @@ tasks.jar {
 }
 
 def regressionTests = [
+        velocityConfigRegressionTest:
+                'crabcraft.net.crabUtilities.velocity.VelocityConfigRegressionTest',
         metricsFeedRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.MetricsFeedRegressionTest',
         eatingAwardScoreRegressionTest:
@@ -108,6 +110,8 @@ def regressionTests = [
                 'crabcraft.net.crabUtilities.velocity.db.LoginStreakLeaderboardEligibilityRegressionTest',
         updateDownloaderRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.update.UpdateDownloaderRegressionTest',
+        punishmentMessagesRegressionTest:
+                'crabcraft.net.crabUtilities.velocity.moderation.PunishmentMessagesRegressionTest',
         activePunishmentsRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.moderation.ActivePunishmentsRegressionTest',
         tagServiceRegressionTest:

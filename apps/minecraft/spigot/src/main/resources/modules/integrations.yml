@@ -1,29 +1,32 @@
+# Client mods
 mod-protocols:
-  # EasyPlace requires PacketEvents.
   accurate-block-placement:
-    enabled: false
+    enabled: false  # EasyPlace requires PacketEvents.
     air-placement:
       candles: false
+
   jade:
     enabled: true
-    # Direct inventory reads bypass protection plugins.
-    inventory-data-enabled: false
+    inventory-data-enabled: false  # Direct reads bypass protection plugins.
+
   appleskin:
     enabled: true
   simple-voice-animations:
     enabled: true
   xaero-map:
     enabled: true
-    server-id: 0  # Generates and saves a unique backend ID on first use.
+    server-id: 0  # Generate a unique ID on first use.
 
+# BlueMap reads the keyword from the first line of a sign.
 bluemap:
   sign-markers:
     enabled: false
-    keyword: "[map]"  # First line of a sign.
+    keyword: "[map]"
     marker-set-label: "Player Markers"
     toggleable: true
     default-hidden: false
-    # Icon URLs resolve against BlueMap's web root. Anchors are in pixels.
+
+    # Icon paths use the web root. Anchors are in pixels.
     icon: ""
     icon-anchor-x: 0
     icon-anchor-y: 0

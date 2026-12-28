@@ -1,0 +1,3 @@
+# Private Discord log for new, edited and removed punishments. Leave blank to disable.
+punishments:
+  webhook-url: ""

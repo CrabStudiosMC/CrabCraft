@@ -1,21 +1,19 @@
-# Share normal chat over Redis. Player messages allow colours, styles and web links.
+# Share chat across servers through Redis.
 global-chat:
   enabled: false
   gork:
     enabled: true
-  # Supports <display_name>, <username> and <message>.
-  format: "<display_name><gray>:</gray> <message>"
+
   mentions:
     enabled: true
     prefix: "@"
-    highlight: "<yellow><name></yellow>"
     sound:
       enabled: true
       key: "minecraft:block.note_block.pling"
       volume: 1.0
       pitch: 1.0
 
-# Notify players before publishing chat to the public website.
+# Notify players before publishing chat to the website.
 public-chat:
   enabled: false
   stream: "crabcraft:public-chat"
