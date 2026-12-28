@@ -10,7 +10,7 @@ final class NicknamePlaceholderRegressionTest {
     public static void main(String[] args) {
         UUID uuid = UUID.randomUUID();
         OfflinePlayer player = player(uuid, "AccountName");
-        LoginStreakExpansion expansion = new LoginStreakExpansion(null, null);
+        CrabUtilitiesExpansion expansion = new CrabUtilitiesExpansion(null, null);
 
         for (String placeholder : new String[]{"nickname", "nickname_stripped"}) {
             check("AccountName".equals(expansion.onRequest(player, placeholder)),
@@ -57,8 +57,6 @@ final class NicknamePlaceholderRegressionTest {
                     "unknown placeholders were claimed by the nickname placeholder");
             check("no".equals(expansion.onRequest(player, "afk")),
                     "the nickname placeholder changed AFK placeholder handling");
-            check("0".equals(expansion.onRequest(player, "streak_current")),
-                    "the nickname placeholder changed streak placeholder handling");
         } finally {
             NicknameComponentResolver.cacheNickname(uuid, "");
         }

@@ -60,8 +60,7 @@ public class WebServer {
             + "\"nickname\":{\"type\":\"string\",\"nullable\":true,\"description\":\"Plain-text display name\"},"
             + "\"nickname_raw\":{\"type\":\"string\",\"nullable\":true,\"description\":\"Raw (formatted) display name\"},"
             + "\"ping\":{\"type\":\"integer\",\"description\":\"Player latency in milliseconds\"},"
-            + "\"server\":{\"type\":\"string\",\"nullable\":true,\"description\":\"Backend server the player is on\"},"
-            + "\"current_streak\":{\"type\":\"integer\",\"description\":\"Live login streak. 0 if no qualified streak day has been recorded or the streak has lapsed.\"}"
+            + "\"server\":{\"type\":\"string\",\"nullable\":true,\"description\":\"Backend server the player is on\"}"
             + "}"
             + "}";
 
@@ -97,8 +96,7 @@ public class WebServer {
             + "{\"name\":\"Players\",\"description\":\"Player-specific data including online status, award scores, and advancement progress. Use a Minecraft UUID to look up a specific player.\"},"
             + "{\"name\":\"Punishments\",\"description\":\"Punishment-state checks.\"},"
             + "{\"name\":\"Awards\",\"description\":\"Awards are competitive stat-tracking categories (e.g. distance walked, mobs killed, items crafted). Each award has a leaderboard. Players earn gold, silver, and bronze medals for placing in the top 3. The crown leaderboard ranks players by their total medal points.\"},"
-            + "{\"name\":\"Advancements\",\"description\":\"Minecraft advancements (achievements) tracked per player per season. The leaderboard ranks players by how many advancements they have completed.\"},"
-            + "{\"name\":\"Streaks\",\"description\":\"All-time login streaks. A streak counts the days a player is online long enough to qualify, where a day is a fixed 24-hour window rolling over at 06:00 UTC. A qualified day adds +1; a single missed day is forgiven (the streak holds but earns no point); missing two days in a row resets the streak to 1. Alt accounts are capped at a one-day streak and excluded from the leaderboard.\"}"
+            + "{\"name\":\"Advancements\",\"description\":\"Minecraft advancements (achievements) tracked per player per season. The leaderboard ranks players by how many advancements they have completed.\"}"
             + "],"
             + "\"servers\":[{\"url\":\"https://api.crabcraft.net\"}],"
             + "\"paths\":{"
@@ -521,64 +519,6 @@ public class WebServer {
             + COMMON_ERRORS
             + "}"
             + "}"
-            + "},"
-
-            // ── Streaks ──
-            + "\"/players/{uuid}/streak\":{"
-            + "\"get\":{"
-            + "\"tags\":[\"Streaks\"],"
-            + "\"summary\":\"Player login streak\","
-            + "\"description\":\"Returns the all-time login streak for a player. The streak counts days where the player has enough online time to qualify, where a day rolls over at 06:00 UTC; a single missed day is forgiven but two missed days in a row reset it to 1. The streak is `active` while `now < expires_at`; once it lapses the response shows `current_streak: 0` (the prior run is preserved as `pending_streak` until the next qualified day). `longest_streak` records the player's all-time best.\","
-            + "\"operationId\":\"getPlayerStreak\","
-            + "\"parameters\":["
-            + "{\"name\":\"uuid\",\"in\":\"path\",\"required\":true,\"schema\":{\"type\":\"string\",\"format\":\"uuid\"},\"description\":\"Minecraft player UUID (with dashes)\"}"
-            + "],"
-            + "\"responses\":{"
-            + "\"200\":{\"description\":\"Streak data retrieved\","
-            + "\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{"
-            + "\"uuid\":{\"type\":\"string\",\"format\":\"uuid\"},"
-            + "\"current_streak\":{\"type\":\"integer\",\"description\":\"Live streak. 0 if the streak has lapsed since the last qualified day.\"},"
-            + "\"pending_streak\":{\"type\":\"integer\",\"description\":\"Streak value before the active/lapsed check. Equals current_streak when active.\"},"
-            + "\"longest_streak\":{\"type\":\"integer\"},"
-            + "\"last_login_at\":{\"type\":\"integer\",\"description\":\"Unix seconds when the player last qualified for a streak day\"},"
-            + "\"streak_started_at\":{\"type\":\"integer\",\"description\":\"Unix seconds when the current run began\"},"
-            + "\"expires_at\":{\"type\":\"integer\",\"description\":\"Unix seconds; the streak lapses (and resets on next qualified day) if the player does not qualify by this time, i.e. after two consecutive missed days\"},"
-            + "\"active\":{\"type\":\"boolean\"}"
-            + "}}}}},"
-            + "\"400\":{\"description\":\"UUID format is invalid\",\"content\":{\"application/json\":{\"schema\":" + ERROR_SCHEMA + "}}},"
-            + "\"404\":{\"description\":\"Player has no streak data yet\",\"content\":{\"application/json\":{\"schema\":" + ERROR_SCHEMA + "}}},"
-            + "\"503\":{\"description\":\"Streak service is unavailable\",\"content\":{\"application/json\":{\"schema\":" + ERROR_SCHEMA + "}}},"
-            + COMMON_ERRORS
-            + "}"
-            + "}"
-            + "},"
-
-            + "\"/streaks/leaderboard\":{"
-            + "\"get\":{"
-            + "\"tags\":[\"Streaks\"],"
-            + "\"summary\":\"Login streak leaderboard\","
-            + "\"description\":\"Returns players ranked by their current or longest login streak. Use `metric=longest` for the all-time best leaderboard; the default ranks by current streak and only includes streaks that are still active (lapsed streaks are excluded). Each entry includes the player's UUID, username, current and longest streaks, and whether their streak is still active. Alt accounts are excluded. Supports pagination with limit and offset.\","
-            + "\"operationId\":\"getStreakLeaderboard\","
-            + "\"parameters\":["
-            + "{\"name\":\"metric\",\"in\":\"query\",\"schema\":{\"type\":\"string\",\"enum\":[\"current\",\"longest\"],\"default\":\"current\"},\"description\":\"Which streak to rank by\"},"
-            + "{\"name\":\"limit\",\"in\":\"query\",\"schema\":{\"type\":\"integer\",\"default\":100,\"maximum\":100},\"description\":\"Maximum number of entries to return (1-100)\"},"
-            + "{\"name\":\"offset\",\"in\":\"query\",\"schema\":{\"type\":\"integer\",\"default\":0},\"description\":\"Number of entries to skip for pagination\"}"
-            + "],"
-            + "\"responses\":{"
-            + "\"200\":{\"description\":\"Paginated streak leaderboard\","
-            + "\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{"
-            + "\"metric\":{\"type\":\"string\",\"enum\":[\"current\",\"longest\"]},"
-            + "\"leaderboard\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{"
-            + "\"rank\":{\"type\":\"integer\"},\"uuid\":{\"type\":\"string\"},\"username\":{\"type\":\"string\",\"nullable\":true},"
-            + "\"current_streak\":{\"type\":\"integer\"},\"pending_streak\":{\"type\":\"integer\"},\"longest_streak\":{\"type\":\"integer\"},"
-            + "\"last_login_at\":{\"type\":\"integer\"},\"streak_started_at\":{\"type\":\"integer\"},\"active\":{\"type\":\"boolean\"}"
-            + "}}},"
-            + "\"total\":{\"type\":\"integer\"},\"offset\":{\"type\":\"integer\"},\"limit\":{\"type\":\"integer\"}"
-            + "}}}}},"
-            + "\"503\":{\"description\":\"Streak service is unavailable\",\"content\":{\"application/json\":{\"schema\":" + ERROR_SCHEMA + "}}},"
-            + COMMON_ERRORS
-            + "}"
-            + "}"
             + "}"
 
             + "}"
@@ -692,12 +632,6 @@ public class WebServer {
         obj.addProperty("server", player.getCurrentServer()
                 .map(conn -> conn.getServerInfo().getName())
                 .orElse(null));
-        var streakService = plugin.getLoginStreakService();
-        JsonObject streak = streakService == null
-                ? null
-                : streakService.getPlayerStreakJson(player.getUniqueId().toString());
-        obj.addProperty("current_streak",
-                streak == null ? 0 : streak.get("current_streak").getAsInt());
         return obj;
     }
 
@@ -1165,27 +1099,6 @@ public class WebServer {
                     return;
                 }
 
-                // /players/{uuid}/streak
-                if (sub.endsWith("/streak")) {
-                    String uuid = sub.substring(0, sub.length() - "/streak".length());
-                    if (!UUID_PATTERN.matcher(uuid).matches()) {
-                        sendError(exchange, 400, "invalid uuid format");
-                        return;
-                    }
-                    var streakService = plugin.getLoginStreakService();
-                    if (streakService == null) {
-                        sendError(exchange, 503, "streak service unavailable");
-                        return;
-                    }
-                    var result = streakService.getPlayerStreakJson(uuid);
-                    if (result == null) {
-                        sendError(exchange, 404, "no streak data for player");
-                        return;
-                    }
-                    sendJson(exchange, GSON.toJson(result));
-                    return;
-                }
-
                 // /players/{name} — online player lookup
                 if (!USERNAME.matcher(sub).matches()) {
                     sendError(exchange, 400, "invalid username");
@@ -1236,21 +1149,6 @@ public class WebServer {
                     return;
                 }
                 sendJson(exchange, GSON.toJson(result));
-            });
-
-            registerRateLimitedGet("/streaks/leaderboard", exchange -> {
-                var streakService = plugin.getLoginStreakService();
-                if (streakService == null) {
-                    sendError(exchange, 503, "streak service unavailable");
-                    return;
-                }
-                var params = parseQuery(exchange.getRequestURI());
-                int limit = 100;
-                int offset = 0;
-                try { limit = Integer.parseInt(params.getOrDefault("limit", "100")); } catch (NumberFormatException ignored) {}
-                try { offset = Integer.parseInt(params.getOrDefault("offset", "0")); } catch (NumberFormatException ignored) {}
-                boolean longest = "longest".equalsIgnoreCase(params.get("metric"));
-                sendJson(exchange, GSON.toJson(streakService.getLeaderboard(limit, offset, longest)));
             });
 
             registerRateLimitedGet("/advancements/leaderboard", exchange -> {

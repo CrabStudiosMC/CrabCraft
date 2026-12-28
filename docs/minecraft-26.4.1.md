@@ -235,7 +235,7 @@ with `./gradlew :spigot:blockItemsRegressionTest -PwriteBlockItems`.
 
 - Connect through Velocity with a native 26.4.1 client. Test direct and SRV
   hostnames, silent join with and without staff permission, backend switches,
-  vanish, player counts, chat, tags, command suggestions and login streaks.
+  vanish, player counts, chat, tags and command suggestions.
   Paper and Velocity handle the new login option acknowledgements. The
   client's `_o` host parameter can select an alias only for staff who already
   have vanish permission. Treat all client-supplied host properties as untrusted.

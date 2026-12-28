@@ -41,7 +41,6 @@ import crabcraft.net.crabUtilities.velocity.voicechat.PlayerLocationTracker;
 import crabcraft.net.crabUtilities.velocity.staffchat.StaffChatManager;
 import crabcraft.net.crabUtilities.velocity.staffchat.StaffChatToggleCommand;
 import crabcraft.net.crabUtilities.velocity.db.AltQueryService;
-import crabcraft.net.crabUtilities.velocity.db.LoginStreakService;
 import crabcraft.net.crabUtilities.velocity.moderation.ModerationCommands;
 import crabcraft.net.crabUtilities.velocity.moderation.ModerationService;
 import crabcraft.net.crabUtilities.velocity.moderation.PunishmentEditor;
@@ -96,8 +95,6 @@ public class CrabUtilitiesVelocity {
     private volatile VelocityConfig config;
     private UpdateService updateService;
     private AltQueryService altQueryService;
-    private LoginStreakService loginStreakService;
-    private LoginStreakPublisher loginStreakPublisher;
     private ConnectionListener connectionListener;
     private VanishManager vanishManager;
     private PlayerSettingsService playerSettingsService;
@@ -247,10 +244,6 @@ public class CrabUtilitiesVelocity {
         this.advancementQueryService = new AdvancementQueryService(
                 dataSource, logger, advancementRegistry);
         this.altQueryService = new AltQueryService(dataSource, logger);
-        this.loginStreakService = new LoginStreakService(
-                dataSource, logger,
-                config.getLoginStreakResetHourUtc(),
-                config.getLoginStreakRequiredPlaySeconds());
         new BingoRepository(dataSource, logger);
         new HalloweenRepository(dataSource, logger);
         try {
@@ -271,8 +264,6 @@ public class CrabUtilitiesVelocity {
         this.discordWebhook = new DiscordWebhook(config.getDiscordWebhookUrl(), logger);
         DiscordWebhook staffChatWebhook =
                 new DiscordWebhook(config.getStaffChatDiscordWebhookUrl(), logger);
-
-        this.loginStreakPublisher = new LoginStreakPublisher(this, config);
 
         PlayerSettingsRepository settingsRepository =
                 new PlayerSettingsRepository(pgWriter.getDataSource(), logger);
@@ -345,8 +336,6 @@ public class CrabUtilitiesVelocity {
     public VelocityConfig getConfig() { return config; }
     public UpdateService getUpdateService() { return updateService; }
     public AltQueryService getAltQueryService() { return altQueryService; }
-    public LoginStreakService getLoginStreakService() { return loginStreakService; }
-    public LoginStreakPublisher getLoginStreakPublisher() { return loginStreakPublisher; }
     public PlayerSettingsService getPlayerSettingsService() { return playerSettingsService; }
     public TagService getTagService() { return tagService; }
     public VanishManager getVanishManager() { return vanishManager; }
@@ -426,10 +415,6 @@ public class CrabUtilitiesVelocity {
         if (playerSettingsService != null) {
             playerSettingsService.shutdown();
             playerSettingsService = null;
-        }
-        if (loginStreakPublisher != null) {
-            loginStreakPublisher.shutdown();
-            loginStreakPublisher = null;
         }
     }
 

@@ -32,8 +32,6 @@ public final class VelocityConfigRegressionTest {
                       port: 6398
                     metrics:
                       port: 9191
-                    login-streaks:
-                      required-play-minutes: 7
                     """);
             Files.writeString(directory.resolve("modules/chat.yml"), """
                     private-messages:
@@ -67,8 +65,8 @@ public final class VelocityConfigRegressionTest {
             Path messages = directory.resolve("messages.yml");
             Files.writeString(messages, custom);
             var next = VelocityConfig.load(directory, NOPLogger.NOP_LOGGER);
-            check(next.getRedisPort() == 6398 && next.getMetricsPort() == 9191
-                    && next.getLoginStreakRequiredPlaySeconds() == 420, "core defaults overrode user settings");
+            check(next.getRedisPort() == 6398 && next.getMetricsPort() == 9191,
+                    "core defaults overrode user settings");
             check(next.getStaffChatFormat().equals("<aqua><sender> <message>")
                     && next.getMsgPlayerNotFound().equals("Offline")
                     && next.getDiscordSwapFormat().equals("{username} moved")

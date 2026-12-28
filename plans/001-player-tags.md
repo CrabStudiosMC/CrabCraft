@@ -42,7 +42,7 @@ Repository paths below are relative to the repository root.
 | `apps/minecraft/velocity/src/main/java/crabcraft/net/crabUtilities/velocity/messaging/VelocityChatBridge.java:46` | Authenticates backend plugin messages against the player's current server connection. |
 | `apps/minecraft/spigot/src/main/java/crabcraft/net/crabUtilities/chat/bridge/PaperChatBridge.java:121` | Validates reply UUID against carrier; schedules Bukkit operations on the main thread. |
 | `apps/minecraft/shared/src/main/java/crabcraft/net/crabUtilities/chatbridge/ChatBridgeProtocol.java:16` | Shared, bounded binary protocol compiled into both JARs. |
-| `apps/minecraft/spigot/src/main/java/crabcraft/net/crabUtilities/LoginStreakExpansion.java:40` | Already owns PlaceholderAPI identifier `crabutilities`; callbacks read memory. |
+| `apps/minecraft/spigot/src/main/java/crabcraft/net/crabUtilities/CrabUtilitiesExpansion.java` | Already owns PlaceholderAPI identifier `crabutilities`; callbacks read memory. |
 | `packages/db/src/queries/halloween.ts:19` | Existing event transaction validates dates, locks progress and deduplicates stream actions. |
 | `apps/bot/src/utils/halloweenTransport.ts:35` | Acknowledges action consumption after the database transaction succeeds. |
 | `apps/bot/src/utils/halloweenService.ts:24` | Discord role delivery depends on linking; Minecraft tag delivery must not. |
@@ -252,7 +252,7 @@ conditions:
 
 This places the collectible closest to the displayed name, after current status/rank prefixes. TAB adds a separator only when the icon is non-empty; the reusable placeholder itself is always icon-only or exactly empty. TAB documents this empty-value comparison in its [conditional placeholders guide](https://github.com/NEZNAMY/TAB/wiki/Feature-guide:-Conditional-placeholders). A selected output can use a closed white representation of `<glyph:pumpkin>` with no trailing space, verified with installed TAB/NexoProxy versions. Persist glyph IDs, not copied Unicode/font encodings. Staging must prove the whole placeholder-to-packet chain and Paper dialog preview.
 
-Add `'%crabutilities_tag%': 1000` to TAB's placeholder refresh intervals. Keep `tagprefix`/`tagsuffix`, existing rank/voice/AFK/nickname formatting, sorting, streak objective and backend disable conditions unchanged. Do not repeatedly call `playerListName` or mutate Essentials nicknames to implement tags.
+Add `'%crabutilities_tag%': 1000` to TAB's placeholder refresh intervals. Keep `tagprefix`/`tagsuffix`, existing rank/voice/AFK/nickname formatting, sorting and backend disable conditions unchanged. Do not repeatedly call `playerListName` or mutate Essentials nicknames to implement tags.
 
 The recipient's resource pack controls rendering. Verify SMP ↔ Creative/Duels visibility and consistency before advertising network-wide support. A backend without CrabUtilities/PAPI/bridge must return a deliberate empty result or remain outside supported formatting; raw placeholder strings must never reach players. This PAPI callback knows the displayed player, not the viewer, so it cannot selectively omit a glyph for a viewer who declined the pack. A compatible pack available to all supported viewers is a release gate for this simple rendering route. If that cannot be guaranteed, resolve a verified viewer-aware TAB rendering mechanism before shipping and adjust the plan; checking the tag owner's pack status is insufficient. Do not silently change the server's pack acceptance policy in this feature.
 
@@ -288,7 +288,7 @@ Existing files:
 - `packages/db/src/schema.ts`, `packages/db/package.json`, `packages/db/src/queries/halloween.ts`.
 - `apps/bot/src/utils/halloweenTransport.ts` and `apps/bot/tests/halloween.test.ts` for post-commit invalidation/event coverage.
 - `apps/minecraft/velocity/src/main/java/crabcraft/net/crabUtilities/velocity/CrabUtilitiesVelocity.java`, `ConnectionListener.java` as needed for lifecycle, `ReloadCommand.java` for staff maintenance subcommands, and `apps/minecraft/velocity/build.gradle`.
-- `apps/minecraft/spigot/src/main/java/crabcraft/net/crabUtilities/CrabUtilities.java`, `LoginStreakExpansion.java`, `settings/SettingsCommand.java`, `settings/SettingsDialog.java`, `halloween/HalloweenManager.java`, `apps/minecraft/spigot/build.gradle`, and `apps/minecraft/spigot/src/main/resources/plugin.yml` to register `/tags` and update command help. Do not edit a legacy Minecraft-root plugin descriptor.
+- `apps/minecraft/spigot/src/main/java/crabcraft/net/crabUtilities/CrabUtilities.java`, `CrabUtilitiesExpansion.java`, `settings/SettingsCommand.java`, `settings/SettingsDialog.java`, `halloween/HalloweenManager.java`, `apps/minecraft/spigot/build.gradle`, and `apps/minecraft/spigot/src/main/resources/plugin.yml` to register `/tags` and update command help. Do not edit a legacy Minecraft-root plugin descriptor.
 - `apps/bot/src/scripts/renderHalloweenCard.ts`, the plan index.
 
 New files/directories:
@@ -322,9 +322,9 @@ Verify: `cd apps/minecraft && ./gradlew check` exits 0, including new explicitly
 
 ### 3. Settings selector and TAB placeholder
 
-Add one shared click-to-select Tags dialog reachable from `/settings` → Tags, `/settings tags` and `/tags`; register the new command in the active Paper descriptor. Use multi-action buttons with icon/name labels and a current-choice marker. Paper documents this dialog type in its [Dialog API guide](https://docs.papermc.io/paper/dev/dialogs/); verify the precise builder signature against the pinned dependency. Extend the one existing PAPI expansion, retaining streak placeholders. Add cached glyph output and Nexo preview adapter, then document the exact live TAB config diff. Confirm lifecycle ordering does not leave the existing PAPI expansion pointing at a stopped/replaced tag cache after a gameplay reload.
+Add one shared click-to-select Tags dialog reachable from `/settings` → Tags, `/settings tags` and `/tags`; register the new command in the active Paper descriptor. Use multi-action buttons with icon/name labels and a current-choice marker. Paper documents this dialog type in its [Dialog API guide](https://docs.papermc.io/paper/dev/dialogs/); verify the precise builder signature against the pinned dependency. Extend the one existing PAPI expansion. Add cached glyph output and Nexo preview adapter, then document the exact live TAB config diff. Confirm lifecycle ordering does not leave the existing PAPI expansion pointing at a stopped/replaced tag cache after a gameplay reload.
 
-Verify: Gradle `check` passes; regressions cover identical routes to the picker, named icon buttons, immediate committed selection, no ownership changes on selection, close-without-click, stale/forged callbacks, pagination, preserved ordinary preferences and existing streak outputs. Assert `%crabutilities_tag%` output equals `""` with length 0 for None and contains no surrounding whitespace for selected tags. Stage the configuration diff and verify `/papi parse me %crabutilities_tag%` plus `/btab dump <player>`; None and the TAB conditional separator both yield empty output, and selected pumpkin renders correctly for multiple viewers. Test with two tags to prove replacement, rather than only the single pumpkin.
+Verify: Gradle `check` passes; regressions cover identical routes to the picker, named icon buttons, immediate committed selection, no ownership changes on selection, close-without-click, stale/forged callbacks, pagination, preserved ordinary preferences. Assert `%crabutilities_tag%` output equals `""` with length 0 for None and contains no surrounding whitespace for selected tags. Stage the configuration diff and verify `/papi parse me %crabutilities_tag%` plus `/btab dump <player>`; None and the TAB conditional separator both yield empty output, and selected pumpkin renders correctly for multiple viewers. Test with two tags to prove replacement, rather than only the single pumpkin.
 
 ### 4. Halloween award, backfill and permanent wording
 
@@ -355,12 +355,12 @@ Verify staging: all test cases below, then bot build and `./gradlew check`. Capt
 - Lost Redis invalidation heals during periodic refresh; Redis outage does not block direct proxy selection; no per-render I/O.
 - Late query cannot overwrite newer selection, repopulate quit state or show a dialog on a transferred session.
 - Catalogue disable/re-enable and metadata reload refresh even at the same player revision. Disable → open/close picker without choosing → re-enable preserves the saved choice.
-- Prefix colours/fonts/separators, rank/AFK/voice/nickname, streak objective, global viewer behaviour and existing server exclusions remain correct.
+- Prefix colours/fonts/separators, rank/AFK/voice/nickname, global viewer behaviour and existing server exclusions remain correct.
 - Missing Nexo/PAPI/TAB-Bridge, unknown glyph and declined/unavailable resource pack have defined, tested behaviour with no raw markup leakage.
 
 ## Done criteria
 
-- Both schema definitions and integration tests agree; no destructive schema operation is required. Do not run or recommend `db:push` for this additive rollout. If migration tooling is chosen instead, inspect all Java-managed tables against Drizzle before generating/applying any diff, including settings and both streak tables.
+- Both schema definitions and integration tests agree; no destructive schema operation is required. Do not run or recommend `db:push` for this additive rollout. If migration tooling is chosen instead, inspect all Java-managed tables against Drizzle before generating/applying any diff, including settings.
 - `bun run --cwd apps/bot build` exits 0.
 - `bun test apps/bot/tests/halloween.test.ts` and added tag tests exit 0.
 - `cd apps/minecraft && ./gradlew test check` exits 0; newly added regression executables are wired to `check`.

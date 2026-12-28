@@ -20,11 +20,6 @@ metrics:
   bind: "127.0.0.1"
   port: 0
 
-# Players can miss one day without losing their streak.
-login-streaks:
-  reset-hour-utc: 6
-  required-play-minutes: 10
-
 # Plugin updates
 auto-update:
   enabled: true

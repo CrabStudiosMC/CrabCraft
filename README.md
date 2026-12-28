@@ -29,7 +29,7 @@ and [CrabCraft Wrapped](https://www.crabcraft.net/wrapped) tells the story of yo
 | [Website](apps/web) | Profiles, Wrapped, rankings and [building tools](https://www.crabcraft.net/tools/block-gradient) | Next.js · React · Tailwind |
 | [Discord bot](apps/bot) | Whitelist applications, tickets, account linking and live player cards | Bun · discord.js |
 | [Paper](apps/minecraft/spigot) | Gameplay, custom discs, voice chat, events and stat collection | Java 25 · Paper 26.4.1 |
-| [Velocity](apps/minecraft/velocity) | Network chat, moderation, awards, login streaks and the API | Java 25 · Velocity 4.4.1 |
+| [Velocity](apps/minecraft/velocity) | Network chat, moderation, awards and the API | Java 25 · Velocity 4.4.1 |
 | [Database](packages/db) | Player records, shared queries and award definitions | PostgreSQL · Drizzle |
 
 [Shared Java code](apps/minecraft/shared) connects the plugins. The web app and bot
@@ -135,7 +135,7 @@ name keeps metrics enabled. A blank one keeps them disabled.
 
 | File | Paper | Velocity |
 | --- | --- | --- |
-| `config.yml` | Redis, season, stats, metrics and updates | Redis, database, API, metrics, login streaks and updates |
+| `config.yml` | Redis, season, stats, metrics and updates | Redis, database, API, metrics and updates |
 | `messages.yml` | Chat, sleep, mute reminders and punishment dialogs | Chat, announcements, moderation, staff logs and maintenance |
 | `modules/chat.yml` | Global chat, mentions and the website feed | Staff chat, DMs, join and leave rules, Discord and the website feed |
 | `modules/voicechat.yml` | Cross-server groups and CrabFM | Cross-server player routing |

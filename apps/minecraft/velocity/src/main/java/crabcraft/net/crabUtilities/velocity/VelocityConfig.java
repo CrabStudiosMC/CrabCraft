@@ -1,7 +1,6 @@
 package crabcraft.net.crabUtilities.velocity;
 
 import crabcraft.net.crabUtilities.config.MessageTemplates;
-import crabcraft.net.crabUtilities.velocity.db.LoginStreakService;
 import org.slf4j.Logger;
 import org.spongepowered.configurate.ConfigurationNode;
 import org.spongepowered.configurate.yaml.YamlConfigurationLoader;
@@ -54,8 +53,6 @@ public final class VelocityConfig {
     private final String updateGithubToken;
     private final boolean voicechatCrossServerEnabled;
     private final long voicechatPlayerHomeTtlSeconds;
-    private final int loginStreakResetHourUtc;
-    private final int loginStreakRequiredPlaySeconds;
 
     public static VelocityConfig load(Path dataDirectory, Logger logger) {
         ConfigurationNode core = read(dataDirectory, "config.yml");
@@ -176,11 +173,6 @@ public final class VelocityConfig {
         ConfigurationNode crossServer = voice.node("voicechat", "cross-server");
         voicechatCrossServerEnabled = crossServer.node("enabled").getBoolean(true);
         voicechatPlayerHomeTtlSeconds = crossServer.node("player-home-ttl-seconds").getLong(300L);
-
-        ConfigurationNode streaks = core.node("login-streaks");
-        loginStreakResetHourUtc = streaks.node("reset-hour-utc").getInt(LoginStreakService.DEFAULT_RESET_HOUR_UTC);
-        loginStreakRequiredPlaySeconds = LoginStreakService.minutesToSeconds(
-                streaks.node("required-play-minutes").getInt(LoginStreakService.DEFAULT_REQUIRED_PLAY_MINUTES));
     }
 
     private static List<String> strings(ConfigurationNode node, UnaryOperator<String> normalise) {
@@ -242,6 +234,4 @@ public final class VelocityConfig {
     public String getUpdateGithubToken() { return updateGithubToken; }
     public boolean isVoicechatCrossServerEnabled() { return voicechatCrossServerEnabled; }
     public long getVoicechatPlayerHomeTtlSeconds() { return voicechatPlayerHomeTtlSeconds; }
-    public int getLoginStreakResetHourUtc() { return loginStreakResetHourUtc; }
-    public int getLoginStreakRequiredPlaySeconds() { return loginStreakRequiredPlaySeconds; }
 }

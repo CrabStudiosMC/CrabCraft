@@ -85,7 +85,6 @@ def regressionTests = [
     voiceRelayRegressionTest: 'crabcraft.net.crabUtilities.voicechat.VoiceRelayRegressionTest',
     rosterLifecycleRegressionTest: 'crabcraft.net.crabUtilities.voicechat.RosterLifecycleRegressionTest',
     redisSubscriptionRegressionTest: 'crabcraft.net.crabUtilities.redis.RedisSubscriptionRegressionTest',
-    loginStreakCacheRegressionTest: 'crabcraft.net.crabUtilities.LoginStreakCacheRegressionTest',
     tagCacheRegressionTest: 'crabcraft.net.crabUtilities.tags.TagCacheRegressionTest',
     paperTagServiceRegressionTest: 'crabcraft.net.crabUtilities.tags.PaperTagServiceRegressionTest',
     tagsDialogLifecycleRegressionTest: 'crabcraft.net.crabUtilities.tags.TagsDialogLifecycleRegressionTest',

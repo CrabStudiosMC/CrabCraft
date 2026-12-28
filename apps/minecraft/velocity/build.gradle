@@ -60,8 +60,6 @@ def regressionTests = [
                 'crabcraft.net.crabUtilities.velocity.MetricsFeedRegressionTest',
         eatingAwardScoreRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.awards.EatingAwardScoreRegressionTest',
-        loginStreakCacheSeedRegressionTest:
-                'crabcraft.net.crabUtilities.velocity.LoginStreakCacheSeedRegressionTest',
         nicknameRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.NicknameRegressionTest',
         optionalPluginsRegressionTest:
@@ -106,8 +104,8 @@ def regressionTests = [
                 'crabcraft.net.crabUtilities.velocity.advancements.AdvancementLeaderboardRegressionTest',
         statsParserRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.db.StatsParserRegressionTest',
-        loginStreakLeaderboardEligibilityRegressionTest:
-                'crabcraft.net.crabUtilities.velocity.db.LoginStreakLeaderboardEligibilityRegressionTest',
+        leaderboardEligibilityRegressionTest:
+                'crabcraft.net.crabUtilities.velocity.db.LeaderboardEligibilityRegressionTest',
         updateDownloaderRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.update.UpdateDownloaderRegressionTest',
         punishmentMessagesRegressionTest:

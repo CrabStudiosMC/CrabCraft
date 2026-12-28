@@ -7,7 +7,6 @@ import com.velocitypowered.api.event.connection.LoginEvent;
 import com.velocitypowered.api.event.connection.PluginMessageEvent;
 import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.network.ProtocolVersion;
-import com.velocitypowered.api.scheduler.ScheduledTask;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ServerConnection;
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
@@ -20,7 +19,6 @@ import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -28,8 +26,6 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
-import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 public class ConnectionListener {
@@ -49,7 +45,6 @@ public class ConnectionListener {
     private final Set<UUID> announcedPlayers = ConcurrentHashMap.newKeySet();
     private final Set<UUID> silentJoinPlayers = ConcurrentHashMap.newKeySet();
     private final Set<UUID> nicknameSeeds = ConcurrentHashMap.newKeySet();
-    private final ConcurrentHashMap<UUID, ActiveStreakSession> activeStreakSessions = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, byte[]> jadeHandshakes = new ConcurrentHashMap<>();
 
     public ConnectionListener(CrabUtilitiesVelocity plugin) {
@@ -118,11 +113,7 @@ public class ConnectionListener {
         // cache so backends receive the same database-backed display name.
         ensureNicknameSeed(player);
 
-        // Start tracking cumulative online time for today's streak credit.
-        // The streak itself is only recorded once the player reaches the
-        // configured play-time requirement for the current streak day.
-        startLoginStreakSession(player);
-
+        if (altGroups == null) return;
         UUID playerId = player.getUniqueId();
         plugin.runDatabaseTask("alt-status-check", () -> {
             var altQueryService = plugin.getAltQueryService();
@@ -130,16 +121,7 @@ public class ConnectionListener {
 
             boolean isAlt = altQueryService.isAlt(uuid);
 
-            // Alts only ever hold a one-day streak; clamp any streak the
-            // account built up before it was registered as an alt.
-            if (isAlt) {
-                var streakService = plugin.getLoginStreakService();
-                if (streakService != null) {
-                    streakService.capAltStreak(uuid);
-                }
-            }
-
-            if (altGroups != null && isPlayerActive(playerId)) {
+            if (isPlayerActive(playerId)) {
                 altGroups.sync(player, isAlt);
             }
         });
@@ -208,7 +190,6 @@ public class ConnectionListener {
         Player player = event.getPlayer();
         jadeHandshakes.remove(player.getUniqueId());
         silentJoinPlayers.remove(player.getUniqueId());
-        finishLoginStreakSession(player.getUniqueId());
 
         var settingsService = plugin.getPlayerSettingsService();
         if (settingsService != null) {
@@ -240,17 +221,6 @@ public class ConnectionListener {
         nicknameSeeds.clear();
         silentJoinPlayers.clear();
         plugin.getServer().getChannelRegistrar().unregister(JADE_CLIENT_HANDSHAKE, CLIENT_PROTOCOL);
-        long now = epochSeconds();
-        for (var entry : activeStreakSessions.entrySet()) {
-            UUID playerId = entry.getKey();
-            ActiveStreakSession session = entry.getValue();
-            if (!activeStreakSessions.remove(playerId, session)) continue;
-
-            CreditSegment segment = session.close(now);
-            if (segment != null) {
-                recordLoginStreakPlaytime(session, segment, false);
-            }
-        }
     }
 
     private boolean sendClientProtocol(Player player, ServerConnection connection) {
@@ -266,123 +236,6 @@ public class ConnectionListener {
 
     static byte[] encodeClientProtocol(int protocol) {
         return ByteBuffer.allocate(Integer.BYTES).putInt(protocol).array();
-    }
-
-    private void startLoginStreakSession(Player player) {
-        UUID playerId = player.getUniqueId();
-        long now = epochSeconds();
-        ActiveStreakSession session = new ActiveStreakSession(playerId, now);
-        ActiveStreakSession previous = activeStreakSessions.put(playerId, session);
-        if (previous != null) {
-            CreditSegment previousSegment = previous.close(now);
-            if (previousSegment != null) {
-                recordLoginStreakPlaytime(previous, previousSegment, false);
-            }
-        }
-
-        String uuid = playerId.toString();
-        plugin.runDatabaseTask("login-streak-progress-load", () -> {
-            var streakService = plugin.getLoginStreakService();
-            if (streakService == null) return;
-            var streakPublisher = plugin.getLoginStreakPublisher();
-            if (streakPublisher != null) {
-                seedLoginStreakCache(
-                        () -> streakService.get(uuid),
-                        snapshot -> streakPublisher.publish(
-                                uuid, snapshot, streakService.getResetHourUtc()));
-            }
-
-            var progress = streakService.getQualificationProgress(uuid);
-            if (progress == null) return;
-            if (!isCurrentStreakSession(session) || !isPlayerActive(playerId)) return;
-            scheduleNextQualificationCheck(session, progress);
-        });
-    }
-
-    static void seedLoginStreakCache(
-            Supplier<crabcraft.net.crabUtilities.velocity.db.LoginStreakService.StreakSnapshot> load,
-            Consumer<crabcraft.net.crabUtilities.velocity.db.LoginStreakService.StreakSnapshot> publish) {
-        var snapshot = load.get();
-        if (snapshot != null) publish.accept(snapshot);
-    }
-
-    private void finishLoginStreakSession(UUID playerId) {
-        ActiveStreakSession session = activeStreakSessions.remove(playerId);
-        if (session == null) return;
-
-        CreditSegment segment = session.close(epochSeconds());
-        if (segment != null) {
-            recordLoginStreakPlaytime(session, segment, false);
-        }
-    }
-
-    private void creditActiveLoginStreakSession(ActiveStreakSession session) {
-        UUID playerId = session.playerId;
-        if (!isCurrentStreakSession(session) || !isPlayerActive(playerId)) return;
-
-        CreditSegment segment = session.takeSegment(epochSeconds());
-        if (segment != null) {
-            recordLoginStreakPlaytime(session, segment, true);
-        } else {
-            ScheduledTask retry = plugin.getServer().getScheduler()
-                    .buildTask(plugin, () -> creditActiveLoginStreakSession(session))
-                    .delay(Duration.ofSeconds(1))
-                    .schedule();
-            session.setTask(retry);
-        }
-    }
-
-    private void recordLoginStreakPlaytime(ActiveStreakSession session, CreditSegment segment, boolean reschedule) {
-        var streakService = plugin.getLoginStreakService();
-        if (streakService == null) return;
-
-        var streakPublisher = plugin.getLoginStreakPublisher();
-        UUID playerId = session.playerId;
-        String uuid = playerId.toString();
-        plugin.runDatabaseTask("login-streak-playtime", () -> {
-            var result = streakService.recordPlaytime(uuid, segment.from, segment.to);
-            if (result == null) return;
-            if (result.streakSnapshot != null && streakPublisher != null) {
-                streakPublisher.publish(uuid, result.streakSnapshot, streakService.getResetHourUtc());
-            }
-            if (reschedule && result.progress != null
-                    && isCurrentStreakSession(session)
-                    && isPlayerActive(playerId)) {
-                scheduleNextQualificationCheck(session, result.progress);
-            }
-        });
-    }
-
-    private void scheduleNextQualificationCheck(
-            ActiveStreakSession session,
-            crabcraft.net.crabUtilities.velocity.db.LoginStreakService.QualificationProgress progress) {
-        var streakService = plugin.getLoginStreakService();
-        if (streakService == null) return;
-
-        long now = epochSeconds();
-        long delaySeconds;
-        if (progress.qualified) {
-            delaySeconds = streakService.secondsUntilNextStreakDay(now)
-                    + streakService.getRequiredPlaySeconds();
-        } else {
-            delaySeconds = progress.remainingSeconds() - session.secondsSinceLastCredit(now);
-        }
-
-        Runnable taskBody = () -> creditActiveLoginStreakSession(session);
-        ScheduledTask task = delaySeconds <= 0L
-                ? plugin.getServer().getScheduler().buildTask(plugin, taskBody).schedule()
-                : plugin.getServer().getScheduler().buildTask(plugin, taskBody)
-                        .delay(Duration.ofSeconds(delaySeconds))
-                        .schedule();
-        session.setTask(task);
-    }
-
-    private boolean isCurrentStreakSession(ActiveStreakSession session) {
-        return activeStreakSessions.get(session.playerId) == session;
-    }
-
-    private static long epochSeconds() {
-        return System.currentTimeMillis() / 1000L;
     }
 
     private void handleInitialJoin(Player player, String serverName, boolean visible, boolean firstJoin) {
@@ -638,63 +491,6 @@ public class ConnectionListener {
     private void broadcast(Component message) {
         for (Player p : plugin.getServer().getAllPlayers()) {
             p.sendMessage(message);
-        }
-    }
-
-    private static final class ActiveStreakSession {
-        private final UUID playerId;
-        private long lastCreditedAt;
-        private boolean closed;
-        private ScheduledTask qualificationTask;
-
-        private ActiveStreakSession(UUID playerId, long startedAt) {
-            this.playerId = playerId;
-            this.lastCreditedAt = startedAt;
-        }
-
-        private synchronized CreditSegment takeSegment(long now) {
-            if (closed || now <= lastCreditedAt) return null;
-            long from = lastCreditedAt;
-            lastCreditedAt = now;
-            return new CreditSegment(from, now);
-        }
-
-        private synchronized CreditSegment close(long now) {
-            if (closed) return null;
-            closed = true;
-            if (qualificationTask != null) {
-                qualificationTask.cancel();
-                qualificationTask = null;
-            }
-            if (now <= lastCreditedAt) return null;
-            long from = lastCreditedAt;
-            lastCreditedAt = now;
-            return new CreditSegment(from, now);
-        }
-
-        private synchronized void setTask(ScheduledTask task) {
-            if (closed) {
-                task.cancel();
-                return;
-            }
-            if (qualificationTask != null) {
-                qualificationTask.cancel();
-            }
-            qualificationTask = task;
-        }
-
-        private synchronized long secondsSinceLastCredit(long now) {
-            return Math.max(0L, now - lastCreditedAt);
-        }
-    }
-
-    private static final class CreditSegment {
-        private final long from;
-        private final long to;
-
-        private CreditSegment(long from, long to) {
-            this.from = from;
-            this.to = to;
         }
     }
 }

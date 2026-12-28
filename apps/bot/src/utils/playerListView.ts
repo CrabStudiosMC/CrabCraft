@@ -9,7 +9,6 @@ export interface OnlinePlayer {
   nickname_raw: string | null;
   ping: number | null;
   server: string | null;
-  current_streak: number;
 }
 
 export interface OnlinePlayers {
@@ -24,7 +23,6 @@ interface ApiPlayer {
   nickname_raw?: unknown;
   ping?: unknown;
   server?: unknown;
-  current_streak?: unknown;
 }
 
 interface ApiPlayersResponse {
@@ -277,10 +275,6 @@ function parseOnlinePlayer(raw: unknown): OnlinePlayer | null {
     nickname_raw: typeof player.nickname_raw === "string" ? player.nickname_raw : null,
     ping: typeof player.ping === "number" && Number.isFinite(player.ping) ? player.ping : null,
     server: typeof player.server === "string" && player.server.length > 0 ? player.server : null,
-    current_streak:
-      typeof player.current_streak === "number" && Number.isFinite(player.current_streak)
-        ? player.current_streak
-        : 0,
   };
 }
 

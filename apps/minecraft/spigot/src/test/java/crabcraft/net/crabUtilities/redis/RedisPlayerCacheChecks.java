@@ -1,6 +1,5 @@
 package crabcraft.net.crabUtilities.redis;
 
-import crabcraft.net.crabUtilities.LoginStreakCache;
 import crabcraft.net.crabUtilities.settings.PlayerSettings;
 import crabcraft.net.crabUtilities.settings.PlayerSettingsService;
 import net.kyori.adventure.text.Component;
@@ -35,7 +34,6 @@ final class RedisPlayerCacheChecks {
         var test = new RedisPlayerCacheChecks();
         var plugin = test.plugin(config);
         test.settings(plugin, pool);
-        test.streaks(plugin, pool);
     }
 
     private void settings(Plugin plugin, JedisPool pool) throws Exception {
@@ -85,23 +83,6 @@ final class RedisPlayerCacheChecks {
             service.shutdown();
         }
         check(!service.isLoaded(id), "settings cache lived past shutdown");
-    }
-
-    private void streaks(Plugin plugin, JedisPool pool) throws Exception {
-        var service = new LoginStreakCache(plugin);
-        try (var jedis = pool.getResource()) {
-            String value = "{\"uuid\":\"" + id + "\",\"current_streak\":9,\"last_login_at\":123}";
-            jedis.hset(LoginStreakCache.HASH_KEY, id.toString(), value);
-            service.start();
-            next(main);
-            next(async);
-            check(service.get(id).currentStreak == 9 && service.snapshot().size() == 1,
-                    "missing or unresolved streak shown");
-            service.onPlayerQuit(new PlayerQuitEvent(player, (Component) null, PlayerQuitEvent.QuitReason.DISCONNECTED));
-            check(service.get(id) == null, "quit retained a streak");
-        } finally {
-            service.shutdown();
-        }
     }
 
     private Plugin plugin(YamlConfiguration config) {
