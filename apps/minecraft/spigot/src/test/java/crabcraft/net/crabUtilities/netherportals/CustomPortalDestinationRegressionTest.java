@@ -7,15 +7,20 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import org.bukkit.Axis;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
+import org.bukkit.block.data.Orientable;
 import org.bukkit.entity.Player;
 import org.bukkit.event.world.PortalCreateEvent;
 
 public final class CustomPortalDestinationRegressionTest {
 
     public static void main(String[] args) {
+        nearestPortalUsesOriginalDistanceAndTieOrder();
         normalPortalLinkedToLargePortalUsesLargePortalBottom();
         netherRoofLinkWorksInBothDirections();
         bothAxesAndNegativeCoordinatesUseCompleteBounds();
@@ -28,6 +33,32 @@ public final class CustomPortalDestinationRegressionTest {
         overlappingCollapseRequestsAreDetectable();
         customPortalCreationPublishesPlayerAndAppliesStates();
         cancelledCustomPortalCreationAppliesNothing();
+    }
+
+    private static void nearestPortalUsesOriginalDistanceAndTieOrder() {
+        final AtomicInteger reads = new AtomicInteger();
+        final Orientable axis = proxy(Orientable.class, (p, method, args) -> Axis.X);
+        final Block portal = proxy(Block.class, (p, method, args) -> switch (method.getName()) {
+            case "getType" -> Material.NETHER_PORTAL;
+            case "getBlockData" -> axis;
+            default -> defaultValue(p, method.getName(), method.getReturnType(), args);
+        });
+        final Block air = proxy(Block.class);
+        final World world = proxy(World.class, (p, method, args) -> switch (method.getName()) {
+            case "getMinHeight" -> -64;
+            case "getMaxHeight" -> 320;
+            case "getBlockAt" -> {
+                reads.incrementAndGet();
+                yield (int) args[0] == -3 && (int) args[1] == 40 && (int) args[2] == 7 ? portal : air;
+            }
+            default -> defaultValue(p, method.getName(), method.getReturnType(), args);
+        });
+        check(CustomNetherPortalListener.findNearestPortalBlock(new Location(world, -2, 40.5, 8)) == portal
+                && reads.get() == 1, "tied exit did not prefer the lowest coordinates in one lookup");
+        check(CustomNetherPortalListener.findNearestPortalBlock(new Location(world, -5.5, 37, 4.5)) == portal,
+                "fallback skipped the far corner of the search");
+        check(CustomNetherPortalListener.findNearestPortalBlock(new Location(world, -6.5, 37, 4.5)) == null,
+                "search exceeded the original three-block radius");
     }
 
     private static void normalPortalLinkedToLargePortalUsesLargePortalBottom() {

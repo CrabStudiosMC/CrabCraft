@@ -14,10 +14,13 @@ import org.bukkit.scheduler.BukkitTask;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 /** Check only opted-in players, with one shared task while anyone is watching. */
 public final class CoordinateHudManager implements Listener {
-    private static final String[] DIRECTIONS = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"};
+    private static final Component[] DIRECTIONS = Stream.of("S", "SW", "W", "NW", "N", "NE", "E", "SE")
+            .map(direction -> Component.text(" (" + direction + ")", CrabMessages.MUTED))
+            .toArray(Component[]::new);
     private final CrabUtilities plugin;
     private final Map<Player, Display> viewers = new HashMap<>();
     private BukkitTask task;
@@ -63,18 +66,20 @@ public final class CoordinateHudManager implements Listener {
 
     static final class Display {
         private int x, y, z, direction, idle;
+        private float lastYaw;
         private Component message;
 
         /** Update immediately on movement and refresh the same component once a second while still. */
         Component update(int x, int y, int z, float yaw) {
-            int facing = Math.round(((yaw % 360f + 360f) % 360f) / 45f) % 8;
+            int facing = yaw == lastYaw ? direction : Math.round(((yaw % 360f + 360f) % 360f) / 45f) % 8;
+            lastYaw = yaw;
             if (message == null || this.x != x || this.y != y || this.z != z || direction != facing) {
                 this.x = x;
                 this.y = y;
                 this.z = z;
                 direction = facing;
                 message = Component.text(x + " " + y + " " + z, CrabMessages.TEXT)
-                        .append(Component.text(" (" + DIRECTIONS[facing] + ")", CrabMessages.MUTED));
+                        .append(DIRECTIONS[facing]);
             } else if (++idle < 10) {
                 return null;
             }

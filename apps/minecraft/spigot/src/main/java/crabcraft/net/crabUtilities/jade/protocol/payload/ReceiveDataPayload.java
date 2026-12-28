@@ -31,12 +31,11 @@ public record ReceiveDataPayload(CompoundTag tag) implements LeavesCustomPayload
     );
 
     public static void send(ServerPlayer player, CompoundTag tag, CompoundTag identity) {
-        int originalSize = tag.sizeInBytes();
         CompoundTag response = prepareForSend(tag, identity);
-        if (originalSize > MAX_SIZE && OVERSIZE_WARNING_LOGGED.compareAndSet(false, true)) {
+        if (response != tag && OVERSIZE_WARNING_LOGGED.compareAndSet(false, true)) {
             JadeBootstrap.LOGGER.warn(
                     "Jade response exceeded {} bytes ({}); oversized provider data was removed",
-                    MAX_SIZE, originalSize);
+                    MAX_SIZE, tag.sizeInBytes());
         }
         JadeMessenger.send(player, new ReceiveDataPayload(response));
     }

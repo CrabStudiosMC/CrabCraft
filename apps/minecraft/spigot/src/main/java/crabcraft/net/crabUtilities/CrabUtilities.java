@@ -340,8 +340,13 @@ public final class CrabUtilities extends JavaPlugin {
     }
 
     public void refreshMentionAutocomplete() {
+        if (!Bukkit.isPrimaryThread()) {
+            Bukkit.getScheduler().runTask(this, this::refreshMentionAutocomplete);
+            return;
+        }
+        if (globalChatService != null) globalChatService.invalidateMentions();
         if (mentionAutocompleteListener != null) {
-            mentionAutocompleteListener.refreshAll();
+            mentionAutocompleteListener.queueRefresh();
         }
     }
 

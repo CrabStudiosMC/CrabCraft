@@ -1,8 +1,6 @@
 # Share chat across servers through Redis.
 global-chat:
   enabled: false
-  gork:
-    enabled: true
 
   mentions:
     enabled: true
