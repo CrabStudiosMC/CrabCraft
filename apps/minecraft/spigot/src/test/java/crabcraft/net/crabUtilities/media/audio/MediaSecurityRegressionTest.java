@@ -26,7 +26,7 @@ public final class MediaSecurityRegressionTest {
     verifyPlaylistCompletion();
   }
 
-  private static void verifyPlaylistCompletion() {
+  private static void verifyPlaylistCompletion() throws InterruptedException {
     verifyDecoder(0, 0, 0, false);       // no audio
     verifyDecoder(1920, 1, 1, false);    // one frame before a decoder failure
     verifyDecoder(1921, 0, 1, false);    // truncated final sample
@@ -34,7 +34,8 @@ public final class MediaSecurityRegressionTest {
     verifyDecoder(1920 * 51, 0, 51, true); // more than a full queue
   }
 
-  private static void verifyDecoder(int byteCount, int exitCode, int frames, boolean success) {
+  private static void verifyDecoder(int byteCount, int exitCode, int frames, boolean success)
+      throws InterruptedException {
     Process decoder = new Process() {
       @Override public InputStream getInputStream() { return new ByteArrayInputStream(new byte[byteCount]); }
       @Override public OutputStream getOutputStream() { return OutputStream.nullOutputStream(); }
@@ -45,6 +46,7 @@ public final class MediaSecurityRegressionTest {
     };
     var pcm = new FfmpegPcmStream(decoder);
     try {
+      check(pcm.awaitReady(() -> false) == (frames > 0), "unexpected decoder readiness");
       var supplier = pcm.frames();
       for (int i = 0; i < frames; i++) {
         check(!pcm.endedCleanly(), "playlist can advance before buffered audio is consumed");

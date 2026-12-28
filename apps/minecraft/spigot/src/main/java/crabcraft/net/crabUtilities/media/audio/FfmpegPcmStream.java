@@ -222,12 +222,14 @@ public final class FfmpegPcmStream implements AutoCloseable {
     } finally {
       MediaProcess.stop(downloader);
       if (recording != null) recording.finish(successful && !closed ? count : 0);
-      ready.countDown();
       // Queue EOF after every real frame even when the buffer is full. close() interrupts a blocked put.
       try {
         if (!closed) queue.put(END);
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
+      } finally {
+        // A short or empty stream must expose EOF before waking the playback thread.
+        ready.countDown();
       }
     }
   }
