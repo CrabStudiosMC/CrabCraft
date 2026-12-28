@@ -102,8 +102,7 @@ No live backfill was run during implementation.
 `%crabutilities_tag%` returns the selected icon representation, without surrounding
 spaces. No selection, a disabled definition or a missing local glyph returns
 exactly `""`: no spaces, reset codes or invisible padding. It reads an immutable
-in-memory snapshot, with no database or Redis I/O in the callback. The existing
-`crabutilities` PlaceholderAPI expansion continues to supply streak placeholders.
+in-memory snapshot, with no database or Redis I/O in the callback.
 
 The supported rendering path is Paper Nexo/PlaceholderAPI → TAB-Bridge → proxy
 TAB → NexoProxy → the viewer's resource pack. Verify the same glyph/texture is
@@ -132,7 +131,7 @@ placeholder-refresh-intervals:
 ```
 
 The separator exists only when an icon exists. Rank, AFK, voice, nickname,
-sorting, overhead nametags and streak objective settings remain unchanged.
+sorting and overhead nametag settings remain unchanged.
 Verify `/papi parse me %crabutilities_tag%` and `/btab dump <player>` on staging.
 Check two different owned tags, No tag, colour/font isolation, a disabled tag,
 and viewers on different supported backends.

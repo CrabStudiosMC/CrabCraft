@@ -61,8 +61,7 @@ public final class CrabUtilities extends JavaPlugin {
     private StatsPushTask statsPushTask;
     private UpdateService updateService;
     private AutoCloseable voicechatRegistration;
-    private LoginStreakCache loginStreakCache;
-    private LoginStreakExpansion loginStreakExpansion;
+    private CrabUtilitiesExpansion placeholderExpansion;
     private GlobalChatService globalChatService;
     private GlobalChatListener globalChatListener;
     private PaperChatBridge chatBridge;
@@ -260,11 +259,7 @@ public final class CrabUtilities extends JavaPlugin {
 
         startStatsPushTask();
 
-        // Login streaks: read-only mirror of the Velocity-owned data,
-        // populated via Redis. Soft dependency on PlaceholderAPI — if
-        // it's not loaded, the cache still runs (other features could
-        // consume it) but the placeholder expansion is skipped.
-        startLoginStreakCache();
+        registerPlaceholderExpansion();
 
         // Global chat: on servers where it's enabled, capture/format/sync
         // normal chat across the network over Redis. Disabled servers stay
@@ -405,10 +400,6 @@ public final class CrabUtilities extends JavaPlugin {
         startStatsPushTask();
         messages.add("Stats push restarted with current season, Redis, and interval settings.");
 
-        stopLoginStreakCache();
-        startLoginStreakCache();
-        messages.add("Login streak cache restarted with current Redis settings.");
-
         if (nicknameSync != null) {
             nicknameSync.shutdown();
             nicknameSync.start();
@@ -546,30 +537,18 @@ public final class CrabUtilities extends JavaPlugin {
         }
     }
 
-    private void startLoginStreakCache() {
-        this.loginStreakCache = new LoginStreakCache(this);
-        loginStreakCache.start();
-        Bukkit.getPluginManager().registerEvents(loginStreakCache, this);
-        registerLoginStreakExpansion();
-    }
-
-    private void stopLoginStreakCache() {
-        if (loginStreakExpansion != null) {
-            try { loginStreakExpansion.unregister(); } catch (Throwable ignored) {}
-            loginStreakExpansion = null;
-        }
-        if (loginStreakCache != null) {
-            HandlerList.unregisterAll(loginStreakCache);
-            loginStreakCache.shutdown();
-            loginStreakCache = null;
+    private void unregisterPlaceholderExpansion() {
+        if (placeholderExpansion != null) {
+            try { placeholderExpansion.unregister(); } catch (Throwable ignored) {}
+            placeholderExpansion = null;
         }
     }
 
-    private void registerLoginStreakExpansion() {
+    private void registerPlaceholderExpansion() {
         if (Bukkit.getPluginManager().getPlugin("PlaceholderAPI") != null) {
             try {
-                this.loginStreakExpansion = new LoginStreakExpansion(this, loginStreakCache, afkManager);
-                if (loginStreakExpansion.register()) {
+                this.placeholderExpansion = new CrabUtilitiesExpansion(this, afkManager);
+                if (placeholderExpansion.register()) {
                     getLogger().info("Registered PlaceholderAPI expansion 'crabutilities'");
                 } else {
                     getLogger().warning("PlaceholderAPI expansion registration returned false");
@@ -850,7 +829,7 @@ public final class CrabUtilities extends JavaPlugin {
         }
         // Voice-chat playback must stop before its shared media engine.
         MediaFeature.disable();
-        stopLoginStreakCache();
+        unregisterPlaceholderExpansion();
         if (nicknameSync != null) {
             nicknameSync.shutdown();
             nicknameSync = null;

@@ -56,14 +56,14 @@ services and the shared data layer.
   movement, interaction and more. Every award has its own leaderboard, while
   gold, silver and bronze placements feed the overall crown ranking.
 - **Rich player profiles** bring together seasonal statistics, award positions,
-  advancements, login streaks, linked channels and Minecraft identity.
+  advancements, linked channels and Minecraft identity.
 - **Useful Minecraft tools** include block gradients, pixel-art conversion,
   circle generation, RGB nicknames, stack and XP calculators, enchantment
   planning, beacon planning and Nether portal coordinates.
 - **A live home page** combines current players, community rankings, the server
   address, applications, the map and wiki.
 - **A public API** exposes live network status, online players, seasons,
-  advancements, awards, streaks and leaderboards, with interactive
+  advancements, awards and leaderboards, with interactive
   documentation at [api.crabcraft.net](https://api.crabcraft.net).
 
 Explore [Wrapped](https://www.crabcraft.net/wrapped),
@@ -79,8 +79,8 @@ and Velocity proxy. Some of its more distinctive features are:
   pipeline and Simple Voice Chat;
 - cross-server voice state, global chat, staff chat and synchronised player
   identity;
-- automatic stat collection, award evaluation, medal assignment, advancement
-  tracking and login streaks;
+- automatic stat collection, award evaluation, medal assignment and advancement
+  tracking;
 - per-player controls for phantoms, mentions, private messages and the locator
   bar;
 - Jade and AppleSkin client-protocol integrations, BlueMap sign markers and

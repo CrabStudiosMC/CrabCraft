@@ -65,8 +65,6 @@ tasks.jar {
 def regressionTests = [
         eatingAwardScoreRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.awards.EatingAwardScoreRegressionTest',
-        loginStreakCacheSeedRegressionTest:
-                'crabcraft.net.crabUtilities.velocity.LoginStreakCacheSeedRegressionTest',
         nicknameRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.NicknameRegressionTest',
         vanishBridgeProtocolRegressionTest:
@@ -107,8 +105,8 @@ def regressionTests = [
                 'crabcraft.net.crabUtilities.velocity.awards.AwardHarvestDefinitionsRegressionTest',
         advancementLeaderboardRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.advancements.AdvancementLeaderboardRegressionTest',
-        loginStreakLeaderboardEligibilityRegressionTest:
-                'crabcraft.net.crabUtilities.velocity.db.LoginStreakLeaderboardEligibilityRegressionTest',
+        leaderboardEligibilityRegressionTest:
+                'crabcraft.net.crabUtilities.velocity.db.LeaderboardEligibilityRegressionTest',
         updateDownloaderRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.update.UpdateDownloaderRegressionTest',
         tagServiceRegressionTest:

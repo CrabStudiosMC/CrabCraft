@@ -30,12 +30,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * (optimistic) and publishes a change request on {@link #SET_CHANNEL}, which the
  * proxy persists to Postgres and writes back to the hash.
  *
- * <p>Lifecycle mirrors {@link crabcraft.net.crabUtilities.LoginStreakCache}: a
- * {@link JedisPool} with a 2s timeout, an async HGET on join, and eviction on
- * quit. If Redis is unavailable the cache still serves the session from memory
- * and absent records fall back to {@link PlayerSettings#DEFAULTS} (phantoms OFF,
- * mention pings on, messages accepted, locator bar off), which are the safe
- * defaults.
+ * <p>The cache uses a {@link JedisPool} with a 2s timeout, an async HGET on
+ * join and eviction on quit. If Redis is unavailable, the cache serves the
+ * session from memory. Missing records fall back to {@link PlayerSettings#DEFAULTS}
+ * (phantoms OFF, mention pings on, messages accepted, locator bar off).
  */
 public class PlayerSettingsService implements Listener {
 
@@ -322,8 +320,7 @@ public class PlayerSettingsService implements Listener {
 
     /**
      * Persistent subscription to {@link #UPDATE_CHANNEL}, reconnecting with
-     * backoff for transient Redis outages. Mirrors
-     * {@link crabcraft.net.crabUtilities.LoginStreakCache}.
+     * backoff for transient Redis outages.
      */
     private final class SubscriberThread extends Thread {
         volatile boolean cancelled = false;

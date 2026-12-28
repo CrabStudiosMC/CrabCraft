@@ -16,7 +16,6 @@ interface PlayerProps {
     gold: number;
     silver: number;
     bronze: number;
-    currentStreak: number;
     found: boolean;
     role: string;
     joinedSeason: string | null;
@@ -48,9 +47,8 @@ export default function PlayerStatsPage(props: PlayerProps) {
         );
     }
 
-    const { nickname, nicknamePlain, nicknameRaw, uuid, rank, points, gold, silver, bronze, currentStreak, role, joinedSeason, detailedStats, awardsById, localization, awardUnits, profile, advancements: advancementsData } = props;
-    const showStreak = currentStreak >= 3;
-    const hasMeta = showStreak || rank > 0 || joinedSeason;
+    const { nickname, nicknamePlain, nicknameRaw, uuid, rank, points, gold, silver, bronze, role, joinedSeason, detailedStats, awardsById, localization, awardUnits, profile, advancements: advancementsData } = props;
+    const hasMeta = rank > 0 || joinedSeason;
     // Show the real username under a nickname that spells something else
     // (a recolored username needs no repeat).
     const plainNick = nicknameRaw
@@ -118,32 +116,6 @@ export default function PlayerStatsPage(props: PlayerProps) {
                                 )}
                                 {hasMeta && (
                                 <p className="text-white/70 text-sm mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                    {showStreak && (
-                                        <>
-                                            <span
-                                                className="group relative inline-flex items-center gap-1 drop-shadow-[0_0_8px_rgba(255,255,255,0.35)]"
-                                                tabIndex={0}
-                                                aria-label={`${currentStreak} day streak`}
-                                            >
-                                                <img
-                                                    src="/icons/fire-minecraft.gif"
-                                                    alt=""
-                                                    aria-hidden="true"
-                                                    className="h-4 w-4 rounded-full object-cover"
-                                                />
-                                                <span className="font-bold leading-none text-white">
-                                                    {currentStreak}
-                                                </span>
-                                                <span className="absolute left-1/2 top-full mt-2 -translate-x-1/2 opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus:opacity-100 group-focus:visible transition-all duration-200 z-50 whitespace-nowrap pointer-events-none">
-                                                    <span className="absolute left-1/2 -top-1.5 h-3 w-3 -translate-x-1/2 rotate-45 bg-paper-2 dark:bg-[#2a221b] border-l border-t border-gray-200 dark:border-[#3d3028]" />
-                                                    <span className="relative block px-2.5 py-1.5 bg-paper-2 dark:bg-[#2a221b] rounded-lg shadow-lg border border-gray-200 dark:border-[#3d3028] text-xs font-bold text-gray-700 dark:text-gray-200">
-                                                        {currentStreak} day streak
-                                                    </span>
-                                                </span>
-                                            </span>
-                                            {(rank > 0 || joinedSeason) && <span className="text-white/30">·</span>}
-                                        </>
-                                    )}
                                     {rank > 0 && <span>Rank #{rank}</span>}
                                     {rank > 0 && joinedSeason && <span className="text-white/30">·</span>}
                                     {joinedSeason && <span>Season {joinedSeason}</span>}

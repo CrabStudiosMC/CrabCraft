@@ -81,14 +81,6 @@ database:
   username: "crabcraft"
   password: ""
 
-# All-time login streaks. A "day" is a fixed 24h window rolling over at
-# reset-hour-utc:00 UTC; a player must be online required-play-minutes total
-# (across sessions) within that day to earn +1. One missed day is forgiven;
-# two in a row resets the streak to 1.
-login-streaks:
-  reset-hour-utc: 6
-  required-play-minutes: 10
-
 auto-update:
   enabled: true
   check-interval-hours: 6

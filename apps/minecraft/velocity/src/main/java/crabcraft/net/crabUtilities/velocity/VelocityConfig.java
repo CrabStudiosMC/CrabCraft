@@ -1,6 +1,5 @@
 package crabcraft.net.crabUtilities.velocity;
 
-import crabcraft.net.crabUtilities.velocity.db.LoginStreakService;
 import org.slf4j.Logger;
 import org.spongepowered.configurate.ConfigurationNode;
 import org.spongepowered.configurate.yaml.NodeStyle;
@@ -74,8 +73,6 @@ public class VelocityConfig {
     private final String updateGithubToken;
     private final boolean voicechatCrossServerEnabled;
     private final long voicechatPlayerHomeTtlSeconds;
-    private final int loginStreakResetHourUtc;
-    private final int loginStreakRequiredPlaySeconds;
 
     private VelocityConfig(String redisHost, int redisPort, String redisPassword,
                            String redisChannel, String redisPunishmentStream,
@@ -103,9 +100,7 @@ public class VelocityConfig {
                            boolean updateIncludePrereleases,
                            String updateGithubRepo, String updateGithubToken,
                            boolean voicechatCrossServerEnabled,
-                           long voicechatPlayerHomeTtlSeconds,
-                           int loginStreakResetHourUtc,
-                           int loginStreakRequiredPlaySeconds) {
+                           long voicechatPlayerHomeTtlSeconds) {
         this.redisHost = redisHost;
         this.redisPort = redisPort;
         this.redisPassword = redisPassword;
@@ -150,8 +145,6 @@ public class VelocityConfig {
         this.updateGithubToken = updateGithubToken;
         this.voicechatCrossServerEnabled = voicechatCrossServerEnabled;
         this.voicechatPlayerHomeTtlSeconds = voicechatPlayerHomeTtlSeconds;
-        this.loginStreakResetHourUtc = loginStreakResetHourUtc;
-        this.loginStreakRequiredPlaySeconds = loginStreakRequiredPlaySeconds;
     }
 
     public static VelocityConfig load(Path dataDirectory, Logger logger) {
@@ -181,10 +174,7 @@ public class VelocityConfig {
                             .build()
                             .load();
                     root.mergeFrom(defaults);
-                    // Older configs carried login-streaks.buffer-hours (now replaced
-                    // by reset-hour-utc); mergeFrom adds the new key but never prunes
-                    // the old one, so drop it explicitly to avoid a dead setting.
-                    root.node("login-streaks").removeChild("buffer-hours");
+                    root.removeChild("login-streaks");
                     root.removeChild("restricted-area");
                     loader.save(root);
                 }
@@ -291,11 +281,6 @@ public class VelocityConfig {
             boolean vcEnabled = voicechat.node("enabled").getBoolean(true);
             long vcHomeTtl = voicechat.node("player-home-ttl-seconds").getLong(300L);
 
-            int streakResetHour = root.node("login-streaks", "reset-hour-utc")
-                    .getInt(LoginStreakService.DEFAULT_RESET_HOUR_UTC);
-            int streakRequiredMinutes = root.node("login-streaks", "required-play-minutes")
-                    .getInt(LoginStreakService.DEFAULT_REQUIRED_PLAY_MINUTES);
-
             return new VelocityConfig(host, port, password, channel,
                     punishmentStream, punishmentWatchIntervalSeconds, format,
                     staffChatDiscordWebhookUrl, staffChatDiscordAvatarUrl,
@@ -309,8 +294,7 @@ public class VelocityConfig {
                     discordLeaveFormat, discordSwapFormat, discordFirstJoinFormat,
                     dbUrl, dbUsername, dbPassword,
                     updateEnabled, updateInterval, updateIncludePre, updateRepo, updateToken,
-                    vcEnabled, vcHomeTtl, streakResetHour,
-                    LoginStreakService.minutesToSeconds(streakRequiredMinutes));
+                    vcEnabled, vcHomeTtl);
         } catch (IOException e) {
             logger.error("Failed to load config, using defaults", e);
             return new VelocityConfig("localhost", 6379, "", "crabutilities:staffchat",
@@ -327,8 +311,7 @@ public class VelocityConfig {
                     "{name} joined the game for the first time!",
                     "jdbc:postgresql://localhost:5432/crabcraft", "crabcraft", "",
                     true, 6L, false, "CrabCraftMC/CrabCraft", "",
-                    true, 300L, LoginStreakService.DEFAULT_RESET_HOUR_UTC,
-                    LoginStreakService.minutesToSeconds(LoginStreakService.DEFAULT_REQUIRED_PLAY_MINUTES));
+                    true, 300L);
         }
     }
 
@@ -376,6 +359,4 @@ public class VelocityConfig {
     public String getUpdateGithubToken() { return updateGithubToken; }
     public boolean isVoicechatCrossServerEnabled() { return voicechatCrossServerEnabled; }
     public long getVoicechatPlayerHomeTtlSeconds() { return voicechatPlayerHomeTtlSeconds; }
-    public int getLoginStreakResetHourUtc() { return loginStreakResetHourUtc; }
-    public int getLoginStreakRequiredPlaySeconds() { return loginStreakRequiredPlaySeconds; }
 }

@@ -441,60 +441,6 @@ export const halloweenPlayerProgress = pgTable("halloween_player_progress", {
   primaryKey({ columns: [table.event_id, table.minecraft_uuid] }),
 ]);
 
-// ── player_login_streaks ───────────────────────────────────────
-// All-time login streaks per Minecraft account. Updated by the
-// Velocity proxy after a player has been online long enough to qualify
-// for the streak day. A "day" is a fixed 24-hour window rolling over at
-// a configured hour (06:00 UTC by default). A qualified day adds +1; a
-// single missed day is forgiven (streak holds, no point); two missed
-// days in a row reset it to 1. Alt accounts (rows in `player_alts`)
-// are capped at a one-day streak and excluded from the leaderboard.
-export const playerLoginStreaks = pgTable(
-  "player_login_streaks",
-  {
-    minecraft_uuid: text("minecraft_uuid").primaryKey(),
-    current_streak: integer("current_streak").notNull().default(0),
-    longest_streak: integer("longest_streak").notNull().default(0),
-    last_login_at: integer("last_login_at")
-      .notNull()
-      .$defaultFn(() => Math.floor(Date.now() / 1000)),
-    streak_started_at: integer("streak_started_at")
-      .notNull()
-      .$defaultFn(() => Math.floor(Date.now() / 1000)),
-    updated_at: integer("updated_at")
-      .notNull()
-      .$defaultFn(() => Math.floor(Date.now() / 1000)),
-  },
-  (table) => [
-    index("pls_current_streak_idx").on(table.current_streak),
-    index("pls_longest_streak_idx").on(table.longest_streak),
-  ],
-);
-
-// ── player_login_streak_progress ────────────────────────────────
-// Cumulative online seconds toward qualifying for a login streak day.
-// The Velocity proxy records each session segment here and only updates
-// player_login_streaks when accumulated_seconds reaches the configured
-// daily requirement.
-export const playerLoginStreakProgress = pgTable(
-  "player_login_streak_progress",
-  {
-    minecraft_uuid: text("minecraft_uuid").notNull(),
-    streak_day: bigint("streak_day", { mode: "number" }).notNull(),
-    accumulated_seconds: integer("accumulated_seconds").notNull().default(0),
-    qualified_at: integer("qualified_at"),
-    updated_at: integer("updated_at")
-      .notNull()
-      .$defaultFn(() => Math.floor(Date.now() / 1000)),
-  },
-  (table) => [
-    primaryKey({
-      name: "player_login_streak_progress_minecraft_uuid_streak_day_pk",
-      columns: [table.minecraft_uuid, table.streak_day],
-    }),
-  ],
-);
-
 // ── starboard_posts ────────────────────────────────────────────
 // Every Discord message reposted to the starboard. Used to dedupe
 // across bot restarts and to power per-user starboard queries

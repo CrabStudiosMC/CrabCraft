@@ -5,7 +5,7 @@ Moderators can use these Discord commands:
 - `/leaderboard exclude user:<member>` hides the user's linked player from public awards and the global awards leaderboard across all seasons.
 - `/leaderboard include user:<member>` restores their eligibility. The usual membership, activity and alt-account rules still apply.
 
-The switch covers award leaders, individual award leaderboards, the global crown leaderboard and a player's public award holdings. It applies to the website and the public API used by the Discord leaderboard. It does not delete scores or stop tracking new progress. Other player profile information, advancements and login streaks are unaffected.
+The switch covers award leaders, individual award leaderboards, the global crown leaderboard and a player's public award holdings. It applies to the website and the public API used by the Discord leaderboard. It does not delete scores or stop tracking new progress. Other player profile information and advancements are unaffected.
 
 The commands require the configured moderator role, check it at execution time and reply privately. The setting belongs to the registered Discord player record, so it survives Minecraft account relinking and membership synchronisation. Unregistered users are rejected.
 

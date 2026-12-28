@@ -63,6 +63,5 @@ function player(username: string, server: string) {
     nickname_raw: null,
     ping: 42,
     server,
-    current_streak: 0,
   };
 }
