@@ -8,7 +8,6 @@ import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.messages.ChannelRegistrar;
 import com.zaxxer.hikari.HikariDataSource;
 import crabcraft.net.crabUtilities.velocity.db.AltQueryService;
-import crabcraft.net.crabUtilities.velocity.litebans.LiteBansInfractionService;
 import org.slf4j.Logger;
 import org.slf4j.helpers.NOPLogger;
 
@@ -19,16 +18,14 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.UUID;
 
-/** Simulates Velocity's reflective plugin construction without either optional API. */
+/** Simulates Velocity's reflective plugin construction without the optional LuckPerms API. */
 final class OptionalPluginsRegressionTest {
 
     public static void main(String[] args) throws Exception {
         requireAbsent("net.luckperms.api.LuckPerms");
-        requireAbsent("litebans.api.Events$Listener");
         verifyLifecycle(false);
         // A plugin can have a descriptor but fail to load its API.
         verifyLifecycle(true);
-        verifyUnavailablePunishments();
         verifyFailedAltQuery();
     }
 
@@ -52,20 +49,8 @@ final class OptionalPluginsRegressionTest {
         // Velocity inspects all listener methods, including generated lambdas.
         ConnectionListener.class.getDeclaredMethods();
         ConnectionListener listener = new ConnectionListener(plugin);
-        // An unavailable LiteBans integration must never reach Redis setup.
-        plugin.startPunishmentPublisher(null);
         listener.shutdown();
         plugin.onProxyShutdown(new ProxyShutdownEvent());
-    }
-
-    private static void verifyUnavailablePunishments() throws SQLException {
-        var service = new LiteBansInfractionService(NOPLogger.NOP_LOGGER);
-        try {
-            service.getAllActivePunishedUuids();
-            throw new AssertionError("Missing LiteBans returned a successful punishment lookup");
-        } catch (LiteBansInfractionService.LiteBansUnavailableException expected) {
-            // The HTTP handlers translate this exception to 503.
-        }
     }
 
     private static void verifyFailedAltQuery() {

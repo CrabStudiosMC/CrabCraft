@@ -23,6 +23,8 @@ import crabcraft.net.crabUtilities.heads.PersistentHeadsListener;
 import crabcraft.net.crabUtilities.heads.PlayerHeadDropsListener;
 import crabcraft.net.crabUtilities.jade.JadeBootstrap;
 import crabcraft.net.crabUtilities.moderation.ModerationToolsManager;
+import crabcraft.net.crabUtilities.moderation.PunishmentDialog;
+import crabcraft.net.crabUtilities.moderation.PunishmentEdit;
 import crabcraft.net.crabUtilities.netherportals.CustomNetherPortalListener;
 import crabcraft.net.crabUtilities.recipes.UnlockAllRecipesManager;
 import crabcraft.net.crabUtilities.restrictedarea.RestrictedAreaListener;
@@ -61,13 +63,14 @@ public final class CrabUtilities extends JavaPlugin {
 
     private Plugin essentials; // Optional: present when EssentialsX is installed
     private StatsPushTask statsPushTask;
+    private PaperMetrics metrics;
     private UpdateService updateService;
     private AutoCloseable voicechatRegistration;
     private LoginStreakCache loginStreakCache;
     private LoginStreakExpansion loginStreakExpansion;
     private GlobalChatService globalChatService;
     private GlobalChatListener globalChatListener;
-    private PaperChatBridge chatBridge;
+    private volatile PaperChatBridge chatBridge;
     private MentionAutocompleteListener mentionAutocompleteListener;
     private PlayerSettingsService playerSettingsService;
     private PhantomManager phantomManager;
@@ -257,8 +260,12 @@ public final class CrabUtilities extends JavaPlugin {
         // them across the network.
         this.chatBridge = new PaperChatBridge(this, afkManager::recordActivity);
         chatBridge.start();
+        getServer().getMessenger().registerIncomingPluginChannel(
+                this, PunishmentEdit.CHANNEL, new PunishmentDialog(this));
+        getServer().getMessenger().registerOutgoingPluginChannel(this, PunishmentEdit.CHANNEL);
 
         startStatsPushTask();
+        reloadMetrics();
 
         // Login streaks: read-only mirror of the Velocity-owned data,
         // populated via Redis. Soft dependency on PlaceholderAPI — if
@@ -318,6 +325,11 @@ public final class CrabUtilities extends JavaPlugin {
         }
 
         getLogger().info("CrabUtilities enabled. EssentialsX present: " + (essentials != null));
+    }
+
+    public boolean canSpeak(java.util.UUID playerId) {
+        PaperChatBridge bridge = chatBridge;
+        return bridge != null && bridge.canSpeak(playerId);
     }
 
     public boolean isVanished(org.bukkit.entity.Player player) {
@@ -403,6 +415,7 @@ public final class CrabUtilities extends JavaPlugin {
     private void reloadCoreRuntime(List<String> messages) {
         stopStatsPushTask();
         startStatsPushTask();
+        reloadMetrics();
         messages.add("Stats push restarted with current season, Redis, and interval settings.");
 
         stopLoginStreakCache();
@@ -532,6 +545,12 @@ public final class CrabUtilities extends JavaPlugin {
         if (updateService != null && getConfig().getBoolean("auto-update.enabled", true)) {
             updateService.start();
         }
+    }
+
+    private void reloadMetrics() {
+        if (metrics != null) metrics.close();
+        String server = getConfig().getString("metrics.server", "").trim();
+        metrics = server.isEmpty() ? null : new PaperMetrics(this, afkManager, server);
     }
 
     private void startStatsPushTask() {
@@ -820,6 +839,7 @@ public final class CrabUtilities extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (metrics != null) metrics.close();
         if (inventoryInspectionManager != null) {
             inventoryInspectionManager.shutdown();
             inventoryInspectionManager = null;

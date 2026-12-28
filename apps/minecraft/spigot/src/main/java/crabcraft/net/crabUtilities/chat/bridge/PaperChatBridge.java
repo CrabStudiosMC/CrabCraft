@@ -2,6 +2,7 @@ package crabcraft.net.crabUtilities.chat.bridge;
 
 import crabcraft.net.crabUtilities.CrabUtilities;
 import crabcraft.net.crabUtilities.chatbridge.ChatBridgeProtocol;
+import crabcraft.net.crabUtilities.moderation.ModerationMessages;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -16,6 +17,9 @@ import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.messaging.PluginMessageListener;
 
+import java.time.Instant;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -33,6 +37,7 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
     private final CrabUtilities plugin;
     private final Consumer<Player> activityRecorder;
     private final Set<UUID> staffChatDisabled = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, ChatBridgeProtocol.Packet> muteStates = new ConcurrentHashMap<>();
 
     public PaperChatBridge(CrabUtilities plugin, Consumer<Player> activityRecorder) {
         this.plugin = plugin;
@@ -54,10 +59,57 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
         plugin.getServer().getMessenger().unregisterOutgoingPluginChannel(
                 plugin, ChatBridgeProtocol.CHANNEL);
         staffChatDisabled.clear();
+        muteStates.clear();
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onChat(AsyncChatEvent event) {
+        if (denyMutedSender(event.getPlayer(), null)) event.setCancelled(true);
+    }
+
+    public boolean canSpeak(UUID playerId) {
+        return allowsSpeech(muteStates.get(playerId));
+    }
+
+    private static boolean allowsSpeech(ChatBridgeProtocol.Packet state) {
+        // A new connection must receive its first proxy snapshot before transmitting.
+        return state != null && (!state.enabled()
+                || state.expiresAt() != null && state.expiresAt() <= Instant.now().getEpochSecond());
+    }
+
+    private boolean denyMutedSender(Player player, String command) {
+        var state = muteStates.get(player.getUniqueId());
+        if (allowsSpeech(state)) return false;
+        if (command != null && !isChatCommand(command)) return false;
+
+        if (state == null) {
+            // Never treat a missing join packet as permission to chat. Request a fresh
+            // snapshot through this player's own backend connection.
+            sendToProxy(player, ChatBridgeProtocol.muteRequest(), false);
+            player.sendMessage(Component.text("Chat is still connecting. Please try again.", NamedTextColor.RED));
+        } else {
+            player.sendMessage(ModerationMessages.muted(state.content(), state.expiresAt()));
+        }
+        return true;
+    }
+
+    private static boolean isChatCommand(String input) {
+        int end = 1;
+        while (end < input.length() && !Character.isWhitespace(input.charAt(end))) end++;
+        String label = input.substring(1, end).toLowerCase(Locale.ROOT);
+        if (ChatCommandParser.isChatLabel(label)) return true;
+        // Resolve installed plugin aliases (e.g. Essentials' /pm) without
+        // capturing short aliases belonging to unrelated commands.
+        var command = Bukkit.getPluginCommand(label);
+        return command != null && ChatCommandParser.isChatLabel(command.getName());
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onCommand(PlayerCommandPreprocessEvent event) {
+        if (denyMutedSender(event.getPlayer(), event.getMessage())) {
+            event.setCancelled(true);
+            return;
+        }
         ChatCommandParser.Parsed command = ChatCommandParser.parse(event.getMessage());
         if (!command.recognised()) return;
 
@@ -119,6 +171,7 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         staffChatDisabled.remove(event.getPlayer().getUniqueId());
+        muteStates.remove(event.getPlayer().getUniqueId());
     }
 
     @Override
@@ -141,6 +194,7 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
 
         switch (packet.type()) {
             case DELIVERY -> deliver(carrier, packet.content());
+            case MUTE_STATE -> muteStates.put(playerId, packet);
             case STAFF_STATE -> {
                 if (packet.enabled()) {
                     staffChatDisabled.remove(playerId);
@@ -168,6 +222,10 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
     }
 
     private void sendToProxy(Player player, byte[] payload) {
+        sendToProxy(player, payload, true);
+    }
+
+    private void sendToProxy(Player player, byte[] payload, boolean recordActivity) {
         runOnMain(() -> {
             if (!player.isOnline()) return;
             try {
@@ -178,7 +236,7 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
                         "Network chat is temporarily unavailable.", NamedTextColor.RED));
                 return;
             }
-            activityRecorder.accept(player);
+            if (recordActivity) activityRecorder.accept(player);
         });
     }
 

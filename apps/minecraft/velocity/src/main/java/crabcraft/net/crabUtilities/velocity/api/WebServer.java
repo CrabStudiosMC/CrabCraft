@@ -29,6 +29,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.regex.Pattern;
 
 public class WebServer {
@@ -94,7 +95,7 @@ public class WebServer {
             + "{\"name\":\"Server\",\"description\":\"Proxy server status, backend servers, and online player information. These endpoints return live data from the running proxy.\"},"
             + "{\"name\":\"Chat\",\"description\":\"A read-only, moderated stream of normal in-game chat for public website displays.\"},"
             + "{\"name\":\"Players\",\"description\":\"Player-specific data including online status, award scores, and advancement progress. Use a Minecraft UUID to look up a specific player.\"},"
-            + "{\"name\":\"Punishments\",\"description\":\"Punishment-state checks backed by LiteBans.\"},"
+            + "{\"name\":\"Punishments\",\"description\":\"Punishment-state checks.\"},"
             + "{\"name\":\"Awards\",\"description\":\"Awards are competitive stat-tracking categories (e.g. distance walked, mobs killed, items crafted). Each award has a leaderboard. Players earn gold, silver, and bronze medals for placing in the top 3. The crown leaderboard ranks players by their total medal points.\"},"
             + "{\"name\":\"Advancements\",\"description\":\"Minecraft advancements (achievements) tracked per player per season. The leaderboard ranks players by how many advancements they have completed.\"},"
             + "{\"name\":\"Streaks\",\"description\":\"All-time login streaks. A streak counts the days a player is online long enough to qualify, where a day is a fixed 24-hour window rolling over at 06:00 UTC. A qualified day adds +1; a single missed day is forgiven (the streak holds but earns no point); missing two days in a row resets the streak to 1. Alt accounts are capped at a one-day streak and excluded from the leaderboard.\"}"
@@ -346,7 +347,7 @@ public class WebServer {
             + "\"get\":{"
             + "\"tags\":[\"Players\"],"
             + "\"summary\":\"Player punishment history\","
-            + "\"description\":\"Returns sanitized public LiteBans history for a player, combining bans, mutes, warnings, and kicks. IP data is never exposed. Results are newest-first and capped by the `limit` query parameter.\","
+            + "\"description\":\"Returns sanitized public punishment history for a player, combining bans, mutes, warnings, and kicks. IP data is never exposed. Results are newest-first and capped by the `limit` query parameter.\","
             + "\"operationId\":\"getPlayerInfractions\","
             + "\"parameters\":["
             + "{\"name\":\"uuid\",\"in\":\"path\",\"required\":true,\"schema\":{\"type\":\"string\"},\"description\":\"Minecraft player UUID, with or without dashes\"},"
@@ -371,8 +372,8 @@ public class WebServer {
             + "}}}"
             + "}}}}},"
             + "\"400\":{\"description\":\"UUID format is invalid. Must be a standard UUID with dashes.\",\"content\":{\"application/json\":{\"schema\":" + ERROR_SCHEMA + "}}},"
-            + "\"500\":{\"description\":\"LiteBans query failed\",\"content\":{\"application/json\":{\"schema\":" + ERROR_SCHEMA + "}}},"
-            + "\"503\":{\"description\":\"LiteBans is not available on this proxy\",\"content\":{\"application/json\":{\"schema\":" + ERROR_SCHEMA + "}}},"
+            + "\"500\":{\"description\":\"Punishment query failed\",\"content\":{\"application/json\":{\"schema\":" + ERROR_SCHEMA + "}}},"
+            + "\"503\":{\"description\":\"Punishment service unavailable\",\"content\":{\"application/json\":{\"schema\":" + ERROR_SCHEMA + "}}},"
             + COMMON_ERRORS
             + "}"
             + "}"
@@ -382,7 +383,7 @@ public class WebServer {
             + "\"post\":{"
             + "\"tags\":[\"Punishments\"],"
             + "\"summary\":\"Active ban or mute lookup\","
-            + "\"description\":\"Returns the submitted Minecraft UUIDs that currently have an active LiteBans ban or mute. Warning and kick records are ignored. The endpoint accepts at most 1000 UUIDs per request and does not expose a global punishment list.\","
+            + "\"description\":\"Returns the submitted Minecraft UUIDs that currently have an active ban or mute. Warning and kick records are ignored. The endpoint accepts at most 1000 UUIDs per request and does not expose a global punishment list.\","
             + "\"operationId\":\"getActivePunishments\","
             + "\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"required\":[\"uuids\"],\"properties\":{"
             + "\"uuids\":{\"type\":\"array\",\"maxItems\":1000,\"items\":{\"type\":\"string\",\"description\":\"Minecraft player UUID, with or without dashes\"}}"
@@ -396,8 +397,8 @@ public class WebServer {
             + "\"400\":{\"description\":\"Request body or UUID format is invalid\",\"content\":{\"application/json\":{\"schema\":" + ERROR_SCHEMA + "}}},"
             + "\"405\":{\"description\":\"Method not allowed\",\"content\":{\"application/json\":{\"schema\":" + ERROR_SCHEMA + "}}},"
             + "\"429\":{\"description\":\"Rate limit exceeded\",\"content\":{\"application/json\":{\"schema\":" + ERROR_SCHEMA + "}}},"
-            + "\"500\":{\"description\":\"LiteBans query failed\",\"content\":{\"application/json\":{\"schema\":" + ERROR_SCHEMA + "}}},"
-            + "\"503\":{\"description\":\"LiteBans is not available on this proxy\",\"content\":{\"application/json\":{\"schema\":" + ERROR_SCHEMA + "}}}"
+            + "\"500\":{\"description\":\"Punishment query failed\",\"content\":{\"application/json\":{\"schema\":" + ERROR_SCHEMA + "}}},"
+            + "\"503\":{\"description\":\"Punishment service unavailable\",\"content\":{\"application/json\":{\"schema\":" + ERROR_SCHEMA + "}}}"
             + "}"
             + "}"
             + "},"
@@ -829,8 +830,34 @@ public class WebServer {
         return null;
     }
 
-    private void registerRateLimitedGet(String path, HttpHandler handler) {
+    private final LongAdder requests = new LongAdder();
+    private final LongAdder errors = new LongAdder();
+    private final LongAdder requestNanos = new LongAdder();
+
+    public long requestCount() { return requests.sum(); }
+    public long errorCount() { return errors.sum(); }
+    public double requestSeconds() { return requestNanos.sum() / 1e9; }
+
+    private void registerContext(String path, HttpHandler handler) {
+        if (plugin.getConfig().getMetricsPort() == 0) {
+            httpServer.createContext(path, handler);
+            return;
+        }
         httpServer.createContext(path, exchange -> {
+            long start = System.nanoTime();
+            try {
+                handler.handle(exchange);
+            } finally {
+                requestNanos.add(System.nanoTime() - start);
+                requests.increment();
+                int status = exchange.getResponseCode();
+                if (status < 0 || status >= 500) errors.increment();
+            }
+        });
+    }
+
+    private void registerRateLimitedGet(String path, HttpHandler handler) {
+        registerContext(path, exchange -> {
             if (!"GET".equals(exchange.getRequestMethod())) {
                 sendError(exchange, 405, "method not allowed");
                 return;
@@ -856,7 +883,7 @@ public class WebServer {
             httpExecutor = createHttpExecutor(publicChatConnections);
             httpServer.setExecutor(httpExecutor);
 
-            httpServer.createContext("/", exchange -> {
+            registerContext("/", exchange -> {
                 if (!"GET".equals(exchange.getRequestMethod())) {
                     sendError(exchange, 405, "method not allowed");
                     return;
@@ -874,7 +901,7 @@ public class WebServer {
                 }
             });
 
-            httpServer.createContext("/openapi.json", exchange -> {
+            registerContext("/openapi.json", exchange -> {
                 if (!"GET".equals(exchange.getRequestMethod())) {
                     sendError(exchange, 405, "method not allowed");
                     return;
@@ -934,7 +961,7 @@ public class WebServer {
                 sendJson(exchange, GSON.toJson(response));
             });
 
-            httpServer.createContext("/punishments/active", exchange -> {
+            registerContext("/punishments/active", exchange -> {
                 if (!"POST".equals(exchange.getRequestMethod())) {
                     sendError(exchange, 405, "method not allowed");
                     return;
@@ -983,19 +1010,19 @@ public class WebServer {
                     uuids.add(uuid);
                 }
 
-                var service = plugin.getLiteBansInfractionService();
+                var service = plugin.getModeration();
                 if (service == null) {
-                    sendError(exchange, 503, "litebans service unavailable");
+                    sendError(exchange, 503, "punishment service unavailable");
                     return;
                 }
-                try {
-                    sendJson(exchange, GSON.toJson(service.getActivePunishmentsJson(uuids)));
-                } catch (crabcraft.net.crabUtilities.velocity.litebans.LiteBansInfractionService.LiteBansUnavailableException e) {
-                    sendError(exchange, 503, "litebans is not available");
-                } catch (SQLException e) {
-                    plugin.getLogger().warn("Failed to query active LiteBans punishments", e);
-                    sendError(exchange, 500, "failed to query active litebans punishments");
+                JsonArray active = new JsonArray();
+                for (String uuid : uuids) {
+                    if (service.isPunished(UUID.fromString(uuid))) active.add(uuid);
                 }
+                JsonObject result = new JsonObject();
+                result.addProperty("count", active.size());
+                result.add("punished_uuids", active);
+                sendJson(exchange, GSON.toJson(result));
             });
 
             registerRateLimitedGet("/awards/crowns", exchange -> {
@@ -1124,18 +1151,16 @@ public class WebServer {
                             return;
                         }
                     }
-                    var service = plugin.getLiteBansInfractionService();
+                    var service = plugin.getModeration();
                     if (service == null) {
-                        sendError(exchange, 503, "litebans service unavailable");
+                        sendError(exchange, 503, "punishment service unavailable");
                         return;
                     }
                     try {
-                        sendJson(exchange, GSON.toJson(service.getInfractionsJson(uuid, limit)));
-                    } catch (crabcraft.net.crabUtilities.velocity.litebans.LiteBansInfractionService.LiteBansUnavailableException e) {
-                        sendError(exchange, 503, "litebans is not available");
+                        sendJson(exchange, GSON.toJson(service.repository().getInfractionsJson(uuid, limit)));
                     } catch (SQLException e) {
-                        plugin.getLogger().warn("Failed to query LiteBans infractions for {}", uuid, e);
-                        sendError(exchange, 500, "failed to query litebans infractions");
+                        plugin.getLogger().warn("Failed to query infractions for {}", uuid, e);
+                        sendError(exchange, 500, "failed to query infractions");
                     }
                     return;
                 }

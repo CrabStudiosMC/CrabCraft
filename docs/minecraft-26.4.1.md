@@ -266,8 +266,8 @@ with `./gradlew :spigot:blockItemsRegressionTest -PwriteBlockItems`.
   successor. An entirely unavailable playlist pauses for 600 ticks before
   another attempt. Check ejection during the pause.
 - With optional plugins missing, verify that the proxy still starts. LuckPerms
-  group synchronisation needs LuckPerms. Without LiteBans, punishment publishing
-  is disabled and the corresponding API queries return HTTP 503.
+  group synchronisation needs LuckPerms. Check bans, mute reminders and the
+  history editor on matching proxy and Paper builds. Velocity owns moderation.
 - If a staging check fails, keep the old network running on its original data.
   For rollback after cutover, restore the coordinated backups before restarting
   the previous binaries. While everything is stopped, check the restored

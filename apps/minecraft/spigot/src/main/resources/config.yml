@@ -2,6 +2,10 @@
 # Leave season blank to disable stats, awards and advancement sync.
 season: ""
 
+# Match this backend's registered Velocity name, e.g. "smp". Empty disables metrics.
+metrics:
+  server: ""
+
 redis:
   host: "localhost"
   port: 6379

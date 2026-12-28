@@ -54,12 +54,15 @@ export default class ReadyEvent extends Event {
     // Backfill and repair leaderboard eligibility from the authoritative guild
     // roster before starting any leaderboard refresh work. A failed Discord
     // fetch leaves the previous database snapshot untouched.
+    let rosterLoaded = false;
     try {
       const guild = await client.guilds.fetch(config.GUILD_ID);
       await syncPlayerDiscordMembership(guild);
+      rosterLoaded = true;
     } catch (error) {
       logger.error("Discord membership reconcile failed:", error);
     }
+    startPunishmentRoleSync(client, rosterLoaded);
 
     // One-time migration: adopt any pre-existing topic-based application
     // channels into the application_channels table so in-flight applications
@@ -225,9 +228,6 @@ export default class ReadyEvent extends Event {
 
     // Keep mutable Discord/Minecraft usernames current.
     startIdentitySync(client);
-
-    // Keep the Discord punishment role aligned with active Minecraft bans/mutes.
-    startPunishmentRoleSync(client);
 
     // Show the current online player count in the bot status.
     startBotPlayerStatus(client, config.CRABCRAFT_API_URL);

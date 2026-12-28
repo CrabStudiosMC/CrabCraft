@@ -79,6 +79,8 @@ and Velocity proxy. Some of its more distinctive features are:
   pipeline and Simple Voice Chat;
 - cross-server voice state, global chat, staff chat and synchronised player
   identity;
+- network moderation with an in-game punishment editor,
+  maintenance mode and Discord logs;
 - automatic stat collection, award evaluation, medal assignment, advancement
   tracking and login streaks;
 - per-player controls for phantoms, mentions, private messages and the locator
@@ -91,9 +93,6 @@ and Velocity proxy. Some of its more distinctive features are:
 
 The Spigot/Paper and Velocity artefacts are built together as
 `CrabUtilities.jar` and `CrabUtilities-Velocity.jar`.
-
-See the [EssentialsX replacement guide](docs/essentials-replacements.md) for
-nickname, game-mode, inventory and AFK commands, permissions and migration settings.
 
 ### A Discord bot that runs the community
 
@@ -320,6 +319,38 @@ for one minute. Restart after changing binary paths. Use
 Only the operator-configured `voicechat.lofi.youtube-url` can reach private
 networks. CrabFM releases the decoder after a minute without listeners and
 reopens the source on the next join.
+
+### Prometheus monitoring
+
+Metrics are opt-in. Set `metrics.server` in each Paper `config.yml` to its
+Velocity registration name (e.g. `smp`). Use the same Redis instance and
+synchronised clocks. On Velocity set `port` to `9105` under `metrics` and
+reload both plugins. Only Velocity listens for scrapes. Keep the unauthenticated endpoint private
+because counts include vanished players.
+
+For Prometheus on the same host and network namespace, keep the default
+loopback bind and add one job under `scrape_configs`:
+
+```yaml
+- job_name: crabcraft
+  scrape_interval: 10s
+  static_configs:
+    - targets: ["127.0.0.1:9105"]
+```
+
+For a remote scraper, set `metrics.bind` to a private interface, restrict
+access to the scraper and update the target. In Grafana use a label-values
+variable `server` on `crabcraft_backend_up` and filter with
+`crabcraft_mspt{server=~"$server",stat="p95"}`. Use `role="proxy"` for
+network totals and `role="backend"` for individual servers.
+
+Paper publishes every 100 ticks. MSPT covers the latest 1,200 ticks and
+TPS covers one minute. Velocity polls registered servers every five seconds.
+After 20 seconds without a fresh sample, only backend availability and last
+seen remain. Check `crabcraft_redis_up` before treating this as a server
+outage. Redis timings measure the snapshot read and PostgreSQL timings
+measure a pooled `SELECT 1` every 30 seconds. API timings exclude chat streams.
+Use `rate(crabcraft_chat_messages_total[1m])` for accepted messages per second.
 
 ### Network vanish
 

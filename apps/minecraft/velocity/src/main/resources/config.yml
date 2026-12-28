@@ -3,14 +3,22 @@ redis:
   port: 6379
   password: ""
   channel: "crabutilities:staffchat"
-  punishment-stream: "crabcraft:punishments"
-  punishment-watch-interval-seconds: 10
+
+punishments:
+  # Staff-only Discord log for issued, edited and removed punishments.
+  # An empty URL disables embeds. Never use the public join/leave webhook.
+  webhook-url: ""
 
 voicechat:
   cross-server:
     enabled: true
     # Keep the TTL longer than the server-switch window.
     player-home-ttl-seconds: 300
+
+# Private Prometheus /metrics listener. Port 0 disables it. Keep off the public network.
+metrics:
+  bind: "127.0.0.1"
+  port: 0
 
 api:
   port: 8080

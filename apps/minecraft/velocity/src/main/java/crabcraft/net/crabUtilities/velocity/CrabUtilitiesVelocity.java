@@ -1,7 +1,11 @@
 package crabcraft.net.crabUtilities.velocity;
 
 import com.google.inject.Inject;
+import com.velocitypowered.api.event.PostOrder;
+import com.velocitypowered.api.event.ResultedEvent;
 import com.velocitypowered.api.event.Subscribe;
+import com.velocitypowered.api.event.connection.LoginEvent;
+import com.velocitypowered.api.event.connection.PostLoginEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
 import com.velocitypowered.api.plugin.Dependency;
@@ -38,8 +42,10 @@ import crabcraft.net.crabUtilities.velocity.staffchat.StaffChatManager;
 import crabcraft.net.crabUtilities.velocity.staffchat.StaffChatToggleCommand;
 import crabcraft.net.crabUtilities.velocity.db.AltQueryService;
 import crabcraft.net.crabUtilities.velocity.db.LoginStreakService;
-import crabcraft.net.crabUtilities.velocity.litebans.LiteBansInfractionService;
-import crabcraft.net.crabUtilities.velocity.litebans.PunishmentEventPublisher;
+import crabcraft.net.crabUtilities.velocity.moderation.ModerationCommands;
+import crabcraft.net.crabUtilities.velocity.moderation.ModerationService;
+import crabcraft.net.crabUtilities.velocity.moderation.PunishmentEditor;
+import crabcraft.net.crabUtilities.velocity.moderation.PunishmentMessages;
 import crabcraft.net.crabUtilities.velocity.update.UpdateService;
 import org.slf4j.Logger;
 
@@ -57,10 +63,7 @@ import java.util.concurrent.TimeUnit;
         version = BuildInfo.VERSION,
         url = "https://www.crabcraft.net",
         authors = {"Max"},
-        dependencies = {
-                @Dependency(id = "litebans", optional = true),
-                @Dependency(id = "luckperms", optional = true)
-        }
+        dependencies = @Dependency(id = "luckperms", optional = true)
 )
 public class CrabUtilitiesVelocity {
 
@@ -75,6 +78,7 @@ public class CrabUtilitiesVelocity {
     private MessageManager messageManager;
     private VelocityChatBridge chatBridge;
     private WebServer webServer;
+    private VelocityMetrics metrics;
     private NicknameCache nicknameCache;
     private NicknameListener nicknameListener;
     private RegisteredPlayerDirectory registeredPlayerDirectory;
@@ -98,8 +102,8 @@ public class CrabUtilitiesVelocity {
     private PlayerSettingsService playerSettingsService;
     private TagRepository tagRepository;
     private volatile TagService tagService;
-    private LiteBansInfractionService liteBansInfractionService;
-    private PunishmentEventPublisher punishmentEventPublisher;
+    private volatile ModerationService moderation;
+    private PunishmentEditor punishmentEditor;
     private volatile ExecutorService databaseExecutor;
     private final Object lifecycleLock = new Object();
 
@@ -129,7 +133,9 @@ public class CrabUtilitiesVelocity {
         this.chatBridge = new VelocityChatBridge(this);
         chatBridge.start();
 
-
+        this.punishmentEditor = new PunishmentEditor(this);
+        punishmentEditor.start();
+        ModerationCommands.register(this);
         MsgCommand.register(this);
         StaffChatToggleCommand.register(this);
         SocialSpyCommand.register(this);
@@ -147,9 +153,25 @@ public class CrabUtilitiesVelocity {
         logger.info("CrabUtilities Velocity enabled.");
     }
 
+    @Subscribe(order = PostOrder.FIRST)
+    public void checkAdmission(LoginEvent event) {
+        var service = moderation;
+        var denial = service == null ? PunishmentMessages.error("The server is starting. Please try again later.")
+                : service.denial(event.getPlayer());
+        if (denial != null) event.setResult(ResultedEvent.ComponentResult.denied(denial));
+    }
+
+    @Subscribe
+    public void onPostLogin(PostLoginEvent event) {
+        // A ban or maintenance may have started between LoginEvent and registration.
+        var denial = moderation.denial(event.getPlayer());
+        if (denial != null) event.getPlayer().disconnect(denial);
+    }
+
     @Subscribe
     public void onProxyShutdown(ProxyShutdownEvent event) {
         synchronized (lifecycleLock) {
+            if (punishmentEditor != null) punishmentEditor.shutdown();
             if (chatBridge != null) {
                 chatBridge.shutdown();
                 chatBridge = null;
@@ -177,6 +199,7 @@ public class CrabUtilitiesVelocity {
 
             stopRuntimeConsumers();
             shutdownDatabaseExecutor("reload");
+            punishmentEditor.clear();
 
             PostgresStatsWriter oldPgWriter = this.pgWriter;
             PostgresStatsWriter newPgWriter = new PostgresStatsWriter(
@@ -192,6 +215,11 @@ public class CrabUtilitiesVelocity {
             }
 
             startRuntimeConsumers(newConfig);
+            for (var player : server.getAllPlayers()) {
+                var denial = moderation.denial(player);
+                if (denial != null) player.disconnect(denial);
+                else chatBridge.syncMute(player);
+            }
 
             logger.info("CrabUtilities Velocity reloaded.");
         }
@@ -224,7 +252,11 @@ public class CrabUtilitiesVelocity {
             this.tagRepository = null;
             logger.error("Collectible tag storage could not initialise; tags will remain unavailable", e);
         }
-        this.liteBansInfractionService = new LiteBansInfractionService(logger);
+        try {
+            this.moderation = new ModerationService(this);
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException("Could not load punishments", e);
+        }
     }
 
     private void startRuntimeConsumers(VelocityConfig config) {
@@ -234,7 +266,6 @@ public class CrabUtilitiesVelocity {
                 new DiscordWebhook(config.getStaffChatDiscordWebhookUrl(), logger);
 
         this.loginStreakPublisher = new LoginStreakPublisher(this, config);
-        startPunishmentPublisher(config);
 
         PlayerSettingsRepository settingsRepository =
                 new PlayerSettingsRepository(pgWriter.getDataSource(), logger);
@@ -256,6 +287,13 @@ public class CrabUtilitiesVelocity {
 
         this.webServer = new WebServer(this, config.getApiPort());
         this.webServer.start();
+        if (config.getMetricsPort() != 0) {
+            try {
+                metrics = new VelocityMetrics(this, config);
+            } catch (java.io.IOException | IllegalArgumentException e) {
+                logger.warn("Could not start Prometheus endpoint", e);
+            }
+        }
 
         this.redisStaffChat = new RedisStaffChat(this, config);
         this.staffChatManager = new StaffChatManager(this, redisStaffChat,
@@ -276,22 +314,6 @@ public class CrabUtilitiesVelocity {
             this.callManager.start();
             server.getEventManager().register(this, callManager);
         }
-    }
-
-    void startPunishmentPublisher(VelocityConfig config) {
-        // The publisher's event listener extends a LiteBans class. Loading it
-        // without that API fails before the registration fallback can run.
-        if (!server.getPluginManager().isLoaded("litebans")) {
-            logger.info("LiteBans is absent. Punishment event publishing is disabled.");
-            return;
-        }
-        try {
-            punishmentEventPublisher = new PunishmentEventPublisher(this, config);
-        } catch (LinkageError error) {
-            logger.warn("LiteBans events are unavailable. Punishment event publishing is disabled.", error);
-            return;
-        }
-        punishmentEventPublisher.start();
     }
 
     public ProxyServer getServer() { return server; }
@@ -320,7 +342,8 @@ public class CrabUtilitiesVelocity {
     public PlayerSettingsService getPlayerSettingsService() { return playerSettingsService; }
     public TagService getTagService() { return tagService; }
     public VanishManager getVanishManager() { return vanishManager; }
-    public LiteBansInfractionService getLiteBansInfractionService() { return liteBansInfractionService; }
+    public ModerationService getModeration() { return moderation; }
+    public PunishmentEditor getPunishmentEditor() { return punishmentEditor; }
     public CallManager getCallManager() { return callManager; }
 
     public boolean runDatabaseTask(String taskName, Runnable task) {
@@ -345,6 +368,10 @@ public class CrabUtilitiesVelocity {
     }
 
     private void stopRuntimeConsumers() {
+        if (metrics != null) {
+            metrics.close();
+            metrics = null;
+        }
         if (registeredPlayerDirectory != null) {
             registeredPlayerDirectory.shutdown();
             registeredPlayerDirectory = null;
@@ -379,10 +406,6 @@ public class CrabUtilitiesVelocity {
             playerLocationTracker.shutdown();
             server.getEventManager().unregisterListener(this, playerLocationTracker);
             playerLocationTracker = null;
-        }
-        if (punishmentEventPublisher != null) {
-            punishmentEventPublisher.shutdown();
-            punishmentEventPublisher = null;
         }
         if (updateService != null) {
             updateService.shutdown();
