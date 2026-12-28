@@ -1,6 +1,6 @@
 package crabcraft.net.crabUtilities.chat.bridge;
 
-import crabcraft.net.crabUtilities.CrabUtilities;
+import crabcraft.net.crabUtilities.PaperVanishManager;
 import crabcraft.net.crabUtilities.chatbridge.ChatBridgeProtocol;
 import crabcraft.net.crabUtilities.config.MessageTemplates;
 import crabcraft.net.crabUtilities.moderation.ModerationMessages;
@@ -16,12 +16,12 @@ import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.messaging.PluginMessageListener;
 
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -35,14 +35,15 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
     private static final String STAFF_PERMISSION = "crabutilities.staffchat";
     private static final GsonComponentSerializer GSON = GsonComponentSerializer.gson();
 
-    private final CrabUtilities plugin;
+    private final Plugin plugin;
     private final Supplier<MessageTemplates> messages;
-    private final Set<UUID> staffChatDisabled = ConcurrentHashMap.newKeySet();
+    private final PaperVanishManager vanish;
     private final Map<UUID, ChatBridgeProtocol.Packet> muteStates = new ConcurrentHashMap<>();
 
-    public PaperChatBridge(CrabUtilities plugin, Supplier<MessageTemplates> messages) {
+    public PaperChatBridge(Plugin plugin, Supplier<MessageTemplates> messages, PaperVanishManager vanish) {
         this.messages = messages;
         this.plugin = plugin;
+        this.vanish = vanish;
     }
 
     public void start() {
@@ -59,13 +60,12 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
                 plugin, ChatBridgeProtocol.CHANNEL, this);
         plugin.getServer().getMessenger().unregisterOutgoingPluginChannel(
                 plugin, ChatBridgeProtocol.CHANNEL);
-        staffChatDisabled.clear();
         muteStates.clear();
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onChat(AsyncChatEvent event) {
-        if (denyMutedSender(event.getPlayer(), null)) event.setCancelled(true);
+        if (denyChat(event.getPlayer(), null, false)) event.setCancelled(true);
     }
 
     public boolean canSpeak(UUID playerId) {
@@ -78,9 +78,10 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
                 || state.expiresAt() != null && state.expiresAt() <= Instant.now().getEpochSecond());
     }
 
-    private boolean denyMutedSender(Player player, String command) {
+    private boolean denyChat(Player player, String command, boolean staffChat) {
         var state = muteStates.get(player.getUniqueId());
-        if (allowsSpeech(state)) return false;
+        boolean muted = !allowsSpeech(state);
+        if (!muted && (staffChat || !vanish.isVanished(player))) return false;
         if (command != null && !isChatCommand(command)) return false;
 
         if (state == null) {
@@ -88,8 +89,11 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
             // snapshot through this player's own backend connection.
             sendToProxy(player, ChatBridgeProtocol.muteRequest());
             player.sendMessage(messages.get().render("punishments.chat-connecting"));
-        } else {
+        } else if (muted) {
             player.sendMessage(ModerationMessages.muted(messages.get(), state.content(), state.expiresAt()));
+        } else {
+            player.sendMessage(messages.get().render(
+                    vanish.isPending(player) ? "punishments.chat-connecting" : "vanish.chat-blocked"));
         }
         return true;
     }
@@ -107,11 +111,11 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onCommand(PlayerCommandPreprocessEvent event) {
-        if (denyMutedSender(event.getPlayer(), event.getMessage())) {
+        ChatCommandParser.Parsed command = ChatCommandParser.parse(event.getMessage());
+        if (denyChat(event.getPlayer(), event.getMessage(), command.type() == ChatCommandParser.Type.STAFF)) {
             event.setCancelled(true);
             return;
         }
-        ChatCommandParser.Parsed command = ChatCommandParser.parse(event.getMessage());
         if (!command.recognised()) return;
 
         event.setCancelled(true);
@@ -145,33 +149,8 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
         }
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onStaffPrefix(AsyncChatEvent event) {
-        Player player = event.getPlayer();
-        if (!player.hasPermission(STAFF_PERMISSION)
-                || staffChatDisabled.contains(player.getUniqueId())
-                || !StaffChatComponents.hasPrefix(event.message())) {
-            return;
-        }
-
-        Component staffMessage = StaffChatComponents.removePrefix(event.message());
-        if (StaffChatComponents.isEmpty(staffMessage)) return;
-
-        // Never let a failed staff-chat bridge leak a staff message into public chat.
-        event.setCancelled(true);
-        byte[] payload;
-        try {
-            payload = ChatBridgeProtocol.staffRequest(GSON.serialize(staffMessage));
-        } catch (IllegalArgumentException e) {
-            player.sendMessage(Component.text("That staff message is too large.", NamedTextColor.RED));
-            return;
-        }
-        sendToProxy(player, payload);
-    }
-
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        staffChatDisabled.remove(event.getPlayer().getUniqueId());
         muteStates.remove(event.getPlayer().getUniqueId());
     }
 
@@ -196,13 +175,6 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
         switch (packet.type()) {
             case DELIVERY -> deliver(carrier, packet.content());
             case MUTE_STATE -> muteStates.put(playerId, packet);
-            case STAFF_STATE -> {
-                if (packet.enabled()) {
-                    staffChatDisabled.remove(playerId);
-                } else {
-                    staffChatDisabled.add(playerId);
-                }
-            }
             default -> plugin.getLogger().warning(
                     "Ignored server-bound chat bridge packet of type " + packet.type());
         }

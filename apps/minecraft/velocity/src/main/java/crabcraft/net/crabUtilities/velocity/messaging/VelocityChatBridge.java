@@ -9,7 +9,6 @@ import com.velocitypowered.api.proxy.ServerConnection;
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
 import crabcraft.net.crabUtilities.chatbridge.ChatBridgeProtocol;
 import crabcraft.net.crabUtilities.velocity.CrabUtilitiesVelocity;
-import crabcraft.net.crabUtilities.velocity.staffchat.StaffChatManager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
@@ -68,10 +67,6 @@ public final class VelocityChatBridge {
     @Subscribe
     public void onServerPostConnect(ServerPostConnectEvent event) {
         syncMute(event.getPlayer());
-        StaffChatManager manager = plugin.getStaffChatManager();
-        boolean enabled = manager == null
-                || manager.isEnabled(event.getPlayer().getUniqueId());
-        syncStaffState(event.getPlayer(), enabled);
     }
 
     // Keep snapshot and send ordered when a server switch overlaps a mute change.
@@ -96,13 +91,6 @@ public final class VelocityChatBridge {
 
         Optional<ServerConnection> connection = player.getCurrentServer();
         return connection.isPresent() && connection.get().sendPluginMessage(CHANNEL, payload);
-    }
-
-    public void syncStaffState(Player player, boolean enabled) {
-        Optional<ServerConnection> connection = player.getCurrentServer();
-        if (connection.isEmpty()) return;
-        connection.get().sendPluginMessage(
-                CHANNEL, ChatBridgeProtocol.staffState(player.getUniqueId(), enabled));
     }
 
     private void handle(Player player, ChatBridgeProtocol.Packet packet) {

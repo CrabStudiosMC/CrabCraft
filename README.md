@@ -263,6 +263,10 @@ second. Public ping counts and hover previews, API/website player lists, public
 chat, mentions, advancement announcements and join/leave announcements exclude
 vanished players. Hidden players still earn advancements.
 
+While vanished, you can only send text through staff chat (`/sc` or `/staffchat`)
+with the usual staff chat permission. Public chat, private messages and replies
+are blocked. A leading `#` is ordinary chat text and does not select staff chat.
+
 Deploy the Paper and Velocity jars together. The backend keeps new arrivals
 hidden until it has applied the proxy's state. The configured silent-join
 hostname (`mods.crabcraft.net` by default) automatically vanishes authorised

@@ -258,7 +258,7 @@ public final class CrabUtilities extends JavaPlugin {
         // Private and staff chat enter through Paper so InteractiveChat, emoji
         // plugins and other local processors see them before Velocity routes
         // them across the network.
-        this.chatBridge = new PaperChatBridge(this, this::messages);
+        this.chatBridge = new PaperChatBridge(this, this::messages, vanishManager);
         chatBridge.start();
         getServer().getMessenger().registerIncomingPluginChannel(
                 this, PunishmentEdit.CHANNEL, new PunishmentDialog(this));

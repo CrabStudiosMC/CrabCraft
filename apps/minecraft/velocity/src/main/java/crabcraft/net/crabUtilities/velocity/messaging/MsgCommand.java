@@ -4,18 +4,14 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import com.velocitypowered.api.command.BrigadierCommand;
 import com.velocitypowered.api.command.CommandSource;
-import com.velocitypowered.api.proxy.Player;
 import crabcraft.net.crabUtilities.velocity.CrabUtilitiesVelocity;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
-import net.kyori.adventure.text.minimessage.MiniMessage;
 
 import java.util.List;
-import java.util.Optional;
 
 public final class MsgCommand {
 
-    private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
     static final List<String> COMMAND_NAMES = List.of(
             "msg", "message", "tell", "whisper", "w", "dm");
 
@@ -47,16 +43,8 @@ public final class MsgCommand {
                                     String targetName = ctx.getArgument("target", String.class);
                                     String message = ctx.getArgument("message", String.class);
 
-                                    Optional<Player> target = PlayerLookup.resolve(plugin, targetName);
-                                    if (target.isEmpty()) {
-                                        source.sendMessage(MINI_MESSAGE.deserialize(
-                                                plugin.getConfig().getMsgPlayerNotFound()));
-                                        return 0;
-                                    }
-
-                                    plugin.getMessageManager().send(
-                                            source, target.get(), Component.text(message));
-                                    return 1;
+                                    return plugin.getMessageManager().sendToName(
+                                            source, targetName, Component.text(message)) ? 1 : 0;
                                 })
                         )
                 )

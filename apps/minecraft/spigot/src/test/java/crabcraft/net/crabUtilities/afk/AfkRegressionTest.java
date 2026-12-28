@@ -1,8 +1,10 @@
 package crabcraft.net.crabUtilities.afk;
 
+import crabcraft.net.crabUtilities.PaperVanishManager;
 import crabcraft.net.crabUtilities.chat.bridge.PaperChatBridge;
 import crabcraft.net.crabUtilities.config.MessageTemplates;
 import crabcraft.net.crabUtilities.chatbridge.ChatBridgeProtocol;
+import crabcraft.net.crabUtilities.vanish.VanishBridgeProtocol;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -76,6 +78,9 @@ final class AfkRegressionTest {
                     ChatBridgeProtocol.muteState(PLAYER, UUID.randomUUID().toString(), null));
             check(blocked.command(reply, false).isCancelled() && blocked.sent == 0
                     && blocked.manager.isAfk(PLAYER), "muted reply counted as activity");
+            blocked.setVanished(true);
+            check(blocked.command("/sc " + UUID.randomUUID(), false).isCancelled() && blocked.sent == 0,
+                    "vanish allowed a muted player to send staff chat");
 
             BridgeFixture status = new BridgeFixture();
             status.tracker.add(PLAYER, System.nanoTime());
@@ -119,17 +124,13 @@ final class AfkRegressionTest {
                 BridgeFixture fixture = new BridgeFixture();
                 fixture.markAfk(manual);
                 fixture.primaryThread = false;
-                AsyncChatEvent event = fixture.staffChat("# hello", false);
-                check(event.isCancelled(), "staff-prefix chat was not intercepted");
-                check(fixture.sent == 0 && fixture.tasks.size() == 1,
-                        "asynchronous staff chat was not queued on the main thread");
-                check(fixture.manager.isAfk(PLAYER), "queued staff chat cleared AFK off the main thread");
-                fixture.primaryThread = true;
-                fixture.tasks.remove().run();
-                check(fixture.sent == 1,
-                        "scheduled staff chat was not sent exactly once");
-                fixture.checkStillAfk("staff-prefix chat");
+                AsyncChatEvent event = fixture.chat("# " + UUID.randomUUID(), false);
+                check(!event.isCancelled(), "a leading # still selected staff chat");
+                fixture.checkNoActivity();
+                fixture.checkStillAfk("public chat");
             }
+
+            checkVanishedChat();
 
             BridgeFixture rejected = new BridgeFixture();
             rejected.markAfk(true);
@@ -139,16 +140,16 @@ final class AfkRegressionTest {
             rejected.command("/msg Alex already cancelled", true);
             rejected.command("/r already cancelled", true);
             rejected.command("/sc already cancelled", true);
-            rejected.staffChat("# already cancelled", true);
+            rejected.chat("# " + UUID.randomUUID(), true);
             rejected.staffPermission = false;
             rejected.command("/sc denied", false);
-            rejected.staffChat("# not a staff member", false);
+            rejected.chat("# " + UUID.randomUUID(), false);
             rejected.staffPermission = true;
             String oversized = "x".repeat(28_001);
             rejected.command("/msg Alex " + oversized, false);
             rejected.command("/r " + oversized, false);
             rejected.command("/sc " + oversized, false);
-            rejected.staffChat("# " + oversized, false);
+            rejected.chat("# " + oversized, false);
             rejected.online = false;
             rejected.command("/msg Alex disconnected", false);
             rejected.checkNoActivity();
@@ -156,7 +157,7 @@ final class AfkRegressionTest {
             BridgeFixture disconnecting = new BridgeFixture();
             disconnecting.markAfk(false);
             disconnecting.primaryThread = false;
-            disconnecting.staffChat("# disconnect before send", false);
+            disconnecting.command("/sc " + UUID.randomUUID(), false);
             disconnecting.online = false;
             disconnecting.primaryThread = true;
             disconnecting.tasks.remove().run();
@@ -164,6 +165,37 @@ final class AfkRegressionTest {
         } finally {
             serverField.set(null, previousServer);
         }
+    }
+
+    private static void checkVanishedChat() throws ReflectiveOperationException {
+        BridgeFixture fixture = new BridgeFixture();
+        fixture.markAfk(false);
+        fixture.setVanished(true);
+        String text = UUID.randomUUID().toString();
+        String target = UUID.randomUUID().toString().substring(0, 12);
+        for (String input : List.of(text, "# " + text, "/msg " + target + " " + text,
+                "/minecraft:tell " + target + " " + text, "/r " + text, "/say " + text)) {
+            boolean cancelled = input.startsWith("/")
+                    ? fixture.command(input, false).isCancelled() : fixture.chat(input, false).isCancelled();
+            check(cancelled && fixture.messages.equals(List.of(fixture.warning)),
+                    "vanished chat was not blocked with a single warning");
+            fixture.messages.clear();
+            fixture.checkNoActivity();
+        }
+        check(!fixture.command("/vanish off", false).isCancelled(), "unrelated commands were blocked");
+        for (String label : List.of("/sc ", "/staffchat ")) {
+            check(fixture.command(label + text, false).isCancelled(), "staff command escaped the bridge");
+        }
+        check(fixture.sent == 2 && fixture.messages.isEmpty(), "staff chat was blocked while vanished");
+        fixture.staffPermission = false;
+        fixture.command("/sc " + text, false);
+        check(fixture.sent == 2 && fixture.messages.size() == 1, "vanish granted staff chat permission");
+        fixture.messages.clear();
+        fixture.staffPermission = true;
+        fixture.setVanished(false);
+        check(!fixture.chat(text, false).isCancelled(), "public chat stayed blocked after unvanish");
+        fixture.command("/r " + text, false);
+        check(fixture.sent == 3 && fixture.messages.isEmpty(), "private replies stayed blocked after unvanish");
     }
 
     /** Applies Bukkit's cancellation rule when invoking the actual listener methods. */
@@ -185,6 +217,9 @@ final class AfkRegressionTest {
         final AfkManager manager;
         final AfkTracker tracker;
         final PaperChatBridge bridge;
+        final PaperVanishManager vanish;
+        long revision;
+        final String warning = UUID.randomUUID().toString();
         final Player player;
         boolean primaryThread = true;
         boolean staffPermission = true;
@@ -194,6 +229,7 @@ final class AfkRegressionTest {
 
         BridgeFixture() throws ReflectiveOperationException {
             player = proxy(Player.class, (object, method, args) -> switch (method.getName()) {
+                case "equals" -> object == args[0];
                 case "getUniqueId" -> PLAYER;
                 case "hasPermission" -> staffPermission;
                 case "isOnline" -> online;
@@ -203,7 +239,7 @@ final class AfkRegressionTest {
                 }
                 case "sendPluginMessage" -> {
                     check(primaryThread, "bridge payload was sent off the main thread");
-                    sent++;
+                    if (ChatBridgeProtocol.CHANNEL.equals(args[1])) sent++;
                     yield null;
                 }
                 default -> null;
@@ -232,12 +268,20 @@ final class AfkRegressionTest {
             var trackerField = AfkManager.class.getDeclaredField("tracker");
             trackerField.setAccessible(true);
             tracker = (AfkTracker) trackerField.get(manager);
-            bridge = new PaperChatBridge(null, () -> new MessageTemplates(java.util.Map.of(
+            vanish = new PaperVanishManager(plugin, player -> {});
+            setVanished(false);
+            bridge = new PaperChatBridge(plugin, () -> new MessageTemplates(java.util.Map.of(
+                    "vanish.chat-blocked", warning,
                     "punishments.mute-reminder.permanent", "Muted: <reason>",
-                    "punishments.appeal", "Appeal")));
+                    "punishments.appeal", "Appeal")), vanish);
             check(!bridge.canSpeak(PLAYER), "voice allowed before mute synchronisation");
             bridge.onPluginMessageReceived(ChatBridgeProtocol.CHANNEL, player,
                     ChatBridgeProtocol.muteState(PLAYER, null, null));
+        }
+
+        void setVanished(boolean enabled) {
+            vanish.onPluginMessageReceived(VanishBridgeProtocol.CHANNEL, player,
+                    VanishBridgeProtocol.status(++revision, enabled));
         }
 
         void markAfk(boolean manual) {
@@ -258,12 +302,12 @@ final class AfkRegressionTest {
             return event;
         }
 
-        AsyncChatEvent staffChat(String message, boolean cancelled) throws ReflectiveOperationException {
+        AsyncChatEvent chat(String message, boolean cancelled) throws ReflectiveOperationException {
             Component component = Component.text(message);
             AsyncChatEvent event = new AsyncChatEvent(!primaryThread, player, Set.of(),
                     (source, displayName, content, viewer) -> content, component, component, null);
             event.setCancelled(cancelled);
-            dispatch(bridge, "onStaffPrefix", event);
+            dispatch(bridge, "onChat", event);
             return event;
         }
 

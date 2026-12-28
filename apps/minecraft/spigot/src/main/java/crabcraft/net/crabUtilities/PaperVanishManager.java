@@ -62,6 +62,10 @@ public final class PaperVanishManager implements Listener, PluginMessageListener
         states.clear();
     }
 
+    public boolean isPending(Player player) {
+        return !states.containsKey(player.getUniqueId());
+    }
+
     /** Unknown backend sessions stay hidden until the proxy supplies their state. */
     public boolean isVanished(Player player) {
         var state = states.get(player.getUniqueId());

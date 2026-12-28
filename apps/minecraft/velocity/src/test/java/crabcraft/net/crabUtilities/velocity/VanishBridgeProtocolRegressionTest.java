@@ -13,6 +13,7 @@ import com.velocitypowered.api.proxy.server.ServerPing;
 import com.velocitypowered.api.scheduler.ScheduledTask;
 import com.velocitypowered.api.scheduler.Scheduler;
 import crabcraft.net.crabUtilities.vanish.VanishBridgeProtocol;
+import crabcraft.net.crabUtilities.velocity.messaging.MessageManager;
 import net.kyori.adventure.text.Component;
 import org.slf4j.Logger;
 
@@ -38,7 +39,31 @@ final class VanishBridgeProtocolRegressionTest {
         preservesStateAcrossReconnectAndRestart();
         filtersPingSamplesAndCounts();
         guardsAutomaticVanishAndFailedSaves();
+        blocksPrivateMessagesWhileVanished();
         checksSilentJoinHosts();
+    }
+
+    private static void blocksPrivateMessagesWhileVanished() throws IOException {
+        try (Harness h = new Harness()) {
+            var config = VelocityConfig.load(h.directory, h.plugin.getLogger());
+            var messages = new MessageManager(new CrabUtilitiesVelocity(
+                    h.plugin.getServer(), h.plugin.getLogger(), h.directory) {
+                @Override public VanishManager getVanishManager() { return h.manager; }
+                @Override public VelocityConfig getConfig() { return config; }
+            });
+            Component text = Component.text(UUID.randomUUID().toString());
+            Component warning = config.messages().render("vanish.chat-blocked");
+            h.manager.setVanished(h.player, true);
+            check(!messages.sendToName(h.player, UUID.randomUUID().toString(), text),
+                    "a direct private message succeeded in vanish");
+            messages.reply(h.player, text);
+            check(h.notices.equals(List.of(warning, warning)),
+                    "private messages or replies reached target lookup before the vanish check");
+            h.manager.setVanished(h.player, false);
+            messages.reply(h.player, text);
+            check(h.notices.getLast().equals(config.messages().render("private-messages.no-reply-target")),
+                    "replies stayed blocked after leaving vanish");
+        }
     }
 
     private static void checksSilentJoinHosts() {
@@ -270,6 +295,7 @@ final class VanishBridgeProtocolRegressionTest {
         private final UUID playerId = UUID.randomUUID();
         private final Set<String> permissions = new HashSet<>();
         private final List<Boolean> completions = new ArrayList<>();
+        private final List<Component> notices = new ArrayList<>();
         private final Player player;
         private final CrabUtilitiesVelocity plugin;
         private final VanishManager manager;
@@ -282,6 +308,7 @@ final class VanishBridgeProtocolRegressionTest {
             player = stub(Player.class, (proxy, method, args) -> switch (method.getName()) {
                 case "getUniqueId" -> playerId;
                 case "getUsername" -> "Moderator";
+                case "sendMessage" -> { notices.add((Component) args[0]); yield null; }
                 case "getCurrentServer" -> Optional.ofNullable(current).map(backend -> backend.connection);
                 case "hasPermission" -> permissions.contains(args[0]);
                 default -> throw new UnsupportedOperationException(method.getName());

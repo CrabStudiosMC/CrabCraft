@@ -166,6 +166,7 @@ public class GlobalChatService {
                 return;
             }
             if (plugin.isVanished(player)) {
+                player.sendMessage(plugin.messages().render("vanish.chat-blocked"));
                 return;
             }
 
