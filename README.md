@@ -312,6 +312,11 @@ synchronised clocks. On Velocity set `port` to `9105` under `metrics` and
 reload both plugins. Only Velocity listens for scrapes. Keep the unauthenticated endpoint private
 because counts include vanished players.
 
+Velocity skips `Limbo` by default when fetching and exporting backend metrics.
+In Velocity's `config.yml`, set `metrics.excluded-servers` to a list of exact
+backend names (case-insensitive) or `[]` to include every server. Apply changes
+with `/crabutilitiesproxy reload`. Network totals still include all players.
+
 For Prometheus on the same host and network namespace, keep the default
 loopback bind and add one job under `scrape_configs`.
 
