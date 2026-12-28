@@ -24,6 +24,7 @@ final class SafeChatMiniMessage {
     }
 
     static Component deserialize(String input) {
+        if (input.indexOf('<') < 0 && input.indexOf('\\') < 0) return Component.text(input);
         try {
             return MINI_MESSAGE.deserialize(input);
         } catch (RuntimeException ignored) {

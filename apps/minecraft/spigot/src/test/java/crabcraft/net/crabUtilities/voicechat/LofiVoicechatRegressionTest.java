@@ -12,6 +12,7 @@ import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
 
@@ -75,6 +76,10 @@ final class LofiVoicechatRegressionTest {
     }
 
     private static void verifyFailureRetryRate() {
+        long minute = TimeUnit.MINUTES.toNanos(1);
+        check(LofiStreamPlayer.canReplay(true, minute), "clean track end would leave a five-minute gap");
+        check(!LofiStreamPlayer.canReplay(false, minute), "decoder error bypassed provider cooldown");
+        check(!LofiStreamPlayer.canReplay(true, 1), "short response could trigger a tight loop");
         check(LofiStreamPlayer.RETRY_SECONDS >= 300L,
                 "lofi resolution failures would retry often enough to flood the console");
     }
@@ -111,6 +116,8 @@ final class LofiVoicechatRegressionTest {
         check(player.openChannel(), "lofi static channel was not opened");
         player.reconcileTarget(connection);
         check(added.get() == 1, "local lofi member was not registered as an audio target");
+        player.reconcileTarget(connection);
+        check(added.get() == 1, "unchanged lofi membership added a duplicate target");
 
         player.updateTarget(connection, UUID.randomUUID());
         check(removed.get() == 1, "player leaving lofi was not removed as an audio target");

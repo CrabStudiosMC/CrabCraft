@@ -2,6 +2,8 @@ package crabcraft.net.crabUtilities.jade.protocol.provider;
 
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.wrapper.PacketWrapper;
+import crabcraft.net.crabUtilities.PacketEventsCompatibility;
+import crabcraft.net.crabUtilities.jade.protocol.JadeProtocol;
 import io.github.retrooper.packetevents.util.SpigotConversionUtil;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -24,6 +26,7 @@ final class PacketEventsItemStackEncoder {
             Accessor<?> accessor,
             Map.Entry<Identifier, List<ViewGroup<ItemStack>>> entry,
             int clientProtocol) {
+        PacketEventsCompatibility.requireServerProtocol(JadeProtocol.getServerProtocol());
         ClientVersion clientVersion = ClientVersion.getById(clientProtocol);
         if (clientVersion.getProtocolVersion() != clientProtocol) {
             throw new UnsupportedClientProtocolException(clientProtocol);

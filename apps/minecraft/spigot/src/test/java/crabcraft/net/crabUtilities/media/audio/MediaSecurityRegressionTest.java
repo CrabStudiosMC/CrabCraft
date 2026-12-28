@@ -1,11 +1,15 @@
 package crabcraft.net.crabUtilities.media.audio;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -17,7 +21,40 @@ public final class MediaSecurityRegressionTest {
     verifyProtectedUpstreamProxyIsSeparatedFromDestinations();
     verifyRedirectRequestsAreRevalidated();
     verifyPolicyProxyCanBeReloaded();
+    verifyTunnelCapacityAndPipelinedBytes();
     verifyFfmpegIsConstrainedToThePolicyProxy();
+    verifyPlaylistCompletion();
+  }
+
+  private static void verifyPlaylistCompletion() {
+    verifyDecoder(0, 0, 0, false);       // no audio
+    verifyDecoder(1920, 1, 1, false);    // one frame before a decoder failure
+    verifyDecoder(1921, 0, 1, false);    // truncated final sample
+    verifyDecoder(1922, 0, 2, true);     // legitimate short final frame
+    verifyDecoder(1920 * 51, 0, 51, true); // more than a full queue
+  }
+
+  private static void verifyDecoder(int byteCount, int exitCode, int frames, boolean success) {
+    Process decoder = new Process() {
+      @Override public InputStream getInputStream() { return new ByteArrayInputStream(new byte[byteCount]); }
+      @Override public OutputStream getOutputStream() { return OutputStream.nullOutputStream(); }
+      @Override public InputStream getErrorStream() { return InputStream.nullInputStream(); }
+      @Override public int waitFor() { return exitCode; }
+      @Override public int exitValue() { return exitCode; }
+      @Override public void destroy() {}
+    };
+    var pcm = new FfmpegPcmStream(decoder);
+    try {
+      var supplier = pcm.frames();
+      for (int i = 0; i < frames; i++) {
+        check(!pcm.endedCleanly(), "playlist can advance before buffered audio is consumed");
+        check(supplier.get() != null, "lost a decoded frame");
+      }
+      check(supplier.get() == null, "expected end of decoded audio");
+      check(pcm.endedCleanly() == success, "wrong playlist outcome for " + byteCount + " bytes and exit " + exitCode);
+    } finally {
+      pcm.close();
+    }
   }
 
   private static void verifyStructuredResolverOutput() throws Exception {
@@ -29,12 +66,22 @@ public final class MediaSecurityRegressionTest {
     check(track.streamUrl().equals("https://93.184.216.34/audio"),
       "URL-shaped remote title was confused with the structured stream URL");
     check(track.durationSeconds() == 12, "structured duration was not parsed");
+    for (String marker : List.of("\"is_live\":true", "\"live_status\":\"is_live\"")) {
+      var live = TrackResolver.parseOutput("{\"url\":\"https://example.org/stream\",\"duration\":12," + marker + "}");
+      check(live.durationSeconds() == null, "live stream presented a finite duration");
+    }
 
     List<String> command = TrackResolver.command(
-      "yt-dlp", "", "http://127.0.0.1:12345", "https://www.youtube.com/watch?v=abc");
+      "yt-dlp", "", "http://127.0.0.1:12345", "https://www.youtube.com/watch?v=abc", "node");
+    check(command.contains("--no-js-runtimes") && command.indexOf("--no-js-runtimes") < command.indexOf("--js-runtimes")
+        && command.get(command.indexOf("--js-runtimes") + 1).equals("node"),
+      "configured yt-dlp runtime was ignored");
+    String deno = "deno:/srv/My Server/plugins/CrabUtilities/media/bin/deno";
+    var managed = TrackResolver.command("yt-dlp", "", "http://127.0.0.1:12345", "https://youtu.be/abc", deno);
+    check(managed.get(managed.indexOf("--js-runtimes") + 1).equals(deno), "Deno path split or lost");
     int printOption = command.indexOf("--print");
     check(printOption >= 0
-        && command.get(printOption + 1).equals("%(.{title,url,duration})j"),
+        && command.get(printOption + 1).equals("%(.{title,url,duration,is_live,live_status,acodec,http_headers})j"),
       "yt-dlp is not constrained to one provenance-preserving JSON object");
     int proxyOption = command.indexOf("--proxy");
     check(proxyOption >= 0 && command.get(proxyOption + 1).equals("http://127.0.0.1:12345"),
@@ -194,12 +241,12 @@ public final class MediaSecurityRegressionTest {
       check(proxyRequest(proxy, target).startsWith("HTTP/1.1 502"),
         "the initial protected-network policy was not enforced");
 
-      expectRejected(() -> proxy.reconfigure(new MediaDestinationPolicy(), "not a URI"),
+      expectRejected(() -> proxy.reconfigure(MediaPolicyProxy.parseUpstream(new MediaDestinationPolicy(), "not a URI")),
         "an invalid upstream proxy configuration was accepted");
       check(proxyRequest(proxy, target).startsWith("HTTP/1.1 502"),
         "a failed reload replaced the previous restrictive policy");
 
-      proxy.reconfigure(new MediaDestinationPolicy(), "");
+      proxy.reconfigure(MediaPolicyProxy.parseUpstream(new MediaDestinationPolicy(), ""));
       check(proxyRequest(proxy, target).startsWith("HTTP/1.1 502"),
         "a valid reload weakened protected destination filtering");
       destination.close();
@@ -207,6 +254,44 @@ public final class MediaSecurityRegressionTest {
       check(!responder.isAlive(), "the protected destination was unexpectedly reached");
       check(responderFailure.get() instanceof IOException,
         "the protected destination listener accepted a connection");
+    }
+  }
+
+  /** Every open tunnel keeps both directions alive. One extra client must not enter an unbounded queue. */
+  private static void verifyTunnelCapacityAndPipelinedBytes() throws Exception {
+    var clients = new ArrayList<Socket>();
+    var remotes = new ArrayList<Socket>();
+    try (var destination = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"));
+         var proxy = new MediaPolicyProxy(MediaDestinationPolicy.forTrustedLofiConfiguration(), "")) {
+      destination.setSoTimeout(3000);
+      URI route = URI.create(proxy.url());
+      String authority = "127.0.0.1:" + destination.getLocalPort();
+      byte[] request = ("CONNECT " + authority + " HTTP/1.1\r\nHost: " + authority + "\r\n\r\nX")
+        .getBytes(StandardCharsets.ISO_8859_1);
+      for (int i = 0; i < MediaPolicyProxy.MAX_CLIENTS; i++) {
+        Socket client = new Socket(route.getHost(), route.getPort());
+        clients.add(client);
+        client.setSoTimeout(3000);
+        client.getOutputStream().write(request);
+        Socket remote = destination.accept();
+        remotes.add(remote);
+        remote.setSoTimeout(3000);
+        readRequestHeaders(client);
+        check(remote.getInputStream().read() == 'X', "tunnel dropped bytes buffered with CONNECT");
+        remote.getOutputStream().write('Y');
+        check(client.getInputStream().read() == 'Y', "reverse relay stalled at connection " + (i + 1));
+      }
+      try (Socket extra = new Socket(route.getHost(), route.getPort())) {
+        extra.setSoTimeout(3000);
+        check(extra.getInputStream().read() == -1, "over-capacity client was queued");
+      }
+      proxy.close();
+      for (Socket client : clients) {
+        check(client.getInputStream().read() == -1, "shutdown left a tunnel open");
+      }
+    } finally {
+      for (Socket client : clients) client.close();
+      for (Socket remote : remotes) remote.close();
     }
   }
 
@@ -238,9 +323,20 @@ public final class MediaSecurityRegressionTest {
     }
   }
 
-  private static void verifyFfmpegIsConstrainedToThePolicyProxy() {
+  private static void verifyFfmpegIsConstrainedToThePolicyProxy() throws IOException {
+    var track = TrackResolver.parseOutput("""
+      {"url":"https://93.184.216.34/audio","http_headers":{"User-Agent":"Example/1.0",
+        "Cookie":"session=secret","Authorization":"Bearer token","X-Private":"extra"}}
+      """);
     List<String> command = FfmpegPcmStream.command(
-      "ffmpeg", "https://93.184.216.34/audio", 1f, "http://127.0.0.1:12345", 7);
+      "ffmpeg", track, 1f, "http://127.0.0.1:12345", 7);
+    check(command.contains("-user_agent") && command.contains("Example/1.0")
+        && !command.contains("-headers") && command.stream().noneMatch(s ->
+            s.contains("secret") || s.contains("token") || s.contains("extra")),
+      "decoder must receive only the extractor user agent");
+    check(TrackResolver.parseOutput("""
+      {"url":"https://example.org/","http_headers":{"User-Agent":"test\\r\\nCookie: secret"}}
+      """).userAgent() == null, "line break in user agent allowed header injection");
     check(command.contains("-protocol_whitelist"), "FFmpeg protocol whitelist is missing");
     check(command.contains("http,https,tls,tcp,crypto,httpproxy,data"),
       "FFmpeg can use an unexpected nested network protocol");

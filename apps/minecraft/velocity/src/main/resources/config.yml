@@ -1,90 +1,29 @@
+# Edit text in messages.yml and feature settings in modules/
+
+# Network services
 redis:
   host: "localhost"
   port: 6379
   password: ""
   channel: "crabutilities:staffchat"
-  punishment-stream: "crabcraft:punishments"
-  punishment-watch-interval-seconds: 10
-
-# Simple Voice Chat cross-server bridge - proxy side. Tracks which backend
-# each player is on so backends can validate inbound voice frames.
-voicechat:
-  cross-server:
-    enabled: true
-    # TTL for the player-home Redis key; keep longer than the server-switch
-    # window. Refreshed on every switch and periodically while connected.
-    player-home-ttl-seconds: 300
-
-api:
-  port: 8080
-
-# Read-only public feed for the website. Keep disabled until players have been
-# told that normal in-game chat may be displayed publicly. The matching option
-# must also be enabled on each backend that should publish chat.
-public-chat:
-  enabled: false
-  stream: "crabcraft:public-chat"
-  replay-messages: 6
-  max-connections: 64
-  max-connections-per-ip: 2
-  allowed-origins:
-    - "https://crabcraft.net"
-    - "https://www.crabcraft.net"
-
-staff-chat:
-  # MiniMessage. Placeholders: <sender>, <message>
-  format: "<dark_gray>[<aqua>SC</aqua>]</dark_gray> <gray><sender></gray> <dark_gray>></dark_gray> <white><message></white>"
-  # Discord relay for staff chat. Empty webhook-url disables it.
-  # avatar-url placeholder: {uuid}
-  discord:
-    webhook-url: ""
-    avatar-url: "https://api.crabstudios.net/v1/renders/{uuid}/head?size=128"
-
-private-messages:
-  # Placeholders: <target>, <message>
-  outgoing-format: "<gold>(to <target>) <white><message>"
-  # Placeholders: <sender>, <message>
-  incoming-format: "<gold>(from <sender>) <white><message>"
-  # /socialspy format. Placeholders: <sender>, <target>, <message>
-  spy-format: "<gray>[SPY] (<sender> → <target>) <white><message>"
-  player-not-found: "<red>Player not found or not online."
-  no-reply-target: "<red>You have no one to reply to."
-  self-error: "<red>You can't message yourself."
-  # Sound played to the recipient on an incoming DM.
-  incoming-sound:
-    enabled: true
-    sound: "minecraft:entity.experience_orb.pickup"
-    volume: 1.0
-    pitch: 1.0
-
-join-leave-messages:
-  # Servers that should NOT trigger join/leave/swap messages.
-  ignored-servers: []
-  # Staff connecting through these hostnames are automatically vanished and do
-  # not announce their initial join (or matching leave). Requires permission
-  # crabutilities.vanish or crabutilities.staffchat.
-  silent-join-hosts:
-    - "mods.crabcraft.net"
-  # Placeholders: <name>, <username>
-  first-join: "<yellow><name> joined the game for the first time</yellow>"
-  # Discord webhook. Empty webhook-url disables it.
-  # Placeholders: {name}, {username}, {server}
-  discord:
-    webhook-url: ""
-    join: "{name} joined the game"
-    leave: "{name} left the game"
-    swap: "{name} swapped to the {server} server"
-    first-join: "{name} joined the game for the first time!"
 
 database:
   url: "jdbc:postgresql://localhost:5432/crabcraft"
   username: "crabcraft"
   password: ""
 
+api:
+  port: 8080
+
+# Keep the unauthenticated Prometheus /metrics endpoint private. Port 0 disables it.
+metrics:
+  bind: "127.0.0.1"
+  port: 0
+
+# Plugin updates
 auto-update:
   enabled: true
   check-interval-hours: 6
   include-prereleases: false
   github-repo: "CrabCraftMC/CrabCraft"
-  # Optional PAT; unauthenticated requests are limited to 60/hour.
   github-token: ""

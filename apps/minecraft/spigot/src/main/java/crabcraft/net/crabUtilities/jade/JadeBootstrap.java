@@ -1,7 +1,6 @@
 package crabcraft.net.crabUtilities.jade;
 
 import crabcraft.net.crabUtilities.CrabMessages;
-import net.minecraft.server.level.ServerPlayer;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.event.HandlerList;
@@ -9,6 +8,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.plugin.messaging.PluginMessageListener;
 import org.jetbrains.annotations.NotNull;
 import crabcraft.net.crabUtilities.jade.protocol.JadeProtocol;
+import crabcraft.net.crabUtilities.jade.protocol.accessor.BlockAccessor;
 import crabcraft.net.crabUtilities.jade.protocol.payload.ClientHandshakePayload;
 import crabcraft.net.crabUtilities.jade.protocol.payload.ReceiveDataPayload;
 import crabcraft.net.crabUtilities.jade.protocol.payload.RequestBlockPayload;
@@ -18,7 +18,6 @@ import crabcraft.net.crabUtilities.jade.protocol.JadeMessenger;
 import org.slf4j.Logger;
 
 import java.nio.ByteBuffer;
-import java.util.Set;
 
 /**
  * Static holder + initialiser for the in-tree Jade server-side companion.
@@ -34,9 +33,10 @@ public final class JadeBootstrap {
 
     public static JavaPlugin INSTANCE;
     public static Logger LOGGER;
-    private static JadeIntegration integration;
+    // Keep the same weak, connection-scoped handshakes through integration reloads,
+    // including clients currently in the configuration phase.
+    private static final JadeIntegration INTEGRATION = new JadeIntegration();
     private static PluginMessageListener clientProtocolListener;
-    private static Set<ServerPlayer> validatedPlayers = Set.of();
     private static boolean enabled;
     private static final CommandExecutor DISABLED_COMMAND = (sender, command, label, args) -> {
         sender.sendMessage(CrabMessages.error("Jade integration is disabled."));
@@ -75,7 +75,8 @@ public final class JadeBootstrap {
             JadeMessenger.registerIncoming(
                     plugin,
                     RequestBlockPayload.class,
-                    JadeProtocol::requestBlockData);
+                    JadeProtocol::requestBlockData,
+                    (player, buffer) -> BlockAccessor.SyncData.canDecode(buffer, JadeProtocol.getClientProtocol(player)));
             JadeMessenger.registerIncoming(
                     plugin,
                     RequestEntityPayload.class,
@@ -95,21 +96,16 @@ public final class JadeBootstrap {
                     CLIENT_PROTOCOL_CHANNEL,
                     clientProtocolListener);
 
-            integration = new JadeIntegration();
-            plugin.getServer().getPluginManager().registerEvents(integration, plugin);
+            plugin.getServer().getPluginManager().registerEvents(INTEGRATION, plugin);
             var command = plugin.getCommand("jadehandshake");
             if (command != null) {
-                command.setExecutor(integration);
+                command.setExecutor(INTEGRATION);
             }
 
             enabled = true;
             for (var player : plugin.getServer().getOnlinePlayers()) {
-                ServerPlayer serverPlayer = ((CraftPlayer) player).getHandle();
-                if (!validatedPlayers.contains(serverPlayer)) {
-                    continue;
-                }
                 try {
-                    JadeProtocol.resendHandshake(serverPlayer);
+                    INTEGRATION.restore(((CraftPlayer) player).getHandle());
                 } catch (RuntimeException exception) {
                     plugin.getLogger().warning(
                             "Could not resend the Jade handshake to "
@@ -118,7 +114,6 @@ public final class JadeBootstrap {
                                     + exception.getMessage());
                 }
             }
-            validatedPlayers = Set.of();
             plugin.getLogger().info(
                     "Jade integration enabled (protocol v"
                             + JadeProtocol.PROTOCOL_VERSION
@@ -134,15 +129,14 @@ public final class JadeBootstrap {
 
     public static synchronized void disable(@NotNull JavaPlugin plugin) {
         if (enabled) {
-            validatedPlayers = JadeProtocol.snapshotEnabledPlayers();
+            for (var player : plugin.getServer().getOnlinePlayers()) {
+                INTEGRATION.pause(((CraftPlayer) player).getHandle());
+            }
         }
         enabled = false;
         JadeProtocol.shutdown();
 
-        if (integration != null) {
-            HandlerList.unregisterAll(integration);
-            integration = null;
-        }
+        HandlerList.unregisterAll(INTEGRATION);
 
         JadeMessenger.unregisterIncoming(plugin, ClientHandshakePayload.class);
         JadeMessenger.unregisterIncoming(plugin, RequestBlockPayload.class);

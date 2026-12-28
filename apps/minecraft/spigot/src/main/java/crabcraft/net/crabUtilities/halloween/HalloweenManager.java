@@ -1,18 +1,15 @@
 package crabcraft.net.crabUtilities.halloween;
 
-import com.google.gson.JsonParser;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import crabcraft.net.crabUtilities.CrabMessages;
-import net.kyori.adventure.text.event.HoverEvent;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.TextColor;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.HashSet;
 import crabcraft.net.crabUtilities.bingo.BingoCardTwoListener;
 import crabcraft.net.crabUtilities.bingo.BingoTask;
+import crabcraft.net.crabUtilities.redis.RedisPools;
+import crabcraft.net.crabUtilities.redis.RedisSubscription;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.HoverEvent;
+import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
@@ -30,9 +27,12 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.JedisPool;
-import redis.clients.jedis.JedisPoolConfig;
-import redis.clients.jedis.JedisPubSub;
 
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -61,8 +61,7 @@ public final class HalloweenManager implements Listener {
     private JedisPool pool;
     private BukkitTask refreshTask;
     private BukkitTask flushTask;
-    private Thread completionThread;
-    private volatile JedisPubSub completionSubscriber;
+    private RedisSubscription completions;
     private volatile boolean running;
     private boolean failureLogged;
     private ActiveEvent activeEvent;
@@ -77,76 +76,42 @@ public final class HalloweenManager implements Listener {
     }
 
     public void start() {
-        String password = plugin.getConfig().getString("redis.password", "");
-        pool = new JedisPool(new JedisPoolConfig(),
-                plugin.getConfig().getString("redis.host", "localhost"),
-                plugin.getConfig().getInt("redis.port", 6379), 2_000,
-                password == null || password.isEmpty() ? null : password);
+        pool = RedisPools.open(plugin.getConfig(), 8);
         running = true;
-        completionThread = new Thread(this::listenForCompletions, "Halloween completions");
-        completionThread.setDaemon(true);
-        completionThread.start();
+        completions = new RedisSubscription(pool, plugin.getLogger(), this::onCompletion,
+                "crabcraft:halloween:completions");
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
         plugin.getServer().getPluginManager().registerEvents(bellDetector, plugin);
         refreshTask = Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, this::refresh, 0L, 20L * 10);
         flushTask = Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, this::flush, 20L, 20L);
     }
 
-    private void listenForCompletions() {
-        while (running) {
-            try (Jedis jedis = pool.getResource()) {
-                completionSubscriber = new JedisPubSub() {
-                    @Override
-                    public void onMessage(String channel, String message) {
-                        try {
-                            JsonObject completion = JsonParser.parseString(message).getAsJsonObject();
-                            UUID playerId = UUID.fromString(completion.get("minecraftUuid").getAsString());
-                            String task = switch (completion.get("task").getAsString()) {
-                                case "pumpkin_hunt" -> "Pumpkin Head’s Hunt";
-                                case "trick_or_treat" -> "Trick or Treat";
-                                case "back_from_the_dead" -> "Back from the Dead";
-                                default -> null;
-                            };
-                            if (task == null || !running) return;
-                            int count = completion.get("completedTasks").getAsInt();
-                            Bukkit.getScheduler().runTask(plugin, () -> {
-                                if (!running) return;
-                                Player player = Bukkit.getPlayer(playerId);
-                                if (player == null) return;
-                                player.sendMessage(Component.text("Completed ", TextColor.color(0xFF8C32))
-                                        .append(Component.text(task + "! ", TextColor.color(0xFFC65A)))
-                                        .append(Component.text("(" + count + "/3)", TextColor.color(0xADCA88))));
-                                if (count == 3) {
-                                    player.sendMessage(Component.text(
-                                            "You've earned an exclusive Discord role and an in-game pumpkin tag!", TextColor.color(0xFFC65A))
-                                            .hoverEvent(HoverEvent.showText(CrabMessages.text(
-                                                    "Link your Minecraft account on Discord to receive the role."
-                                                    + "\nYour tag is permanent. Equip it with /tags or /settings → Tags."))));
-                                }
-                            });
-                        } catch (Exception error) {
-                            if (running) plugin.getLogger().warning("Invalid Halloween completion: " + error.getMessage());
-                        }
-                    }
-
-                    @Override
-                    public void onSubscribe(String channel, int subscribedChannels) {
-                        if (!running) unsubscribe();
-                    }
-                };
-                if (running) jedis.subscribe(completionSubscriber, "crabcraft:halloween:completions");
-            } catch (Exception error) {
-                if (running) logFailure(error);
+    private void onCompletion(String message) {
+        JsonObject completion = JsonParser.parseString(message).getAsJsonObject();
+        UUID playerId = UUID.fromString(completion.get("minecraftUuid").getAsString());
+        String task = switch (completion.get("task").getAsString()) {
+            case "pumpkin_hunt" -> "Pumpkin Head’s Hunt";
+            case "trick_or_treat" -> "Trick or Treat";
+            case "back_from_the_dead" -> "Back from the Dead";
+            default -> null;
+        };
+        if (task == null || !running) return;
+        int count = completion.get("completedTasks").getAsInt();
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (!running) return;
+            Player player = Bukkit.getPlayer(playerId);
+            if (player == null) return;
+            player.sendMessage(Component.text("Completed ", TextColor.color(0xFF8C32))
+                    .append(Component.text(task + "! ", TextColor.color(0xFFC65A)))
+                    .append(Component.text("(" + count + "/3)", TextColor.color(0xADCA88))));
+            if (count == 3) {
+                player.sendMessage(Component.text(
+                        "You've earned an exclusive Discord role and an in-game pumpkin tag!", TextColor.color(0xFFC65A))
+                        .hoverEvent(HoverEvent.showText(CrabMessages.text(
+                                "Link your Minecraft account on Discord to receive the role."
+                                + "\nYour tag is permanent. Equip it with /tags or /settings → Tags."))));
             }
-            if (running) {
-                try {
-                    Thread.sleep(1_000);
-                } catch (InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
-            }
-        }
+        });
     }
 
     /** All Redis work runs asynchronously; only the requesting player receives the reply. */
@@ -319,14 +284,7 @@ public final class HalloweenManager implements Listener {
 
     public void shutdown() {
         running = false;
-        if (completionSubscriber != null && completionSubscriber.isSubscribed()) {
-            try {
-                completionSubscriber.unsubscribe();
-            } catch (Exception error) {
-                plugin.getLogger().fine("Halloween subscription already disconnected: " + error.getMessage());
-            }
-        }
-        if (completionThread != null) completionThread.interrupt();
+        if (completions != null) completions.close();
         if (refreshTask != null) refreshTask.cancel();
         if (flushTask != null) flushTask.cancel();
         HandlerList.unregisterAll(this);

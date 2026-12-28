@@ -1,18 +1,14 @@
 package crabcraft.net.crabUtilities.media;
 
 import crabcraft.net.crabUtilities.CrabUtilities;
-import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import crabcraft.net.crabUtilities.media.audio.AudioEngine;
 import crabcraft.net.crabUtilities.media.command.MediaCommand;
-import crabcraft.net.crabUtilities.media.command.DiscCommand;
-import crabcraft.net.crabUtilities.media.command.HornCommand;
 import crabcraft.net.crabUtilities.media.event.HornPlaybackListener;
 import crabcraft.net.crabUtilities.media.event.JukeboxPlaybackListener;
 import crabcraft.net.crabUtilities.media.file.LegacyMediaMigration;
 import crabcraft.net.crabUtilities.media.file.MediaConfig;
 import crabcraft.net.crabUtilities.media.language.MediaMessages;
-import net.kyori.adventure.text.Component;
-import org.bukkit.command.CommandSender;
+import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -23,30 +19,30 @@ import java.util.Arrays;
  * Disc, horn, and shared audio support owned by Crab Utilities.
  */
 public final class MediaFeature {
-  private static MediaFeature instance;
+  private static volatile MediaFeature instance;
 
   private final CrabUtilities javaPlugin;
   private final File dataFolder;
-  private final MediaConfig config;
+  private volatile MediaConfig config;
   private final MediaMessages language = new MediaMessages();
   private AutoCloseable packetEventsRegistration;
-  private boolean audioStarted;
+  private volatile AudioEngine audio;
   private boolean enabled;
 
   private MediaFeature(CrabUtilities javaPlugin) {
     this.javaPlugin = javaPlugin;
     this.dataFolder = new File(javaPlugin.getDataFolder(), "media");
-    this.config = new MediaConfig(javaPlugin);
   }
 
   /** Creates and enables the module during the main plugin's enable phase. */
   public static synchronized void enable(CrabUtilities javaPlugin) {
-    if (instance == null) {
+    if (instance == null || instance.javaPlugin != javaPlugin) {
       instance = new MediaFeature(javaPlugin);
     }
     MediaFeature feature = get();
-    if (feature.enabled) return;
+    if (feature.audio != null) return;
     if (!feature.integrationAvailable("voicechat")) {
+      feature.config = MediaConfig.load(javaPlugin.getConfig());
       warn("Media playback disabled: Simple Voice Chat must be installed");
       return;
     }
@@ -55,21 +51,33 @@ public final class MediaFeature {
       warn("Failed to create media data directory {}", feature.dataFolder.getAbsolutePath());
     }
     LegacyMediaMigration.run(feature.javaPlugin, feature.dataFolder);
-    Thread provisioner = new Thread(
-      AudioEngine.getInstance()::provision,
-      "CrabUtilities-MediaInit");
-    provisioner.setDaemon(true);
-    provisioner.start();
-    feature.audioStarted = true;
+    feature.config = MediaConfig.load(javaPlugin.getConfig());
+    feature.audio = new AudioEngine(feature);
+    var jukeboxes = new JukeboxPlaybackListener(javaPlugin, feature.audio,
+      () -> feature.config.discs().allowHoppers());
+    feature.audio.start(() -> VoiceMediaRegistry.getInstance().whenAttached(() -> {
+      // Spawn chunks may already be loaded when the decoder and voice API become available.
+      if (!javaPlugin.isEnabled()) return;
+      javaPlugin.getServer().getScheduler().runTask(javaPlugin, () -> {
+        if (feature.enabled) jukeboxes.resumeLoadedPlaylists();
+      });
+    }));
 
     if (!feature.integrationAvailable("packetevents")) {
       warn("Disc and horn interactions disabled because PacketEvents is not installed; shared audio remains available");
       return;
     }
 
-    feature.registerEvents();
+    try {
+      feature.packetEventsRegistration = JukeboxPacketFilter.install(jukeboxes);
+    } catch (LinkageError | RuntimeException exception) {
+      warn("Disc and horn interactions disabled. Shared audio remains available. PacketEvents error: {}",
+        exception.getMessage());
+      return;
+    }
+    jukeboxes.register();
+    javaPlugin.getServer().getPluginManager().registerEvents(new HornPlaybackListener(feature.audio), javaPlugin);
     feature.registerCommands();
-    feature.packetEventsRegistration = JukeboxPacketFilter.install();
     feature.enabled = true;
 
     info("Crab Utilities media feature enabled");
@@ -85,9 +93,9 @@ public final class MediaFeature {
       }
       instance.packetEventsRegistration = null;
     }
-    if (instance.audioStarted) {
-      AudioEngine.getInstance().shutdown();
-      instance.audioStarted = false;
+    if (instance.audio != null) {
+      instance.audio.shutdown();
+      instance.audio = null;
     }
     instance.enabled = false;
     info("Crab Utilities media feature disabled");
@@ -100,14 +108,14 @@ public final class MediaFeature {
 
   public CrabUtilities getJavaPlugin() { return javaPlugin; }
   public File getDataFolder() { return dataFolder; }
+  public AudioEngine audio() { return audio; }
   public MediaConfig getMediaConfig() { return config; }
   public MediaMessages getMessages() { return language; }
-  public org.bukkit.Server getServer() { return javaPlugin.getServer(); }
   public boolean isEnabled() { return enabled; }
 
   public boolean refreshConfiguration() {
-    boolean mediaPolicyReloaded = !audioStarted || AudioEngine.getInstance().reloadMediaPolicy();
-    return mediaPolicyReloaded;
+    config = MediaConfig.load(javaPlugin.getConfig());
+    return audio == null || audio.reloadMediaPolicy();
   }
 
   private boolean integrationAvailable(String name) {
@@ -118,24 +126,14 @@ public final class MediaFeature {
   private void registerCommands() {
     javaPlugin.getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
       var commands = event.registrar();
-      commands.register("disc", "Create, edit, and clear playable music discs.", java.util.List.of(), new DiscCommand());
-      commands.register("horn", "Create, edit, and clear playable goat horns.", java.util.List.of(), new HornCommand());
-      commands.register("cd", "Crab Utilities media commands.", java.util.List.of(), new MediaCommand());
+      commands.register("disc", "Create, edit, and clear playable music discs.", java.util.List.of(), MediaCommand.DISC);
+      commands.register("horn", "Create, edit, and clear playable goat horns.", java.util.List.of(), MediaCommand.HORN);
+      commands.register("cd", "Crab Utilities media commands.", java.util.List.of(), MediaCommand.CD);
     });
   }
 
-  private void registerEvents() {
-    var manager = javaPlugin.getServer().getPluginManager();
-    manager.registerEvents(new JukeboxPlaybackListener(), javaPlugin);
-    manager.registerEvents(new HornPlaybackListener(), javaPlugin);
-  }
-
-  public static void sendMessage(CommandSender sender, Component component) {
-    sender.sendMessage(component);
-  }
-
   public static void debug(@NotNull String message, Object... format) {
-    if (get().getMediaConfig().isDebug()) {
+    if (get().getMediaConfig().debug()) {
       get().javaPlugin.getSLF4JLogger().info(message, format);
     }
   }

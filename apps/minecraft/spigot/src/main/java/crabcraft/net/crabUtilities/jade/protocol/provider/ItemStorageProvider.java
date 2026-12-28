@@ -1,5 +1,6 @@
 package crabcraft.net.crabUtilities.jade.protocol.provider;
 
+import crabcraft.net.crabUtilities.PacketEventsCompatibility;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -50,7 +51,7 @@ public abstract class ItemStorageProvider<T extends Accessor<?>> implements Serv
         Encoding encoding = selectEncoding(
                 clientProtocol,
                 serverProtocol,
-                JadeProtocol.isPacketEventsAvailable() && VERSIONED_CODEC_AVAILABLE.get());
+                clientProtocol != serverProtocol && VERSIONED_CODEC_AVAILABLE.get() && JadeProtocol.isPacketEventsAvailable());
         if (encoding == Encoding.UNAVAILABLE && clientProtocol == serverProtocol + 1) {
             warnVersionedCodecUnavailable(clientProtocol, null);
         }
@@ -90,7 +91,8 @@ public abstract class ItemStorageProvider<T extends Accessor<?>> implements Serv
         }
         try {
             return PacketEventsItemStackEncoder.encode(accessor, entry, clientProtocol);
-        } catch (PacketEventsItemStackEncoder.UnsupportedClientProtocolException | LinkageError e) {
+        } catch (PacketEventsCompatibility.UnavailableException
+                 | PacketEventsItemStackEncoder.UnsupportedClientProtocolException | LinkageError e) {
             VERSIONED_CODEC_AVAILABLE.set(false);
             warnVersionedCodecUnavailable(clientProtocol, e);
             return null;
@@ -110,7 +112,8 @@ public abstract class ItemStorageProvider<T extends Accessor<?>> implements Serv
             return;
         }
         String message = "Jade item storage is unavailable for client protocol " + clientProtocol
-                + ". PacketEvents 2.14.0 or newer is required; inventory data will be omitted.";
+                + ". Install a PacketEvents build that supports both server and client protocols."
+                + " Inventory data will be omitted.";
         if (cause == null) {
             JadeBootstrap.LOGGER.warn(message);
         } else {

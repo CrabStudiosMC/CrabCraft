@@ -9,9 +9,20 @@ public final class AppleSkinLifecycleRegressionTest {
     }
 
     public static void main(String[] args) throws Exception {
+        syncOnlySendsChanges();
         shutdownInvalidatesSyncGenerations();
         syncTasksCancelAfterShutdown();
         integrationOwnsItsListenersAndChannels();
+    }
+
+    private static void syncOnlySendsChanges() {
+        var last = new AppleSkinSyncTask.LastSent();
+        check(last.saturationChanged(5) && last.exhaustionChanged(0), "initial sync missing");
+        for (int i = 0; i < 1200; i++) {
+            check(!last.saturationChanged(5) && !last.exhaustionChanged(0.005f), "unnecessary sync");
+        }
+        check(last.saturationChanged(4) && last.exhaustionChanged(0.011f), "cumulative change missed");
+        check(new AppleSkinSyncTask.LastSent().saturationChanged(4), "state leaked to another player");
     }
 
     private static void shutdownInvalidatesSyncGenerations() {

@@ -1,0 +1,65 @@
+# Minecraft chat uses MiniMessage. Use <username> for the account name.
+global-chat:
+  format: "<display_name><gray>:</gray> <message>"
+  mentions:
+    highlight: "<yellow><name></yellow>"
+
+# The group message also accepts <count>.
+tweaks:
+  sleep-broadcast:
+    single-format: "<#FCD05C><player><#F4F1EA> slept to skip the night."
+    multiple-format: "<#FCD05C><players><#F4F1EA> slept to skip the night."
+
+# Match the mute reminder in Velocity.
+punishments:
+  appeal: '<click:open_url:"https://discord.crabcraft.net">discord.crabcraft.net</click>'
+  mute-reminder:
+    temporary: |-
+      <#F97316>You can use text and voice chat again in <remaining>.
+      <#FDBA74><reason>
+      <gray>Appeal at <appeal>
+    permanent: |-
+      <#F97316>You can't use text or voice chat.
+      <#FDBA74><reason>
+      <gray>Appeal at <appeal>
+  chat-connecting: "<red>Chat is still connecting. Please try again."
+
+  # /history
+  history:
+    title: "Punishment history for <player>"
+    empty: "No punishments on record."
+    page: "Page <page>  ·  Select a punishment to view details."
+    entry: "<gold>#<id></gold>  <type>  ·  <status>  ·  <issued_at>"
+    details: "<type> <gold>#<id>"
+    issued-by: "Issued by"
+    reason: "Reason"
+    expiry: "Expiry"
+    undone-by: "Undone by"
+    undo-reason: "Undo reason"
+    unknown-staff: "Unknown"
+
+  # Edit and undo dialogs
+  editor:
+    title: "Edit punishment <gold>#<id>"
+    reason: "Reason"
+    remaining: "Remaining time  ·  <remaining>"
+    duration: "New duration"
+    hint: >-
+      Leave the duration blank to keep the expiry.
+      Enter a new duration from now (e.g. 1d30m) or permanent.
+    invalid-input: "<red>Enter a reason and check the length of your changes."
+  undo:
+    title: "Undo <type> <gold>#<id></gold>?"
+    player: "Player"
+    original-reason: "Original reason"
+    reason: "Undo reason (optional)"
+  buttons:
+    previous: "Previous page"
+    next: "Next page"
+    back: "Back"
+    edit: "Edit"
+    save: "Save changes"
+    undo: "Undo"
+    confirm: "Confirm undo"
+    cancel: "Cancel"
+    close: "Close"

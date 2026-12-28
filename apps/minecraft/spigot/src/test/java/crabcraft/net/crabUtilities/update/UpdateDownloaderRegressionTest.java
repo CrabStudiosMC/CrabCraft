@@ -30,6 +30,17 @@ public final class UpdateDownloaderRegressionTest {
 
         var targetDir = Files.createTempDirectory("crabutilities-update-test");
         try {
+            check(UpdateService.updateDirectory(targetDir, "pending").equals(targetDir.resolve("pending")),
+                    "ignored Paper's configured update folder");
+            for (String unsafe : new String[]{"", "  ", ".", "pending/.."}) {
+                try {
+                    UpdateService.updateDirectory(targetDir, unsafe);
+                    throw new AssertionError("staging in the live plugins folder was allowed");
+                } catch (IOException expected) {
+                    // A disabled or invalid update folder must leave the loaded plugin alone.
+                }
+            }
+            check(SemVer.parse("0.0.0-SNAPSHOT.local") == null, "local builds can stage incompatible tagged releases");
             String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
             var release = new ReleaseInfo(
                     "v1.1.0",

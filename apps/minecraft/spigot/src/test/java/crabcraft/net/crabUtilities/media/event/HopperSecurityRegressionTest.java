@@ -13,6 +13,7 @@ public final class HopperSecurityRegressionTest {
       "cancelled standard hopper transfers still reach the custom insertion handler");
     check(annotation.priority() == EventPriority.MONITOR,
       "hopper insertion runs before protection listeners have made their final decision");
+    // JukeboxPlaylistChecks verifies MONITOR and ignoreCancelled on the dynamically registered event.
 
     check(!JukeboxPlaybackListener.transferCompleted(true, false),
       "a cancelled transfer can trigger a delayed playback side effect");

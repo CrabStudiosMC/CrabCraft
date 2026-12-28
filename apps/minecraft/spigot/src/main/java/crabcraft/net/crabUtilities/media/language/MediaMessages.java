@@ -11,12 +11,12 @@ import java.util.Map;
 public final class MediaMessages {
   private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
   private static final Map<String, String> TEMPLATES = Map.ofEntries(
-    Map.entry("prefix", ""),
     Map.entry("error.command.cant-perform", "<#f77069>You can't run that command."),
     Map.entry("error.command.no-permission", "<#f77069>You don't have permission to do that."),
     Map.entry("error.command.disc-name-empty", "<#f77069>Please give the disc a name."),
     Map.entry("error.command.horn-name-empty", "<#f77069>Please give the horn a name."),
     Map.entry("error.command.url-empty", "<#f77069>Please paste a link first."),
+    Map.entry("error.command.unsupported-source", "<#f77069>Use a YouTube or SoundCloud link."),
     Map.entry("error.command.invalid-settings",
       "<#f77069>The volume or range is outside the allowed limits."),
     Map.entry("error.play.no-matches", "<#f77069>Couldn't find that track."),
@@ -28,7 +28,7 @@ public final class MediaMessages {
     Map.entry("command.create.description", "<#F4F1EA>Create a playable disc."),
     Map.entry("command.create.dialog.title", "<#FCD05C>Create a Music Disc"),
     Map.entry("command.create.dialog.body",
-      "<#b0b0b0>Paste a link to YouTube, SoundCloud, Twitch, or a direct audio file."),
+      "<#b0b0b0>Paste a YouTube or SoundCloud link."),
     Map.entry("command.create.dialog.input.url", "<#FCD05C>Link"),
     Map.entry("command.create.dialog.input.name", "<#FCD05C>Disc name"),
     Map.entry("command.create.dialog.input.volume", "<#FCD05C>Volume"),
@@ -56,8 +56,8 @@ public final class MediaMessages {
     Map.entry("command.horn.create.description", "<#F4F1EA>Create a playable horn."),
     Map.entry("command.horn.create.dialog.title", "<#FCD05C>Create a Goat Horn"),
     Map.entry("command.horn.create.dialog.body",
-      "<#b0b0b0>Paste a link to YouTube, SoundCloud, Twitch, or a direct audio file. "
-        + "Sounds are capped to the 7s goat horn cooldown."),
+      "<#b0b0b0>Paste a YouTube or SoundCloud link. "
+        + "Horn audio is limited to {0}s."),
     Map.entry("command.horn.create.dialog.input.url", "<#FCD05C>Link"),
     Map.entry("command.horn.create.dialog.input.name", "<#FCD05C>Horn name"),
     Map.entry("command.horn.create.dialog.input.volume", "<#FCD05C>Volume"),
@@ -81,45 +81,21 @@ public final class MediaMessages {
     Map.entry("command.horn.clear.messages.error.not-media-horn",
       "<#f77069>Hold a media horn to clear it."),
     Map.entry("command.horn.clear.messages.cleared", "<#77dd77>Your goat horn has been restored."),
-    Map.entry("command.help.syntax", "<#f77069>/cd help"),
-    Map.entry("command.help.description", "<#F4F1EA>Show the available commands."),
     Map.entry("command.help.messages.header", "<#FC835C>CD commands"),
-    Map.entry("command.help.messages.format", "{0}<#b0b0b0> — {1}"),
-    Map.entry("disc-name.youtube", "<#FF0000>YouTube disc"),
-    Map.entry("disc-name.soundcloud", "<#FF5500>SoundCloud disc"),
-    Map.entry("disc-name.http", "<#eb632d>HTTP disc"),
     Map.entry("now-playing", "<#FC835C>Now playing: <#FCD05C>{0}")
   );
 
-  public Component component(String key, Object... replacements) {
-    return plain(MINI_MESSAGE.deserialize(
-      replaceNumberedMarkers(template(key), replacements)
-    ));
+  public Component component(String key) {
+    return plain(MINI_MESSAGE.deserialize(template(key)));
   }
 
-  public Component component(String key, Component replacement) {
-    return literalReplacement(template(key), replacement);
-  }
-
-  public Component prefixedComponent(String key, Object... replacements) {
-    String rendered = template("prefix") + replaceNumberedMarkers(template(key), replacements);
-    return plain(MINI_MESSAGE.deserialize(rendered));
-  }
-
-  public String string(String key, Object... replacements) {
-    return replaceNumberedMarkers(template(key), replacements);
+  public Component component(String key, Object value) {
+    Component literal = value instanceof Component component ? component : Component.text(String.valueOf(value));
+    return literalReplacement(template(key), literal);
   }
 
   private static String template(String key) {
     return TEMPLATES.getOrDefault(key, "<red>Missing media message: " + key);
-  }
-
-  private static String replaceNumberedMarkers(String template, Object... replacements) {
-    String result = template;
-    for (int index = 0; index < replacements.length; index++) {
-      result = result.replace("{" + index + "}", String.valueOf(replacements[index]));
-    }
-    return result;
   }
 
   static Component literalReplacement(String template, Component replacement) {

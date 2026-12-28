@@ -172,7 +172,7 @@ final class OfflinePlayerInventoryStoreRegressionTest {
         Bootstrap.bootStrap();
         var registries = VanillaRegistries.createWorldLookup();
         BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(registries).forEach(components -> components.apply());
-        RegistryOps<Tag> operations = RegistryOps.create(NbtOps.INSTANCE, registries);
+        RegistryOps<Tag> operations = registries.createSerializationContext(NbtOps.INSTANCE);
         var customItem = new net.minecraft.world.item.ItemStack(Items.DIAMOND_SWORD);
         customItem.set(DataComponents.CUSTOM_NAME, Component.literal("Moderator's test sword"));
         customItem.set(DataComponents.DAMAGE, 17);

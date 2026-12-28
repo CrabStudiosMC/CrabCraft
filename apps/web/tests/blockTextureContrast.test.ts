@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { fileURLToPath } from "url";
 import sharp from "sharp";
+import { computeAverageColor } from "../scripts/compute-block-colors";
 import { calculateTextureContrast } from "../scripts/compute-block-texture-contrast";
 import blocks from "../src/data/blocks.json";
 import textureContrast from "../src/data/blockTextureContrast.json";
@@ -53,6 +54,18 @@ describe("block texture contrast", () => {
       const rgba = await sharp(path).ensureAlpha().raw().toBuffer();
       const contrast = textureContrast[block.texture as keyof typeof textureContrast];
       expect(contrast).toBe(Number(calculateTextureContrast(rgba).toFixed(6)));
+    }
+  });
+
+  test("CrabCraft faces match the catalogue's alpha-weighted colours and contrast", async () => {
+    for (const block of blocks.filter(({ texture }) => texture.startsWith("crabcraft/"))) {
+      const path = fileURLToPath(new URL(`../public/textures/blocks/${block.texture}.png`, import.meta.url));
+      const { data, info } = await sharp(path).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      expect([info.width, info.height]).toEqual([16, 16]);
+      expect(data.some((byte, i) => i % 4 === 3 && byte < 255)).toBe(block.id === "brittle_ice");
+      expect(await computeAverageColor(path)).toBe(block.color);
+      expect(textureContrast[block.texture as keyof typeof textureContrast])
+        .toBe(Number(calculateTextureContrast(data).toFixed(6)));
     }
   });
 });

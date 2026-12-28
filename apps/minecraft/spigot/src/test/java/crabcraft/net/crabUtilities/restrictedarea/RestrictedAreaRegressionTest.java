@@ -5,6 +5,8 @@ import io.papermc.paper.event.entity.EntityBreakEvent;
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.food.Foods;
@@ -16,12 +18,14 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Cushion;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Arrow;
 import org.bukkit.entity.EnderPearl;
+import org.bukkit.entity.Projectile;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
@@ -29,6 +33,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.event.inventory.ClickType;
@@ -68,10 +73,12 @@ public final class RestrictedAreaRegressionTest {
         verifyConfiguration();
         verifyPermissionChangesAreLive();
         verifyGriefProtectionInEveryWorld();
+        verifyIceBallUse();
         verifyCushionBreakProtection();
         verifyPersonalInventoryRemainsUsable();
         verifyNormalMovementAndCommands();
         verifyPassiveInteractionsStaySilent();
+        verifyBrittleIcePropagation();
         VerificationReminderRegressionTest.main(args);
     }
 
@@ -145,6 +152,34 @@ public final class RestrictedAreaRegressionTest {
             BlockBreakEvent permitted = new BlockBreakEvent(block, player);
             listener.onBlockBreak(permitted);
             check(!permitted.isCancelled(), "verified player still cannot build");
+        }
+    }
+
+    private static void verifyIceBallUse() throws Exception {
+        Material ice = Material.getMaterial("ICE_BALL");
+        if (ice == null) return; // Paper 26.3
+        RestrictedAreaListener listener = listener();
+        AtomicBoolean verified = new AtomicBoolean();
+        Player player = player(verified, new AtomicBoolean(), new AtomicInteger(), proxy(World.class, Map.of()));
+        var type = Class.forName("org.bukkit.entity.IceBall").asSubclass(Projectile.class);
+        var launch = new ProjectileLaunchEvent(proxy(type, Map.of("getShooter", player)));
+        listener.onProjectileLaunch(launch);
+        check(launch.isCancelled(), "unverified player could throw an ice ball");
+        var handler = RestrictedAreaListener.class.getMethod("onInteract", PlayerInteractEvent.class);
+        check(!handler.getAnnotation(EventHandler.class).ignoreCancelled(),
+                "Paper skips air clicks when cancelled block interactions are ignored");
+        for (Action action : new Action[]{Action.RIGHT_CLICK_AIR, Action.RIGHT_CLICK_BLOCK}) {
+            Block target = action == Action.RIGHT_CLICK_AIR ? null : proxy(Block.class, Map.of());
+            for (boolean hasAccess : new boolean[]{false, true}) {
+                verified.set(hasAccess);
+                var use = new PlayerInteractEvent(player, action, null, target, BlockFace.UP) {
+                    @Override public boolean hasItem() { return true; }
+                    @Override public Material getMaterial() { return ice; }
+                };
+                listener.onInteract(use);
+                check(use.useItemInHand() == (hasAccess ? Event.Result.DEFAULT : Event.Result.DENY),
+                        "incorrect ice ball consumption permission for " + action);
+            }
         }
     }
 
@@ -229,6 +264,20 @@ public final class RestrictedAreaRegressionTest {
                 proxy(Block.class, Map.of()), BlockFace.UP);
         listener.onInteract(physical);
         check(physical.useInteractedBlock() == Event.Result.DENY, "farmland/pressure plate protection was removed");
+        Material brittle = Material.getMaterial("BRITTLE_ICE");
+        if (brittle != null) {
+            Block ice = proxy(Block.class, Map.of("getType", brittle));
+            BlockData cracked = proxy(BlockData.class, Map.of("getMaterial", brittle));
+            EntityChangeBlockEvent step = new EntityChangeBlockEvent(player, ice, cracked);
+            listener.onBrittleIceCrack(step);
+            check(step.isCancelled(), "unverified footsteps could crack brittle ice");
+            for (Entity allowed : new Entity[]{proxy(Entity.class, Map.of()),
+                    player(new AtomicBoolean(true), new AtomicBoolean(), messages, player.getWorld())}) {
+                EntityChangeBlockEvent permitted = new EntityChangeBlockEvent(allowed, ice, cracked);
+                listener.onBrittleIceCrack(permitted);
+                check(!permitted.isCancelled(), "verified players or mobs cannot crack brittle ice");
+            }
+        }
         PlayerInteractEvent air = new PlayerInteractEvent(player, Action.RIGHT_CLICK_AIR, null, null, BlockFace.UP);
         Event.Result originalItemUse = air.useItemInHand();
         listener.onInteract(air);
@@ -253,6 +302,21 @@ public final class RestrictedAreaRegressionTest {
         };
         listener.onInteract(food);
         check(food.useItemInHand() != Event.Result.DENY, "eating while looking at a block was prevented");
+    }
+
+    private static void verifyBrittleIcePropagation() {
+        UUID world = UUID.randomUUID();
+        BlockPos ice = new BlockPos(-4, -32, 12);
+        var propagation = new BrittleIceProtection.Propagation(world, 100, ice);
+        check(!propagation.consume(world, 101, ice.north()), "ice changes on a later tick were suppressed");
+        check(!propagation.consume(UUID.randomUUID(), 100, ice.north()), "ice in a different world was suppressed");
+        check(!propagation.consume(world, 100, ice.north().east()), "diagonal ice was suppressed");
+        check(!propagation.consume(world, 100, ice), "a new step on the same block was suppressed");
+        for (Direction direction : Direction.values()) {
+            BlockPos neighbour = ice.relative(direction);
+            check(propagation.consume(world, 100, neighbour), "missing adjacent ice protection for " + direction);
+            check(!propagation.consume(world, 100, neighbour), "a later independent melt was suppressed");
+        }
     }
 
     private static void dispatch(RestrictedAreaListener listener, Event event) throws Exception {

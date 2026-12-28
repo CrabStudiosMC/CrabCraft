@@ -33,6 +33,7 @@ final class OpusVolumeScaler implements AutoCloseable {
         SpeakerState state = speakers.computeIfAbsent(speakerId,
                 ignored -> new SpeakerState(api.createDecoder(), api.createEncoder(OpusEncoderMode.VOIP)));
         synchronized (state) {
+            if (state.closed) return opus;
             if (cacheBySequence && state.cached != null && state.sequence == sequence) return state.cached;
             if (opus.length == 0) {
                 state.decoder.resetState();
@@ -53,8 +54,8 @@ final class OpusVolumeScaler implements AutoCloseable {
     static void applyGain(short[] samples, double gain) {
         double bounded = clampGain(gain);
         for (int i = 0; i < samples.length; i++) {
-            long scaled = Math.round(samples[i] * bounded);
-            samples[i] = (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, scaled));
+            // A gain in [0, 1] cannot push the input outside the signed short range.
+            samples[i] = (short) Math.round(samples[i] * bounded);
         }
     }
 
@@ -78,13 +79,16 @@ final class OpusVolumeScaler implements AutoCloseable {
         final OpusEncoder encoder;
         long sequence = Long.MIN_VALUE;
         byte[] cached;
+        boolean closed;
 
         SpeakerState(OpusDecoder decoder, OpusEncoder encoder) {
             this.decoder = decoder;
             this.encoder = encoder;
         }
 
-        void close() {
+        synchronized void close() {
+            if (closed) return;
+            closed = true;
             try { decoder.close(); } catch (Exception ignored) {}
             try { encoder.close(); } catch (Exception ignored) {}
         }

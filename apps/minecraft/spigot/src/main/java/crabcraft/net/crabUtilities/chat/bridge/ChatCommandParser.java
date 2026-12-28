@@ -9,8 +9,16 @@ final class ChatCommandParser {
             Set.of("msg", "message", "tell", "whisper", "w", "dm");
     private static final Set<String> REPLY_ALIASES = Set.of("r", "reply");
     private static final Set<String> STAFF_ALIASES = Set.of("sc", "staffchat");
+    private static final Set<String> BROADCAST_COMMANDS =
+            Set.of("me", "tm", "teammsg", "say", "tellraw", "broadcast", "broadcastworld");
 
     private ChatCommandParser() {}
+
+    static boolean isChatLabel(String label) {
+        String command = label.substring(label.lastIndexOf(':') + 1).toLowerCase(Locale.ROOT);
+        return PRIVATE_ALIASES.contains(command) || REPLY_ALIASES.contains(command)
+                || STAFF_ALIASES.contains(command) || BROADCAST_COMMANDS.contains(command);
+    }
 
     enum Type {
         NONE,

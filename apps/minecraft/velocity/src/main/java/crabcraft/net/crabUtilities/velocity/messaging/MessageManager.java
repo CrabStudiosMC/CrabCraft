@@ -2,6 +2,7 @@ package crabcraft.net.crabUtilities.velocity.messaging;
 
 import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.proxy.Player;
+import crabcraft.net.crabUtilities.moderation.ModerationMessages;
 import crabcraft.net.crabUtilities.velocity.CrabUtilitiesVelocity;
 import crabcraft.net.crabUtilities.velocity.NicknameComponentParser;
 import crabcraft.net.crabUtilities.velocity.PlayerSettingsService;
@@ -63,7 +64,15 @@ public class MessageManager {
         send(source, target.get(), message);
     }
 
+    boolean denyMutedSender(Player player) {
+        var mute = plugin.getModeration().mute(player.getUniqueId());
+        if (mute == null) return false;
+        deliver(player, ModerationMessages.muted(plugin.getConfig().messages(), mute.reason(), mute.expiresAt()));
+        return true;
+    }
+
     public void send(CommandSource source, Player target, Component message) {
+        if (source instanceof Player player && denyMutedSender(player)) return;
         UUID senderId = source instanceof Player p ? p.getUniqueId() : CONSOLE_UUID;
         if (senderId.equals(target.getUniqueId())) {
             deliver(source, MINI_MESSAGE.deserialize(plugin.getConfig().getMsgSelfError()));

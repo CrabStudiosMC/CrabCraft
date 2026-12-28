@@ -1,46 +1,32 @@
-# CrabUtilities - Client and Map Integrations
-
-# Server-side companions for client-side mods. Harmless for players without
-# the matching mod installed.
+# Client mods
 mod-protocols:
-  # Carpet protocol v2 support for Litematica and Tweakeroo EasyPlace.
-  # Requires PacketEvents.
   accurate-block-placement:
-    enabled: false
-    # Permit candles to be placed without a supporting block when requested by
-    # an accurate-placement client.
+    enabled: false  # EasyPlace requires PacketEvents.
     air-placement:
       candles: false
+
   jade:
     enabled: true
-    # Inventory-bearing providers bypass Bukkit protection/ownership hooks when
-    # reading NMS containers, so keep them disabled until that can be authorised.
-    inventory-data-enabled: false
+    inventory-data-enabled: false  # Direct reads bypass protection plugins.
+
   appleskin:
     enabled: true
-  # Synchronise each player's Simple Voice Animations head style, split height,
-  # and intensity with other players on the server.
   simple-voice-animations:
     enabled: true
   xaero-map:
     enabled: true
-    # Backend id sent to Xaero clients so each server behind a proxy has separate
-    # saved map data. 0 generates a random id once and writes it back here.
-    server-id: 0
+    server-id: 0  # Generate a unique ID on first use.
 
-# BlueMap integration. Soft dependency; skipped when BlueMap isn't installed.
+# BlueMap reads the keyword from the first line of a sign.
 bluemap:
-  # Writing the keyword on a sign's top line adds a POI marker at the sign;
-  # breaking or editing the sign removes it. Markers persist in
-  # bluemap-sign-markers.yml.
   sign-markers:
     enabled: false
     keyword: "[map]"
     marker-set-label: "Player Markers"
     toggleable: true
     default-hidden: false
-    # Optional custom icon path/URL resolved against BlueMap's web root. The
-    # anchor is the icon pixel that sits on the marker position.
+
+    # Icon paths use the web root. Anchors are in pixels.
     icon: ""
     icon-anchor-x: 0
     icon-anchor-y: 0

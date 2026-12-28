@@ -4,5 +4,9 @@ import net.minecraft.nbt.CompoundTag;
 import crabcraft.net.crabUtilities.jade.protocol.accessor.Accessor;
 
 public interface ServerDataProvider<T extends Accessor<?>> extends JadeProvider {
+    default boolean supportsProtocol(int clientProtocol) {
+        return true;
+    }
+
     void appendServerData(CompoundTag data, T accessor);
 }

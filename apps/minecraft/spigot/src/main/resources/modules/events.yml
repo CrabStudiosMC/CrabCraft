@@ -1,0 +1,10 @@
+# Match the Redis keys used by the Discord bot.
+bingo:
+  enabled: false
+  redis-stream: "crabcraft:bingo:completions"
+  active-card-key: "crabcraft:bingo:active-card"
+  excluded-worlds: []
+
+halloween:
+  enabled: false
+  excluded-worlds: []

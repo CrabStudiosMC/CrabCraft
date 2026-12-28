@@ -108,7 +108,7 @@ final class PaperTagServiceRegressionTest {
         service.query(online, replies::add);
         UUID staleSession = lastRequest().requestId();
         Player departed = online;
-        service.onQuit(new PlayerQuitEvent(departed, (Component) null));
+        service.onQuit(new PlayerQuitEvent(departed, (Component) null, PlayerQuitEvent.QuitReason.DISCONNECTED));
         online = player(PLAYER_ID);
         service.query(online, replies::add);
         UUID currentSession = lastRequest().requestId();

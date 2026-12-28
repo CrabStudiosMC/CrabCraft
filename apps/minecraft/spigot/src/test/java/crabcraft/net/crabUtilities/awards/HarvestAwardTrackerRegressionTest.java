@@ -28,8 +28,9 @@ import java.util.function.Function;
 public final class HarvestAwardTrackerRegressionTest {
     public static void main(String[] args) throws Exception {
         var stored = new HashMap<Object, Object>();
+        var reads = new java.util.concurrent.atomic.AtomicInteger();
         PersistentDataContainer data = proxy(PersistentDataContainer.class, (method, values) -> switch (method) {
-            case "get" -> stored.get(values[0]);
+            case "get" -> { reads.incrementAndGet(); yield stored.get(values[0]); }
             case "set" -> { stored.put(values[0], values[2]); yield null; }
             default -> throw new UnsupportedOperationException(method);
         });
@@ -47,7 +48,9 @@ public final class HarvestAwardTrackerRegressionTest {
         tracker.onShear(shear);
         check(score(player, "harvest_honeycomb") == 0, "cancelled shearing counted");
         shear.setCancelled(false);
+        reads.set(0);
         tracker.onShear(shear);
+        check(reads.get() == 1, "a single harvest loaded unrelated counters");
         tracker.onShear(new PlayerShearBlockEvent(player, block(Material.BEEHIVE), item(Material.SHEARS, 1),
                 EquipmentSlot.OFF_HAND, List.of(item(Material.HONEYCOMB, 2))));
         tracker.onShear(new PlayerShearBlockEvent(player, block(Material.PUMPKIN), item(Material.SHEARS, 1),

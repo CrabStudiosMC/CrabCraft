@@ -84,18 +84,10 @@ public class LocatorBarManager implements Listener {
     }
 
     private void onSettingsChanged(UUID uuid, PlayerSettings settings) {
-        Runnable task = () -> {
-            Player player = Bukkit.getPlayer(uuid);
-            if (player != null) {
-                enableLocatorBarGameRule(player.getWorld());
-                apply(player, settings.isLocatorBar());
-            }
-        };
-
-        if (Bukkit.isPrimaryThread()) {
-            task.run();
-        } else {
-            Bukkit.getScheduler().runTask(plugin, task);
+        Player player = Bukkit.getPlayer(uuid);
+        if (player != null) {
+            enableLocatorBarGameRule(player.getWorld());
+            apply(player, settings.locatorBar());
         }
     }
 

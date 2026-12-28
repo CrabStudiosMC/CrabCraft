@@ -1,7 +1,7 @@
 {
-  "version": "26.3",
+  "version": "26.4.1",
   "source": "https://minecraft.wiki/w/Block",
-  "sourceRevision": 3894334,
+  "sourceRevision": 3951488,
   "entries": [
     {
       "id": "acacia-button",
@@ -791,102 +791,137 @@
       "sprite": 106
     },
     {
+      "id": "brittle-ice",
+      "name": "Brittle Ice",
+      "aliases": [],
+      "article": "Brittle Ice",
+      "sprite": 107
+    },
+    {
       "id": "brown-mushroom",
       "name": "Brown Mushroom",
       "aliases": [],
       "article": "Brown Mushroom",
-      "sprite": 107
+      "sprite": 108
     },
     {
       "id": "brown-mushroom-block",
       "name": "Brown Mushroom Block",
       "aliases": [],
       "article": "Brown Mushroom Block",
-      "sprite": 108
+      "sprite": 109
     },
     {
       "id": "bubble-column",
       "name": "Bubble Column",
       "aliases": [],
       "article": "Bubble Column",
-      "sprite": 109
+      "sprite": 110
     },
     {
       "id": "bubble-coral",
       "name": "Bubble Coral",
       "aliases": [],
       "article": "Bubble Coral",
-      "sprite": 110
+      "sprite": 111
     },
     {
       "id": "bubble-coral-block",
       "name": "Bubble Coral Block",
       "aliases": [],
       "article": "Bubble Coral Block",
-      "sprite": 111
+      "sprite": 112
     },
     {
       "id": "bubble-coral-fan",
       "name": "Bubble Coral Fan",
       "aliases": [],
       "article": "Bubble Coral Fan",
-      "sprite": 112
+      "sprite": 113
     },
     {
       "id": "budding-amethyst",
       "name": "Budding Amethyst",
       "aliases": [],
       "article": "Budding Amethyst",
-      "sprite": 113
+      "sprite": 114
     },
     {
       "id": "bush",
       "name": "Bush",
       "aliases": [],
       "article": "Bush",
-      "sprite": 114
+      "sprite": 115
     },
     {
       "id": "cactus",
       "name": "Cactus",
       "aliases": [],
       "article": "Cactus",
-      "sprite": 115
+      "sprite": 116
     },
     {
       "id": "cactus-flower",
       "name": "Cactus Flower",
       "aliases": [],
       "article": "Cactus Flower",
-      "sprite": 116
+      "sprite": 117
     },
     {
       "id": "cake",
       "name": "Cake",
       "aliases": [],
       "article": "Cake",
-      "sprite": 117
+      "sprite": 118
     },
     {
       "id": "calcite",
       "name": "Calcite",
       "aliases": [],
       "article": "Calcite",
-      "sprite": 118
+      "sprite": 119
+    },
+    {
+      "id": "calcite-pillar",
+      "name": "Calcite Pillar",
+      "aliases": [],
+      "article": "Calcite Pillar",
+      "sprite": 120
+    },
+    {
+      "id": "calcite-slab",
+      "name": "Calcite Slab",
+      "aliases": [],
+      "article": "Calcite Slab",
+      "sprite": 121
+    },
+    {
+      "id": "calcite-stairs",
+      "name": "Calcite Stairs",
+      "aliases": [],
+      "article": "Calcite Stairs",
+      "sprite": 122
+    },
+    {
+      "id": "calcite-wall",
+      "name": "Calcite Wall",
+      "aliases": [],
+      "article": "Calcite Wall",
+      "sprite": 123
     },
     {
       "id": "calibrated-sculk-sensor",
       "name": "Calibrated Sculk Sensor",
       "aliases": [],
       "article": "Calibrated Sculk Sensor",
-      "sprite": 119
+      "sprite": 124
     },
     {
       "id": "campfire",
       "name": "Campfire",
       "aliases": [],
       "article": "Campfire",
-      "sprite": 120
+      "sprite": 125
     },
     {
       "id": "candle",
@@ -910,7 +945,7 @@
         "Yellow Candle"
       ],
       "article": "Candle",
-      "sprite": 121
+      "sprite": 126
     },
     {
       "id": "carpet",
@@ -934,455 +969,469 @@
         "Yellow Carpet"
       ],
       "article": "White Carpet",
-      "sprite": 122
+      "sprite": 127
     },
     {
       "id": "carrot",
       "name": "Carrot",
       "aliases": [],
       "article": "Carrot",
-      "sprite": 123
+      "sprite": 128
     },
     {
       "id": "cartography-table",
       "name": "Cartography Table",
       "aliases": [],
       "article": "Cartography Table",
-      "sprite": 124
+      "sprite": 129
     },
     {
       "id": "carved-pumpkin",
       "name": "Carved Pumpkin",
       "aliases": [],
       "article": "Carved Pumpkin",
-      "sprite": 125
+      "sprite": 130
     },
     {
       "id": "cauldron",
       "name": "Cauldron",
       "aliases": [],
       "article": "Cauldron",
-      "sprite": 126
+      "sprite": 131
     },
     {
       "id": "cave-vines",
       "name": "Cave Vines",
       "aliases": [],
       "article": "Cave Vines",
-      "sprite": 127
+      "sprite": 132
     },
     {
       "id": "chain-command-block",
       "name": "Chain Command Block",
       "aliases": [],
       "article": "Chain Command Block",
-      "sprite": 128
+      "sprite": 133
     },
     {
       "id": "cherry-button",
       "name": "Cherry Button",
       "aliases": [],
       "article": "Cherry Button",
-      "sprite": 129
+      "sprite": 134
     },
     {
       "id": "cherry-door",
       "name": "Cherry Door",
       "aliases": [],
       "article": "Cherry Door",
-      "sprite": 130
+      "sprite": 135
     },
     {
       "id": "cherry-fence",
       "name": "Cherry Fence",
       "aliases": [],
       "article": "Cherry Fence",
-      "sprite": 131
+      "sprite": 136
     },
     {
       "id": "cherry-fence-gate",
       "name": "Cherry Fence Gate",
       "aliases": [],
       "article": "Cherry Fence Gate",
-      "sprite": 132
+      "sprite": 137
     },
     {
       "id": "cherry-hanging-sign",
       "name": "Cherry Hanging Sign",
       "aliases": [],
       "article": "Cherry Hanging Sign",
-      "sprite": 133
+      "sprite": 138
     },
     {
       "id": "cherry-leaves",
       "name": "Cherry Leaves",
       "aliases": [],
       "article": "Cherry Leaves",
-      "sprite": 134
+      "sprite": 139
     },
     {
       "id": "cherry-log",
       "name": "Cherry Log",
       "aliases": [],
       "article": "Cherry Log",
-      "sprite": 135
+      "sprite": 140
     },
     {
       "id": "cherry-planks",
       "name": "Cherry Planks",
       "aliases": [],
       "article": "Cherry Planks",
-      "sprite": 136
+      "sprite": 141
     },
     {
       "id": "cherry-pressure-plate",
       "name": "Cherry Pressure Plate",
       "aliases": [],
       "article": "Cherry Pressure Plate",
-      "sprite": 137
+      "sprite": 142
     },
     {
       "id": "cherry-sapling",
       "name": "Cherry Sapling",
       "aliases": [],
       "article": "Cherry Sapling",
-      "sprite": 138
+      "sprite": 143
     },
     {
       "id": "cherry-shelf",
       "name": "Cherry Shelf",
       "aliases": [],
       "article": "Cherry Shelf",
-      "sprite": 139
+      "sprite": 144
     },
     {
       "id": "cherry-sign",
       "name": "Cherry Sign",
       "aliases": [],
       "article": "Cherry Sign",
-      "sprite": 140
+      "sprite": 145
     },
     {
       "id": "cherry-slab",
       "name": "Cherry Slab",
       "aliases": [],
       "article": "Cherry Slab",
-      "sprite": 141
+      "sprite": 146
     },
     {
       "id": "cherry-stairs",
       "name": "Cherry Stairs",
       "aliases": [],
       "article": "Cherry Stairs",
-      "sprite": 142
+      "sprite": 147
     },
     {
       "id": "cherry-trapdoor",
       "name": "Cherry Trapdoor",
       "aliases": [],
       "article": "Cherry Trapdoor",
-      "sprite": 143
+      "sprite": 148
     },
     {
       "id": "cherry-wood",
       "name": "Cherry Wood",
       "aliases": [],
       "article": "Cherry Wood",
-      "sprite": 144
+      "sprite": 149
     },
     {
       "id": "chest",
       "name": "Chest",
       "aliases": [],
       "article": "Chest",
-      "sprite": 145
+      "sprite": 150
     },
     {
       "id": "chipped-anvil",
       "name": "Chipped Anvil",
       "aliases": [],
       "article": "Chipped Anvil",
-      "sprite": 146
+      "sprite": 151
     },
     {
       "id": "chiseled-bookshelf",
       "name": "Chiseled Bookshelf",
       "aliases": [],
       "article": "Chiseled Bookshelf",
-      "sprite": 147
+      "sprite": 152
     },
     {
       "id": "chiseled-cinnabar",
       "name": "Chiseled Cinnabar",
       "aliases": [],
       "article": "Chiseled Cinnabar",
-      "sprite": 148
+      "sprite": 153
     },
     {
       "id": "chiseled-copper",
       "name": "Chiseled Copper",
       "aliases": [],
       "article": "Chiseled Copper",
-      "sprite": 149
+      "sprite": 154
     },
     {
       "id": "chiseled-deepslate",
       "name": "Chiseled Deepslate",
       "aliases": [],
       "article": "Chiseled Deepslate",
-      "sprite": 150
+      "sprite": 155
     },
     {
       "id": "chiseled-nether-bricks",
       "name": "Chiseled Nether Bricks",
       "aliases": [],
       "article": "Chiseled Nether Bricks",
-      "sprite": 151
+      "sprite": 156
+    },
+    {
+      "id": "chiseled-packed-ice",
+      "name": "Chiseled Packed Ice",
+      "aliases": [],
+      "article": "Chiseled Packed Ice",
+      "sprite": 157
     },
     {
       "id": "chiseled-polished-blackstone",
       "name": "Chiseled Polished Blackstone",
       "aliases": [],
       "article": "Chiseled Polished Blackstone",
-      "sprite": 152
+      "sprite": 158
     },
     {
       "id": "chiseled-quartz-block",
       "name": "Chiseled Quartz Block",
       "aliases": [],
       "article": "Chiseled Quartz Block",
-      "sprite": 153
+      "sprite": 159
     },
     {
       "id": "chiseled-red-sandstone",
       "name": "Chiseled Red Sandstone",
       "aliases": [],
       "article": "Chiseled Red Sandstone",
-      "sprite": 154
+      "sprite": 160
     },
     {
       "id": "chiseled-resin-bricks",
       "name": "Chiseled Resin Bricks",
       "aliases": [],
       "article": "Chiseled Resin Bricks",
-      "sprite": 155
+      "sprite": 161
     },
     {
       "id": "chiseled-sandstone",
       "name": "Chiseled Sandstone",
       "aliases": [],
       "article": "Chiseled Sandstone",
-      "sprite": 156
+      "sprite": 162
+    },
+    {
+      "id": "chiseled-soulshale",
+      "name": "Chiseled Soulshale",
+      "aliases": [],
+      "article": "Chiseled Soulshale",
+      "sprite": 163
     },
     {
       "id": "chiseled-stone-bricks",
       "name": "Chiseled Stone Bricks",
       "aliases": [],
       "article": "Chiseled Stone Bricks",
-      "sprite": 157
+      "sprite": 164
     },
     {
       "id": "chiseled-sulfur",
       "name": "Chiseled Sulfur",
       "aliases": [],
       "article": "Chiseled Sulfur",
-      "sprite": 158
+      "sprite": 165
     },
     {
       "id": "chiseled-tuff",
       "name": "Chiseled Tuff",
       "aliases": [],
       "article": "Chiseled Tuff",
-      "sprite": 159
+      "sprite": 166
     },
     {
       "id": "chiseled-tuff-bricks",
       "name": "Chiseled Tuff Bricks",
       "aliases": [],
       "article": "Chiseled Tuff Bricks",
-      "sprite": 160
+      "sprite": 167
     },
     {
       "id": "chorus-flower",
       "name": "Chorus Flower",
       "aliases": [],
       "article": "Chorus Flower",
-      "sprite": 161
+      "sprite": 168
     },
     {
       "id": "chorus-plant",
       "name": "Chorus Plant",
       "aliases": [],
       "article": "Chorus Plant",
-      "sprite": 162
+      "sprite": 169
     },
     {
       "id": "cinnabar",
       "name": "Cinnabar",
       "aliases": [],
       "article": "Cinnabar",
-      "sprite": 163
+      "sprite": 170
     },
     {
       "id": "cinnabar-brick-slab",
       "name": "Cinnabar Brick Slab",
       "aliases": [],
       "article": "Cinnabar Brick Slab",
-      "sprite": 164
+      "sprite": 171
     },
     {
       "id": "cinnabar-brick-stairs",
       "name": "Cinnabar Brick Stairs",
       "aliases": [],
       "article": "Cinnabar Brick Stairs",
-      "sprite": 165
+      "sprite": 172
     },
     {
       "id": "cinnabar-brick-wall",
       "name": "Cinnabar Brick Wall",
       "aliases": [],
       "article": "Cinnabar Brick Wall",
-      "sprite": 166
+      "sprite": 173
     },
     {
       "id": "cinnabar-bricks",
       "name": "Cinnabar Bricks",
       "aliases": [],
       "article": "Cinnabar Bricks",
-      "sprite": 167
+      "sprite": 174
     },
     {
       "id": "cinnabar-slab",
       "name": "Cinnabar Slab",
       "aliases": [],
       "article": "Cinnabar Slab",
-      "sprite": 168
+      "sprite": 175
     },
     {
       "id": "cinnabar-stairs",
       "name": "Cinnabar Stairs",
       "aliases": [],
       "article": "Cinnabar Stairs",
-      "sprite": 169
+      "sprite": 176
     },
     {
       "id": "cinnabar-wall",
       "name": "Cinnabar Wall",
       "aliases": [],
       "article": "Cinnabar Wall",
-      "sprite": 170
+      "sprite": 177
     },
     {
       "id": "clay",
       "name": "Clay",
       "aliases": [],
       "article": "Clay",
-      "sprite": 171
+      "sprite": 178
     },
     {
       "id": "closed-eyeblossom",
       "name": "Closed Eyeblossom",
       "aliases": [],
       "article": "Closed Eyeblossom",
-      "sprite": 172
+      "sprite": 179
     },
     {
       "id": "coal-ore",
       "name": "Coal Ore",
       "aliases": [],
       "article": "Coal Ore",
-      "sprite": 173
+      "sprite": 180
     },
     {
       "id": "coarse-dirt",
       "name": "Coarse Dirt",
       "aliases": [],
       "article": "Coarse Dirt",
-      "sprite": 174
+      "sprite": 181
     },
     {
       "id": "cobbled-deepslate",
       "name": "Cobbled Deepslate",
       "aliases": [],
       "article": "Cobbled Deepslate",
-      "sprite": 175
+      "sprite": 182
     },
     {
       "id": "cobbled-deepslate-slab",
       "name": "Cobbled Deepslate Slab",
       "aliases": [],
       "article": "Cobbled Deepslate Slab",
-      "sprite": 176
+      "sprite": 183
     },
     {
       "id": "cobbled-deepslate-stairs",
       "name": "Cobbled Deepslate Stairs",
       "aliases": [],
       "article": "Cobbled Deepslate Stairs",
-      "sprite": 177
+      "sprite": 184
     },
     {
       "id": "cobbled-deepslate-wall",
       "name": "Cobbled Deepslate Wall",
       "aliases": [],
       "article": "Cobbled Deepslate Wall",
-      "sprite": 178
+      "sprite": 185
     },
     {
       "id": "cobblestone",
       "name": "Cobblestone",
       "aliases": [],
       "article": "Cobblestone",
-      "sprite": 179
+      "sprite": 186
     },
     {
       "id": "cobblestone-slab",
       "name": "Cobblestone Slab",
       "aliases": [],
       "article": "Cobblestone Slab",
-      "sprite": 180
+      "sprite": 187
     },
     {
       "id": "cobblestone-stairs",
       "name": "Cobblestone Stairs",
       "aliases": [],
       "article": "Cobblestone Stairs",
-      "sprite": 181
+      "sprite": 188
     },
     {
       "id": "cobblestone-wall",
       "name": "Cobblestone Wall",
       "aliases": [],
       "article": "Cobblestone Wall",
-      "sprite": 182
+      "sprite": 189
     },
     {
       "id": "cobweb",
       "name": "Cobweb",
       "aliases": [],
       "article": "Cobweb",
-      "sprite": 183
+      "sprite": 190
     },
     {
       "id": "cocoa",
       "name": "Cocoa",
       "aliases": [],
       "article": "Cocoa",
-      "sprite": 184
+      "sprite": 191
     },
     {
       "id": "command-block",
       "name": "Command Block",
       "aliases": [],
       "article": "Command Block",
-      "sprite": 185
+      "sprite": 192
     },
     {
       "id": "composter",
       "name": "Composter",
       "aliases": [],
       "article": "Composter",
-      "sprite": 186
+      "sprite": 193
     },
     {
       "id": "concrete",
@@ -1406,7 +1455,7 @@
         "Yellow Concrete"
       ],
       "article": "White Concrete",
-      "sprite": 187
+      "sprite": 194
     },
     {
       "id": "concrete-powder",
@@ -1430,7 +1479,7 @@
         "Yellow Concrete Powder"
       ],
       "article": "White Concrete Powder",
-      "sprite": 188
+      "sprite": 195
     },
     {
       "id": "concrete-slab",
@@ -1454,7 +1503,7 @@
         "Yellow Concrete Slab"
       ],
       "article": "White Concrete Slab",
-      "sprite": 189
+      "sprite": 196
     },
     {
       "id": "concrete-stairs",
@@ -1478,1127 +1527,1127 @@
         "Yellow Concrete Stairs"
       ],
       "article": "White Concrete Stairs",
-      "sprite": 190
+      "sprite": 197
     },
     {
       "id": "conduit",
       "name": "Conduit",
       "aliases": [],
       "article": "Conduit",
-      "sprite": 191
+      "sprite": 198
     },
     {
       "id": "copper-bars",
       "name": "Copper Bars",
       "aliases": [],
       "article": "Copper Bars",
-      "sprite": 192
+      "sprite": 199
     },
     {
       "id": "copper-bulb",
       "name": "Copper Bulb",
       "aliases": [],
       "article": "Copper Bulb",
-      "sprite": 193
+      "sprite": 200
     },
     {
       "id": "copper-chain",
       "name": "Copper Chain",
       "aliases": [],
       "article": "Copper Chain",
-      "sprite": 194
+      "sprite": 201
     },
     {
       "id": "copper-chest",
       "name": "Copper Chest",
       "aliases": [],
       "article": "Copper Chest",
-      "sprite": 195
+      "sprite": 202
     },
     {
       "id": "copper-door",
       "name": "Copper Door",
       "aliases": [],
       "article": "Copper Door",
-      "sprite": 196
+      "sprite": 203
     },
     {
       "id": "copper-golem-statue",
       "name": "Copper Golem Statue",
       "aliases": [],
       "article": "Copper Golem Statue",
-      "sprite": 197
+      "sprite": 204
     },
     {
       "id": "copper-grate",
       "name": "Copper Grate",
       "aliases": [],
       "article": "Copper Grate",
-      "sprite": 198
+      "sprite": 205
     },
     {
       "id": "copper-lantern",
       "name": "Copper Lantern",
       "aliases": [],
       "article": "Copper Lantern",
-      "sprite": 199
+      "sprite": 206
     },
     {
       "id": "copper-ore",
       "name": "Copper Ore",
       "aliases": [],
       "article": "Copper Ore",
-      "sprite": 200
+      "sprite": 207
     },
     {
       "id": "copper-torch",
       "name": "Copper Torch",
       "aliases": [],
       "article": "Copper Torch",
-      "sprite": 201
+      "sprite": 208
     },
     {
       "id": "copper-trapdoor",
       "name": "Copper Trapdoor",
       "aliases": [],
       "article": "Copper Trapdoor",
-      "sprite": 202
+      "sprite": 209
     },
     {
       "id": "cornflower",
       "name": "Cornflower",
       "aliases": [],
       "article": "Cornflower",
-      "sprite": 203
+      "sprite": 210
     },
     {
       "id": "cracked-deepslate-bricks",
       "name": "Cracked Deepslate Bricks",
       "aliases": [],
       "article": "Cracked Deepslate Bricks",
-      "sprite": 204
+      "sprite": 211
     },
     {
       "id": "cracked-deepslate-tiles",
       "name": "Cracked Deepslate Tiles",
       "aliases": [],
       "article": "Cracked Deepslate Tiles",
-      "sprite": 205
+      "sprite": 212
     },
     {
       "id": "cracked-nether-bricks",
       "name": "Cracked Nether Bricks",
       "aliases": [],
       "article": "Cracked Nether Bricks",
-      "sprite": 206
+      "sprite": 213
     },
     {
       "id": "cracked-polished-blackstone-bricks",
       "name": "Cracked Polished Blackstone Bricks",
       "aliases": [],
       "article": "Cracked Polished Blackstone Bricks",
-      "sprite": 207
+      "sprite": 214
     },
     {
       "id": "cracked-stone-bricks",
       "name": "Cracked Stone Bricks",
       "aliases": [],
       "article": "Cracked Stone Bricks",
-      "sprite": 208
+      "sprite": 215
     },
     {
       "id": "crafter",
       "name": "Crafter",
       "aliases": [],
       "article": "Crafter",
-      "sprite": 209
+      "sprite": 216
     },
     {
       "id": "crafting-table",
       "name": "Crafting Table",
       "aliases": [],
       "article": "Crafting Table",
-      "sprite": 210
+      "sprite": 217
     },
     {
       "id": "creaking-heart",
       "name": "Creaking Heart",
       "aliases": [],
       "article": "Creaking Heart",
-      "sprite": 211
+      "sprite": 218
     },
     {
       "id": "creeper-head",
       "name": "Creeper Head",
       "aliases": [],
       "article": "Creeper Head",
-      "sprite": 212
+      "sprite": 219
     },
     {
       "id": "crimson-button",
       "name": "Crimson Button",
       "aliases": [],
       "article": "Crimson Button",
-      "sprite": 213
+      "sprite": 220
     },
     {
       "id": "crimson-door",
       "name": "Crimson Door",
       "aliases": [],
       "article": "Crimson Door",
-      "sprite": 214
+      "sprite": 221
     },
     {
       "id": "crimson-fence",
       "name": "Crimson Fence",
       "aliases": [],
       "article": "Crimson Fence",
-      "sprite": 215
+      "sprite": 222
     },
     {
       "id": "crimson-fence-gate",
       "name": "Crimson Fence Gate",
       "aliases": [],
       "article": "Crimson Fence Gate",
-      "sprite": 216
+      "sprite": 223
     },
     {
       "id": "crimson-fungus",
       "name": "Crimson Fungus",
       "aliases": [],
       "article": "Crimson Fungus",
-      "sprite": 217
+      "sprite": 224
     },
     {
       "id": "crimson-hanging-sign",
       "name": "Crimson Hanging Sign",
       "aliases": [],
       "article": "Crimson Hanging Sign",
-      "sprite": 218
+      "sprite": 225
     },
     {
       "id": "crimson-hyphae",
       "name": "Crimson Hyphae",
       "aliases": [],
       "article": "Crimson Hyphae",
-      "sprite": 219
+      "sprite": 226
     },
     {
       "id": "crimson-nylium",
       "name": "Crimson Nylium",
       "aliases": [],
       "article": "Crimson Nylium",
-      "sprite": 220
+      "sprite": 227
     },
     {
       "id": "crimson-planks",
       "name": "Crimson Planks",
       "aliases": [],
       "article": "Crimson Planks",
-      "sprite": 221
+      "sprite": 228
     },
     {
       "id": "crimson-pressure-plate",
       "name": "Crimson Pressure Plate",
       "aliases": [],
       "article": "Crimson Pressure Plate",
-      "sprite": 222
+      "sprite": 229
     },
     {
       "id": "crimson-roots",
       "name": "Crimson Roots",
       "aliases": [],
       "article": "Crimson Roots",
-      "sprite": 223
+      "sprite": 230
     },
     {
       "id": "crimson-shelf",
       "name": "Crimson Shelf",
       "aliases": [],
       "article": "Crimson Shelf",
-      "sprite": 224
+      "sprite": 231
     },
     {
       "id": "crimson-sign",
       "name": "Crimson Sign",
       "aliases": [],
       "article": "Crimson Sign",
-      "sprite": 225
+      "sprite": 232
     },
     {
       "id": "crimson-slab",
       "name": "Crimson Slab",
       "aliases": [],
       "article": "Crimson Slab",
-      "sprite": 226
+      "sprite": 233
     },
     {
       "id": "crimson-stairs",
       "name": "Crimson Stairs",
       "aliases": [],
       "article": "Crimson Stairs",
-      "sprite": 227
+      "sprite": 234
     },
     {
       "id": "crimson-stem",
       "name": "Crimson Stem",
       "aliases": [],
       "article": "Crimson Stem",
-      "sprite": 228
+      "sprite": 235
     },
     {
       "id": "crimson-trapdoor",
       "name": "Crimson Trapdoor",
       "aliases": [],
       "article": "Crimson Trapdoor",
-      "sprite": 229
+      "sprite": 236
     },
     {
       "id": "crying-obsidian",
       "name": "Crying Obsidian",
       "aliases": [],
       "article": "Crying Obsidian",
-      "sprite": 230
+      "sprite": 237
     },
     {
       "id": "cut-copper",
       "name": "Cut Copper",
       "aliases": [],
       "article": "Cut Copper",
-      "sprite": 231
+      "sprite": 238
     },
     {
       "id": "cut-copper-slab",
       "name": "Cut Copper Slab",
       "aliases": [],
       "article": "Cut Copper Slab",
-      "sprite": 232
+      "sprite": 239
     },
     {
       "id": "cut-copper-stairs",
       "name": "Cut Copper Stairs",
       "aliases": [],
       "article": "Cut Copper Stairs",
-      "sprite": 233
+      "sprite": 240
     },
     {
       "id": "cut-red-sandstone",
       "name": "Cut Red Sandstone",
       "aliases": [],
       "article": "Cut Red Sandstone",
-      "sprite": 234
+      "sprite": 241
     },
     {
       "id": "cut-red-sandstone-slab",
       "name": "Cut Red Sandstone Slab",
       "aliases": [],
       "article": "Cut Red Sandstone Slab",
-      "sprite": 235
+      "sprite": 242
     },
     {
       "id": "cut-sandstone",
       "name": "Cut Sandstone",
       "aliases": [],
       "article": "Cut Sandstone",
-      "sprite": 236
+      "sprite": 243
     },
     {
       "id": "cut-sandstone-slab",
       "name": "Cut Sandstone Slab",
       "aliases": [],
       "article": "Cut Sandstone Slab",
-      "sprite": 237
+      "sprite": 244
     },
     {
       "id": "damaged-anvil",
       "name": "Damaged Anvil",
       "aliases": [],
       "article": "Damaged Anvil",
-      "sprite": 238
+      "sprite": 245
     },
     {
       "id": "dandelion",
       "name": "Dandelion",
       "aliases": [],
       "article": "Dandelion",
-      "sprite": 239
+      "sprite": 246
     },
     {
       "id": "dark-oak-button",
       "name": "Dark Oak Button",
       "aliases": [],
       "article": "Dark Oak Button",
-      "sprite": 240
+      "sprite": 247
     },
     {
       "id": "dark-oak-door",
       "name": "Dark Oak Door",
       "aliases": [],
       "article": "Dark Oak Door",
-      "sprite": 241
+      "sprite": 248
     },
     {
       "id": "dark-oak-fence",
       "name": "Dark Oak Fence",
       "aliases": [],
       "article": "Dark Oak Fence",
-      "sprite": 242
+      "sprite": 249
     },
     {
       "id": "dark-oak-fence-gate",
       "name": "Dark Oak Fence Gate",
       "aliases": [],
       "article": "Dark Oak Fence Gate",
-      "sprite": 243
+      "sprite": 250
     },
     {
       "id": "dark-oak-hanging-sign",
       "name": "Dark Oak Hanging Sign",
       "aliases": [],
       "article": "Dark Oak Hanging Sign",
-      "sprite": 244
+      "sprite": 251
     },
     {
       "id": "dark-oak-leaves",
       "name": "Dark Oak Leaves",
       "aliases": [],
       "article": "Dark Oak Leaves",
-      "sprite": 245
+      "sprite": 252
     },
     {
       "id": "dark-oak-log",
       "name": "Dark Oak Log",
       "aliases": [],
       "article": "Dark Oak Log",
-      "sprite": 246
+      "sprite": 253
     },
     {
       "id": "dark-oak-planks",
       "name": "Dark Oak Planks",
       "aliases": [],
       "article": "Dark Oak Planks",
-      "sprite": 247
+      "sprite": 254
     },
     {
       "id": "dark-oak-pressure-plate",
       "name": "Dark Oak Pressure Plate",
       "aliases": [],
       "article": "Dark Oak Pressure Plate",
-      "sprite": 248
+      "sprite": 255
     },
     {
       "id": "dark-oak-sapling",
       "name": "Dark Oak Sapling",
       "aliases": [],
       "article": "Dark Oak Sapling",
-      "sprite": 249
+      "sprite": 256
     },
     {
       "id": "dark-oak-shelf",
       "name": "Dark Oak Shelf",
       "aliases": [],
       "article": "Dark Oak Shelf",
-      "sprite": 250
+      "sprite": 257
     },
     {
       "id": "dark-oak-sign",
       "name": "Dark Oak Sign",
       "aliases": [],
       "article": "Dark Oak Sign",
-      "sprite": 251
+      "sprite": 258
     },
     {
       "id": "dark-oak-slab",
       "name": "Dark Oak Slab",
       "aliases": [],
       "article": "Dark Oak Slab",
-      "sprite": 252
+      "sprite": 259
     },
     {
       "id": "dark-oak-stairs",
       "name": "Dark Oak Stairs",
       "aliases": [],
       "article": "Dark Oak Stairs",
-      "sprite": 253
+      "sprite": 260
     },
     {
       "id": "dark-oak-trapdoor",
       "name": "Dark Oak Trapdoor",
       "aliases": [],
       "article": "Dark Oak Trapdoor",
-      "sprite": 254
+      "sprite": 261
     },
     {
       "id": "dark-oak-wood",
       "name": "Dark Oak Wood",
       "aliases": [],
       "article": "Dark Oak Wood",
-      "sprite": 255
+      "sprite": 262
     },
     {
       "id": "dark-prismarine",
       "name": "Dark Prismarine",
       "aliases": [],
       "article": "Dark Prismarine",
-      "sprite": 256
+      "sprite": 263
     },
     {
       "id": "dark-prismarine-slab",
       "name": "Dark Prismarine Slab",
       "aliases": [],
       "article": "Dark Prismarine Slab",
-      "sprite": 257
+      "sprite": 264
     },
     {
       "id": "dark-prismarine-stairs",
       "name": "Dark Prismarine Stairs",
       "aliases": [],
       "article": "Dark Prismarine Stairs",
-      "sprite": 258
+      "sprite": 265
     },
     {
       "id": "daylight-detector",
       "name": "Daylight Detector",
       "aliases": [],
       "article": "Daylight Detector",
-      "sprite": 259
+      "sprite": 266
     },
     {
       "id": "dead-brain-coral",
       "name": "Dead Brain Coral",
       "aliases": [],
       "article": "Dead Brain Coral",
-      "sprite": 260
+      "sprite": 267
     },
     {
       "id": "dead-brain-coral-block",
       "name": "Dead Brain Coral Block",
       "aliases": [],
       "article": "Dead Brain Coral Block",
-      "sprite": 261
+      "sprite": 268
     },
     {
       "id": "dead-brain-coral-fan",
       "name": "Dead Brain Coral Fan",
       "aliases": [],
       "article": "Dead Brain Coral Fan",
-      "sprite": 262
+      "sprite": 269
     },
     {
       "id": "dead-bubble-coral",
       "name": "Dead Bubble Coral",
       "aliases": [],
       "article": "Dead Bubble Coral",
-      "sprite": 263
+      "sprite": 270
     },
     {
       "id": "dead-bubble-coral-block",
       "name": "Dead Bubble Coral Block",
       "aliases": [],
       "article": "Dead Bubble Coral Block",
-      "sprite": 264
+      "sprite": 271
     },
     {
       "id": "dead-bubble-coral-fan",
       "name": "Dead Bubble Coral Fan",
       "aliases": [],
       "article": "Dead Bubble Coral Fan",
-      "sprite": 265
+      "sprite": 272
     },
     {
       "id": "dead-bush",
       "name": "Dead Bush",
       "aliases": [],
       "article": "Dead Bush",
-      "sprite": 266
+      "sprite": 273
     },
     {
       "id": "dead-fire-coral",
       "name": "Dead Fire Coral",
       "aliases": [],
       "article": "Dead Fire Coral",
-      "sprite": 267
+      "sprite": 274
     },
     {
       "id": "dead-fire-coral-block",
       "name": "Dead Fire Coral Block",
       "aliases": [],
       "article": "Dead Fire Coral Block",
-      "sprite": 268
+      "sprite": 275
     },
     {
       "id": "dead-fire-coral-fan",
       "name": "Dead Fire Coral Fan",
       "aliases": [],
       "article": "Dead Fire Coral Fan",
-      "sprite": 269
+      "sprite": 276
     },
     {
       "id": "dead-horn-coral",
       "name": "Dead Horn Coral",
       "aliases": [],
       "article": "Dead Horn Coral",
-      "sprite": 270
+      "sprite": 277
     },
     {
       "id": "dead-horn-coral-block",
       "name": "Dead Horn Coral Block",
       "aliases": [],
       "article": "Dead Horn Coral Block",
-      "sprite": 271
+      "sprite": 278
     },
     {
       "id": "dead-horn-coral-fan",
       "name": "Dead Horn Coral Fan",
       "aliases": [],
       "article": "Dead Horn Coral Fan",
-      "sprite": 272
+      "sprite": 279
     },
     {
       "id": "dead-tube-coral",
       "name": "Dead Tube Coral",
       "aliases": [],
       "article": "Dead Tube Coral",
-      "sprite": 273
+      "sprite": 280
     },
     {
       "id": "dead-tube-coral-block",
       "name": "Dead Tube Coral Block",
       "aliases": [],
       "article": "Dead Tube Coral Block",
-      "sprite": 274
+      "sprite": 281
     },
     {
       "id": "dead-tube-coral-fan",
       "name": "Dead Tube Coral Fan",
       "aliases": [],
       "article": "Dead Tube Coral Fan",
-      "sprite": 275
+      "sprite": 282
     },
     {
       "id": "decorated-pot",
       "name": "Decorated Pot",
       "aliases": [],
       "article": "Decorated Pot",
-      "sprite": 276
+      "sprite": 283
     },
     {
       "id": "deepslate",
       "name": "Deepslate",
       "aliases": [],
       "article": "Deepslate",
-      "sprite": 277
+      "sprite": 284
     },
     {
       "id": "deepslate-brick-slab",
       "name": "Deepslate Brick Slab",
       "aliases": [],
       "article": "Deepslate Brick Slab",
-      "sprite": 278
+      "sprite": 285
     },
     {
       "id": "deepslate-brick-stairs",
       "name": "Deepslate Brick Stairs",
       "aliases": [],
       "article": "Deepslate Brick Stairs",
-      "sprite": 279
+      "sprite": 286
     },
     {
       "id": "deepslate-brick-wall",
       "name": "Deepslate Brick Wall",
       "aliases": [],
       "article": "Deepslate Brick Wall",
-      "sprite": 280
+      "sprite": 287
     },
     {
       "id": "deepslate-bricks",
       "name": "Deepslate Bricks",
       "aliases": [],
       "article": "Deepslate Bricks",
-      "sprite": 281
+      "sprite": 288
     },
     {
       "id": "deepslate-coal-ore",
       "name": "Deepslate Coal Ore",
       "aliases": [],
       "article": "Deepslate Coal Ore",
-      "sprite": 282
+      "sprite": 289
     },
     {
       "id": "deepslate-copper-ore",
       "name": "Deepslate Copper Ore",
       "aliases": [],
       "article": "Deepslate Copper Ore",
-      "sprite": 283
+      "sprite": 290
     },
     {
       "id": "deepslate-diamond-ore",
       "name": "Deepslate Diamond Ore",
       "aliases": [],
       "article": "Deepslate Diamond Ore",
-      "sprite": 284
+      "sprite": 291
     },
     {
       "id": "deepslate-emerald-ore",
       "name": "Deepslate Emerald Ore",
       "aliases": [],
       "article": "Deepslate Emerald Ore",
-      "sprite": 285
+      "sprite": 292
     },
     {
       "id": "deepslate-gold-ore",
       "name": "Deepslate Gold Ore",
       "aliases": [],
       "article": "Deepslate Gold Ore",
-      "sprite": 286
+      "sprite": 293
     },
     {
       "id": "deepslate-iron-ore",
       "name": "Deepslate Iron Ore",
       "aliases": [],
       "article": "Deepslate Iron Ore",
-      "sprite": 287
+      "sprite": 294
     },
     {
       "id": "deepslate-lapis-lazuli-ore",
       "name": "Deepslate Lapis Lazuli Ore",
       "aliases": [],
       "article": "Deepslate Lapis Lazuli Ore",
-      "sprite": 288
+      "sprite": 295
     },
     {
       "id": "deepslate-redstone-ore",
       "name": "Deepslate Redstone Ore",
       "aliases": [],
       "article": "Deepslate Redstone Ore",
-      "sprite": 289
+      "sprite": 296
     },
     {
       "id": "deepslate-tile-slab",
       "name": "Deepslate Tile Slab",
       "aliases": [],
       "article": "Deepslate Tile Slab",
-      "sprite": 290
+      "sprite": 297
     },
     {
       "id": "deepslate-tile-stairs",
       "name": "Deepslate Tile Stairs",
       "aliases": [],
       "article": "Deepslate Tile Stairs",
-      "sprite": 291
+      "sprite": 298
     },
     {
       "id": "deepslate-tile-wall",
       "name": "Deepslate Tile Wall",
       "aliases": [],
       "article": "Deepslate Tile Wall",
-      "sprite": 292
+      "sprite": 299
     },
     {
       "id": "deepslate-tiles",
       "name": "Deepslate Tiles",
       "aliases": [],
       "article": "Deepslate Tiles",
-      "sprite": 293
+      "sprite": 300
     },
     {
       "id": "detector-rail",
       "name": "Detector Rail",
       "aliases": [],
       "article": "Detector Rail",
-      "sprite": 294
+      "sprite": 301
     },
     {
       "id": "diamond-ore",
       "name": "Diamond Ore",
       "aliases": [],
       "article": "Diamond Ore",
-      "sprite": 295
+      "sprite": 302
     },
     {
       "id": "diorite",
       "name": "Diorite",
       "aliases": [],
       "article": "Diorite",
-      "sprite": 296
+      "sprite": 303
     },
     {
       "id": "diorite-slab",
       "name": "Diorite Slab",
       "aliases": [],
       "article": "Diorite Slab",
-      "sprite": 297
+      "sprite": 304
     },
     {
       "id": "diorite-stairs",
       "name": "Diorite Stairs",
       "aliases": [],
       "article": "Diorite Stairs",
-      "sprite": 298
+      "sprite": 305
     },
     {
       "id": "diorite-wall",
       "name": "Diorite Wall",
       "aliases": [],
       "article": "Diorite Wall",
-      "sprite": 299
+      "sprite": 306
     },
     {
       "id": "dirt",
       "name": "Dirt",
       "aliases": [],
       "article": "Dirt",
-      "sprite": 300
+      "sprite": 307
     },
     {
       "id": "dirt-path",
       "name": "Dirt Path",
       "aliases": [],
       "article": "Dirt Path",
-      "sprite": 301
+      "sprite": 308
     },
     {
       "id": "dispenser",
       "name": "Dispenser",
       "aliases": [],
       "article": "Dispenser",
-      "sprite": 302
+      "sprite": 309
     },
     {
       "id": "dragon-egg",
       "name": "Dragon Egg",
       "aliases": [],
       "article": "Dragon Egg",
-      "sprite": 303
+      "sprite": 310
     },
     {
       "id": "dragon-head",
       "name": "Dragon Head",
       "aliases": [],
       "article": "Dragon Head",
-      "sprite": 304
+      "sprite": 311
     },
     {
       "id": "dried-ghast",
       "name": "Dried Ghast",
       "aliases": [],
       "article": "Dried Ghast",
-      "sprite": 305
+      "sprite": 312
     },
     {
       "id": "dried-kelp-block",
       "name": "Dried Kelp Block",
       "aliases": [],
       "article": "Dried Kelp Block",
-      "sprite": 306
+      "sprite": 313
     },
     {
       "id": "dripstone-block",
       "name": "Dripstone Block",
       "aliases": [],
       "article": "Dripstone Block",
-      "sprite": 307
+      "sprite": 314
     },
     {
       "id": "dropper",
       "name": "Dropper",
       "aliases": [],
       "article": "Dropper",
-      "sprite": 308
+      "sprite": 315
     },
     {
       "id": "emerald-ore",
       "name": "Emerald Ore",
       "aliases": [],
       "article": "Emerald Ore",
-      "sprite": 309
+      "sprite": 316
     },
     {
       "id": "enchanting-table",
       "name": "Enchanting Table",
       "aliases": [],
       "article": "Enchanting Table",
-      "sprite": 310
+      "sprite": 317
     },
     {
       "id": "end-gateway",
       "name": "End Gateway",
       "aliases": [],
       "article": "End Gateway (block)",
-      "sprite": 311
+      "sprite": 318
     },
     {
       "id": "end-portal",
       "name": "End Portal",
       "aliases": [],
       "article": "End Portal (block)",
-      "sprite": 312
+      "sprite": 319
     },
     {
       "id": "end-portal-frame",
       "name": "End Portal Frame",
       "aliases": [],
       "article": "End Portal Frame",
-      "sprite": 313
+      "sprite": 320
     },
     {
       "id": "end-rod",
       "name": "End Rod",
       "aliases": [],
       "article": "End Rod",
-      "sprite": 314
+      "sprite": 321
     },
     {
       "id": "end-stone",
       "name": "End Stone",
       "aliases": [],
       "article": "End Stone",
-      "sprite": 315
+      "sprite": 322
     },
     {
       "id": "end-stone-brick-slab",
       "name": "End Stone Brick Slab",
       "aliases": [],
       "article": "End Stone Brick Slab",
-      "sprite": 316
+      "sprite": 323
     },
     {
       "id": "end-stone-brick-stairs",
       "name": "End Stone Brick Stairs",
       "aliases": [],
       "article": "End Stone Brick Stairs",
-      "sprite": 317
+      "sprite": 324
     },
     {
       "id": "end-stone-brick-wall",
       "name": "End Stone Brick Wall",
       "aliases": [],
       "article": "End Stone Brick Wall",
-      "sprite": 318
+      "sprite": 325
     },
     {
       "id": "end-stone-bricks",
       "name": "End Stone Bricks",
       "aliases": [],
       "article": "End Stone Bricks",
-      "sprite": 319
+      "sprite": 326
     },
     {
       "id": "ender-chest",
       "name": "Ender Chest",
       "aliases": [],
       "article": "Ender Chest",
-      "sprite": 320
+      "sprite": 327
     },
     {
       "id": "exposed-chiseled-copper",
       "name": "Exposed Chiseled Copper",
       "aliases": [],
       "article": "Exposed Chiseled Copper",
-      "sprite": 321
+      "sprite": 328
     },
     {
       "id": "exposed-copper",
       "name": "Exposed Copper",
       "aliases": [],
       "article": "Exposed Copper",
-      "sprite": 322
+      "sprite": 329
     },
     {
       "id": "exposed-copper-bars",
       "name": "Exposed Copper Bars",
       "aliases": [],
       "article": "Exposed Copper Bars",
-      "sprite": 323
+      "sprite": 330
     },
     {
       "id": "exposed-copper-bulb",
       "name": "Exposed Copper Bulb",
       "aliases": [],
       "article": "Exposed Copper Bulb",
-      "sprite": 324
+      "sprite": 331
     },
     {
       "id": "exposed-copper-chain",
       "name": "Exposed Copper Chain",
       "aliases": [],
       "article": "Exposed Copper Chain",
-      "sprite": 325
+      "sprite": 332
     },
     {
       "id": "exposed-copper-chest",
       "name": "Exposed Copper Chest",
       "aliases": [],
       "article": "Exposed Copper Chest",
-      "sprite": 326
+      "sprite": 333
     },
     {
       "id": "exposed-copper-door",
       "name": "Exposed Copper Door",
       "aliases": [],
       "article": "Exposed Copper Door",
-      "sprite": 327
+      "sprite": 334
     },
     {
       "id": "exposed-copper-golem-statue",
       "name": "Exposed Copper Golem Statue",
       "aliases": [],
       "article": "Exposed Copper Golem Statue",
-      "sprite": 328
+      "sprite": 335
     },
     {
       "id": "exposed-copper-grate",
       "name": "Exposed Copper Grate",
       "aliases": [],
       "article": "Exposed Copper Grate",
-      "sprite": 329
+      "sprite": 336
     },
     {
       "id": "exposed-copper-lantern",
       "name": "Exposed Copper Lantern",
       "aliases": [],
       "article": "Exposed Copper Lantern",
-      "sprite": 330
+      "sprite": 337
     },
     {
       "id": "exposed-copper-trapdoor",
       "name": "Exposed Copper Trapdoor",
       "aliases": [],
       "article": "Exposed Copper Trapdoor",
-      "sprite": 331
+      "sprite": 338
     },
     {
       "id": "exposed-cut-copper",
       "name": "Exposed Cut Copper",
       "aliases": [],
       "article": "Exposed Cut Copper",
-      "sprite": 332
+      "sprite": 339
     },
     {
       "id": "exposed-cut-copper-slab",
       "name": "Exposed Cut Copper Slab",
       "aliases": [],
       "article": "Exposed Cut Copper Slab",
-      "sprite": 333
+      "sprite": 340
     },
     {
       "id": "exposed-cut-copper-stairs",
       "name": "Exposed Cut Copper Stairs",
       "aliases": [],
       "article": "Exposed Cut Copper Stairs",
-      "sprite": 334
+      "sprite": 341
     },
     {
       "id": "exposed-lightning-rod",
       "name": "Exposed Lightning Rod",
       "aliases": [],
       "article": "Exposed Lightning Rod",
-      "sprite": 335
+      "sprite": 342
     },
     {
       "id": "farmland",
       "name": "Farmland",
       "aliases": [],
       "article": "Farmland",
-      "sprite": 336
+      "sprite": 343
     },
     {
       "id": "fern",
       "name": "Fern",
       "aliases": [],
       "article": "Fern",
-      "sprite": 337
+      "sprite": 344
     },
     {
       "id": "fire",
       "name": "Fire",
       "aliases": [],
       "article": "Fire",
-      "sprite": 338
+      "sprite": 345
     },
     {
       "id": "fire-coral",
       "name": "Fire Coral",
       "aliases": [],
       "article": "Fire Coral",
-      "sprite": 339
+      "sprite": 346
     },
     {
       "id": "fire-coral-block",
       "name": "Fire Coral Block",
       "aliases": [],
       "article": "Fire Coral Block",
-      "sprite": 340
+      "sprite": 347
     },
     {
       "id": "fire-coral-fan",
       "name": "Fire Coral Fan",
       "aliases": [],
       "article": "Fire Coral Fan",
-      "sprite": 341
+      "sprite": 348
     },
     {
       "id": "firefly-bush",
       "name": "Firefly Bush",
       "aliases": [],
       "article": "Firefly Bush",
-      "sprite": 342
+      "sprite": 349
     },
     {
       "id": "fletching-table",
       "name": "Fletching Table",
       "aliases": [],
       "article": "Fletching Table",
-      "sprite": 343
+      "sprite": 350
     },
     {
       "id": "flower-pot",
       "name": "Flower Pot",
       "aliases": [],
       "article": "Flower Pot",
-      "sprite": 344
+      "sprite": 351
     },
     {
       "id": "flowering-azalea",
       "name": "Flowering Azalea",
       "aliases": [],
       "article": "Flowering Azalea",
-      "sprite": 345
+      "sprite": 352
     },
     {
       "id": "flowering-azalea-leaves",
       "name": "Flowering Azalea Leaves",
       "aliases": [],
       "article": "Flowering Azalea Leaves",
-      "sprite": 346
+      "sprite": 353
     },
     {
       "id": "frogspawn",
       "name": "Frogspawn",
       "aliases": [],
       "article": "Frogspawn",
-      "sprite": 347
+      "sprite": 354
     },
     {
       "id": "frosted-ice",
       "name": "Frosted Ice",
       "aliases": [],
       "article": "Frosted Ice",
-      "sprite": 348
+      "sprite": 355
     },
     {
       "id": "furnace",
       "name": "Furnace",
       "aliases": [],
       "article": "Furnace",
-      "sprite": 349
+      "sprite": 356
     },
     {
       "id": "gilded-blackstone",
       "name": "Gilded Blackstone",
       "aliases": [],
       "article": "Gilded Blackstone",
-      "sprite": 350
+      "sprite": 357
     },
     {
       "id": "glass",
@@ -2622,7 +2671,7 @@
         "Yellow Stained Glass"
       ],
       "article": "Glass",
-      "sprite": 351
+      "sprite": 358
     },
     {
       "id": "glass-pane",
@@ -2646,7 +2695,7 @@
         "Yellow Stained Glass Pane"
       ],
       "article": "Glass Pane",
-      "sprite": 352
+      "sprite": 359
     },
     {
       "id": "glazed-terracotta",
@@ -2670,98 +2719,98 @@
         "Yellow Glazed Terracotta"
       ],
       "article": "White Glazed Terracotta",
-      "sprite": 353
+      "sprite": 360
     },
     {
       "id": "glow-item-frame",
       "name": "Glow Item Frame",
       "aliases": [],
       "article": "Glow Item Frame",
-      "sprite": 354
+      "sprite": 361
     },
     {
       "id": "glow-lichen",
       "name": "Glow Lichen",
       "aliases": [],
       "article": "Glow Lichen",
-      "sprite": 355
+      "sprite": 362
     },
     {
       "id": "glowstone",
       "name": "Glowstone",
       "aliases": [],
       "article": "Glowstone",
-      "sprite": 356
+      "sprite": 363
     },
     {
       "id": "gold-ore",
       "name": "Gold Ore",
       "aliases": [],
       "article": "Gold Ore",
-      "sprite": 357
+      "sprite": 364
     },
     {
       "id": "golden-dandelion",
       "name": "Golden Dandelion",
       "aliases": [],
       "article": "Golden Dandelion",
-      "sprite": 358
+      "sprite": 365
     },
     {
       "id": "granite",
       "name": "Granite",
       "aliases": [],
       "article": "Granite",
-      "sprite": 359
+      "sprite": 366
     },
     {
       "id": "granite-slab",
       "name": "Granite Slab",
       "aliases": [],
       "article": "Granite Slab",
-      "sprite": 360
+      "sprite": 367
     },
     {
       "id": "granite-stairs",
       "name": "Granite Stairs",
       "aliases": [],
       "article": "Granite Stairs",
-      "sprite": 361
+      "sprite": 368
     },
     {
       "id": "granite-wall",
       "name": "Granite Wall",
       "aliases": [],
       "article": "Granite Wall",
-      "sprite": 362
+      "sprite": 369
     },
     {
       "id": "grass-block",
       "name": "Grass Block",
       "aliases": [],
       "article": "Grass Block",
-      "sprite": 363
+      "sprite": 370
     },
     {
       "id": "gravel",
       "name": "Gravel",
       "aliases": [],
       "article": "Gravel",
-      "sprite": 364
+      "sprite": 371
     },
     {
       "id": "grindstone",
       "name": "Grindstone",
       "aliases": [],
       "article": "Grindstone",
-      "sprite": 365
+      "sprite": 372
     },
     {
       "id": "hanging-roots",
       "name": "Hanging Roots",
       "aliases": [],
       "article": "Hanging Roots",
-      "sprite": 366
+      "sprite": 373
     },
     {
       "id": "hay-bale",
@@ -2770,315 +2819,329 @@
         "Hay Block"
       ],
       "article": "Hay Bale",
-      "sprite": 367
+      "sprite": 374
     },
     {
       "id": "heavy-core",
       "name": "Heavy Core",
       "aliases": [],
       "article": "Heavy Core",
-      "sprite": 368
+      "sprite": 375
     },
     {
       "id": "heavy-weighted-pressure-plate",
       "name": "Heavy Weighted Pressure Plate",
       "aliases": [],
       "article": "Heavy Weighted Pressure Plate",
-      "sprite": 369
+      "sprite": 376
     },
     {
       "id": "honey-block",
       "name": "Honey Block",
       "aliases": [],
       "article": "Honey Block",
-      "sprite": 370
+      "sprite": 377
     },
     {
       "id": "honeycomb-block",
       "name": "Honeycomb Block",
       "aliases": [],
       "article": "Honeycomb Block",
-      "sprite": 371
+      "sprite": 378
     },
     {
       "id": "hopper",
       "name": "Hopper",
       "aliases": [],
       "article": "Hopper",
-      "sprite": 372
+      "sprite": 379
     },
     {
       "id": "horn-coral",
       "name": "Horn Coral",
       "aliases": [],
       "article": "Horn Coral",
-      "sprite": 373
+      "sprite": 380
     },
     {
       "id": "horn-coral-block",
       "name": "Horn Coral Block",
       "aliases": [],
       "article": "Horn Coral Block",
-      "sprite": 374
+      "sprite": 381
     },
     {
       "id": "horn-coral-fan",
       "name": "Horn Coral Fan",
       "aliases": [],
       "article": "Horn Coral Fan",
-      "sprite": 375
+      "sprite": 382
     },
     {
       "id": "ice",
       "name": "Ice",
       "aliases": [],
       "article": "Ice",
-      "sprite": 376
+      "sprite": 383
+    },
+    {
+      "id": "ice-crystal",
+      "name": "Ice Crystal",
+      "aliases": [],
+      "article": "Ice Crystal",
+      "sprite": 384
+    },
+    {
+      "id": "icicle",
+      "name": "Icicle",
+      "aliases": [],
+      "article": "Icicle",
+      "sprite": 385
     },
     {
       "id": "infested-chiseled-stone-bricks",
       "name": "Infested Chiseled Stone Bricks",
       "aliases": [],
       "article": "Infested Chiseled Stone Bricks",
-      "sprite": 377
+      "sprite": 386
     },
     {
       "id": "infested-cobblestone",
       "name": "Infested Cobblestone",
       "aliases": [],
       "article": "Infested Cobblestone",
-      "sprite": 378
+      "sprite": 387
     },
     {
       "id": "infested-cracked-stone-bricks",
       "name": "Infested Cracked Stone Bricks",
       "aliases": [],
       "article": "Infested Cracked Stone Bricks",
-      "sprite": 379
+      "sprite": 388
     },
     {
       "id": "infested-deepslate",
       "name": "Infested Deepslate",
       "aliases": [],
       "article": "Infested Deepslate",
-      "sprite": 380
+      "sprite": 389
     },
     {
       "id": "infested-mossy-stone-bricks",
       "name": "Infested Mossy Stone Bricks",
       "aliases": [],
       "article": "Infested Mossy Stone Bricks",
-      "sprite": 381
+      "sprite": 390
     },
     {
       "id": "infested-stone",
       "name": "Infested Stone",
       "aliases": [],
       "article": "Infested Stone",
-      "sprite": 382
+      "sprite": 391
     },
     {
       "id": "infested-stone-bricks",
       "name": "Infested Stone Bricks",
       "aliases": [],
       "article": "Infested Stone Bricks",
-      "sprite": 383
+      "sprite": 392
     },
     {
       "id": "iron-bars",
       "name": "Iron Bars",
       "aliases": [],
       "article": "Iron Bars",
-      "sprite": 384
+      "sprite": 393
     },
     {
       "id": "iron-chain",
       "name": "Iron Chain",
       "aliases": [],
       "article": "Iron Chain",
-      "sprite": 385
+      "sprite": 394
     },
     {
       "id": "iron-door",
       "name": "Iron Door",
       "aliases": [],
       "article": "Iron Door",
-      "sprite": 386
+      "sprite": 395
     },
     {
       "id": "iron-ore",
       "name": "Iron Ore",
       "aliases": [],
       "article": "Iron Ore",
-      "sprite": 387
+      "sprite": 396
     },
     {
       "id": "iron-trapdoor",
       "name": "Iron Trapdoor",
       "aliases": [],
       "article": "Iron Trapdoor",
-      "sprite": 388
+      "sprite": 397
     },
     {
       "id": "item-frame",
       "name": "Item Frame",
       "aliases": [],
       "article": "Item Frame",
-      "sprite": 389
+      "sprite": 398
     },
     {
       "id": "jack-o-lantern",
       "name": "Jack o'Lantern",
       "aliases": [],
       "article": "Jack o'Lantern",
-      "sprite": 390
+      "sprite": 399
     },
     {
       "id": "jigsaw-block",
       "name": "Jigsaw Block",
       "aliases": [],
       "article": "Jigsaw Block",
-      "sprite": 391
+      "sprite": 400
     },
     {
       "id": "jukebox",
       "name": "Jukebox",
       "aliases": [],
       "article": "Jukebox",
-      "sprite": 392
+      "sprite": 401
     },
     {
       "id": "jungle-button",
       "name": "Jungle Button",
       "aliases": [],
       "article": "Jungle Button",
-      "sprite": 393
+      "sprite": 402
     },
     {
       "id": "jungle-door",
       "name": "Jungle Door",
       "aliases": [],
       "article": "Jungle Door",
-      "sprite": 394
+      "sprite": 403
     },
     {
       "id": "jungle-fence",
       "name": "Jungle Fence",
       "aliases": [],
       "article": "Jungle Fence",
-      "sprite": 395
+      "sprite": 404
     },
     {
       "id": "jungle-fence-gate",
       "name": "Jungle Fence Gate",
       "aliases": [],
       "article": "Jungle Fence Gate",
-      "sprite": 396
+      "sprite": 405
     },
     {
       "id": "jungle-hanging-sign",
       "name": "Jungle Hanging Sign",
       "aliases": [],
       "article": "Jungle Hanging Sign",
-      "sprite": 397
+      "sprite": 406
     },
     {
       "id": "jungle-leaves",
       "name": "Jungle Leaves",
       "aliases": [],
       "article": "Jungle Leaves",
-      "sprite": 398
+      "sprite": 407
     },
     {
       "id": "jungle-log",
       "name": "Jungle Log",
       "aliases": [],
       "article": "Jungle Log",
-      "sprite": 399
+      "sprite": 408
     },
     {
       "id": "jungle-planks",
       "name": "Jungle Planks",
       "aliases": [],
       "article": "Jungle Planks",
-      "sprite": 400
+      "sprite": 409
     },
     {
       "id": "jungle-pressure-plate",
       "name": "Jungle Pressure Plate",
       "aliases": [],
       "article": "Jungle Pressure Plate",
-      "sprite": 401
+      "sprite": 410
     },
     {
       "id": "jungle-sapling",
       "name": "Jungle Sapling",
       "aliases": [],
       "article": "Jungle Sapling",
-      "sprite": 402
+      "sprite": 411
     },
     {
       "id": "jungle-shelf",
       "name": "Jungle Shelf",
       "aliases": [],
       "article": "Jungle Shelf",
-      "sprite": 403
+      "sprite": 412
     },
     {
       "id": "jungle-sign",
       "name": "Jungle Sign",
       "aliases": [],
       "article": "Jungle Sign",
-      "sprite": 404
+      "sprite": 413
     },
     {
       "id": "jungle-slab",
       "name": "Jungle Slab",
       "aliases": [],
       "article": "Jungle Slab",
-      "sprite": 405
+      "sprite": 414
     },
     {
       "id": "jungle-stairs",
       "name": "Jungle Stairs",
       "aliases": [],
       "article": "Jungle Stairs",
-      "sprite": 406
+      "sprite": 415
     },
     {
       "id": "jungle-trapdoor",
       "name": "Jungle Trapdoor",
       "aliases": [],
       "article": "Jungle Trapdoor",
-      "sprite": 407
+      "sprite": 416
     },
     {
       "id": "jungle-wood",
       "name": "Jungle Wood",
       "aliases": [],
       "article": "Jungle Wood",
-      "sprite": 408
+      "sprite": 417
     },
     {
       "id": "kelp",
       "name": "Kelp",
       "aliases": [],
       "article": "Kelp",
-      "sprite": 409
+      "sprite": 418
     },
     {
       "id": "ladder",
       "name": "Ladder",
       "aliases": [],
       "article": "Ladder",
-      "sprite": 410
+      "sprite": 419
     },
     {
       "id": "lantern",
       "name": "Lantern",
       "aliases": [],
       "article": "Lantern",
-      "sprite": 411
+      "sprite": 420
     },
     {
       "id": "lapis-lazuli-ore",
@@ -3087,1260 +3150,1344 @@
         "Lapis Ore"
       ],
       "article": "Lapis Lazuli Ore",
-      "sprite": 412
+      "sprite": 421
     },
     {
       "id": "large-amethyst-bud",
       "name": "Large Amethyst Bud",
       "aliases": [],
       "article": "Large Amethyst Bud",
-      "sprite": 413
+      "sprite": 422
     },
     {
       "id": "large-fern",
       "name": "Large Fern",
       "aliases": [],
       "article": "Large Fern",
-      "sprite": 414
+      "sprite": 423
     },
     {
       "id": "lava",
       "name": "Lava",
       "aliases": [],
       "article": "Lava",
-      "sprite": 415
+      "sprite": 424
     },
     {
       "id": "leaf-litter",
       "name": "Leaf Litter",
       "aliases": [],
       "article": "Leaf Litter",
-      "sprite": 416
+      "sprite": 425
     },
     {
       "id": "lectern",
       "name": "Lectern",
       "aliases": [],
       "article": "Lectern",
-      "sprite": 417
+      "sprite": 426
     },
     {
       "id": "lever",
       "name": "Lever",
       "aliases": [],
       "article": "Lever",
-      "sprite": 418
+      "sprite": 427
     },
     {
       "id": "light",
       "name": "Light",
       "aliases": [],
       "article": "Light (block)",
-      "sprite": 419
+      "sprite": 428
     },
     {
       "id": "light-weighted-pressure-plate",
       "name": "Light Weighted Pressure Plate",
       "aliases": [],
       "article": "Light Weighted Pressure Plate",
-      "sprite": 420
+      "sprite": 429
     },
     {
       "id": "lightning-rod",
       "name": "Lightning Rod",
       "aliases": [],
       "article": "Lightning Rod",
-      "sprite": 421
+      "sprite": 430
     },
     {
       "id": "lilac",
       "name": "Lilac",
       "aliases": [],
       "article": "Lilac",
-      "sprite": 422
+      "sprite": 431
     },
     {
       "id": "lily-of-the-valley",
       "name": "Lily of the Valley",
       "aliases": [],
       "article": "Lily of the Valley",
-      "sprite": 423
+      "sprite": 432
     },
     {
       "id": "lily-pad",
       "name": "Lily Pad",
       "aliases": [],
       "article": "Lily Pad",
-      "sprite": 424
+      "sprite": 433
     },
     {
       "id": "lodestone",
       "name": "Lodestone",
       "aliases": [],
       "article": "Lodestone",
-      "sprite": 425
+      "sprite": 434
     },
     {
       "id": "loom",
       "name": "Loom",
       "aliases": [],
       "article": "Loom",
-      "sprite": 426
+      "sprite": 435
     },
     {
       "id": "magma-block",
       "name": "Magma Block",
       "aliases": [],
       "article": "Magma Block",
-      "sprite": 427
+      "sprite": 436
     },
     {
       "id": "mangrove-button",
       "name": "Mangrove Button",
       "aliases": [],
       "article": "Mangrove Button",
-      "sprite": 428
+      "sprite": 437
     },
     {
       "id": "mangrove-door",
       "name": "Mangrove Door",
       "aliases": [],
       "article": "Mangrove Door",
-      "sprite": 429
+      "sprite": 438
     },
     {
       "id": "mangrove-fence",
       "name": "Mangrove Fence",
       "aliases": [],
       "article": "Mangrove Fence",
-      "sprite": 430
+      "sprite": 439
     },
     {
       "id": "mangrove-fence-gate",
       "name": "Mangrove Fence Gate",
       "aliases": [],
       "article": "Mangrove Fence Gate",
-      "sprite": 431
+      "sprite": 440
     },
     {
       "id": "mangrove-hanging-sign",
       "name": "Mangrove Hanging Sign",
       "aliases": [],
       "article": "Mangrove Hanging Sign",
-      "sprite": 432
+      "sprite": 441
     },
     {
       "id": "mangrove-leaves",
       "name": "Mangrove Leaves",
       "aliases": [],
       "article": "Mangrove Leaves",
-      "sprite": 433
+      "sprite": 442
     },
     {
       "id": "mangrove-log",
       "name": "Mangrove Log",
       "aliases": [],
       "article": "Mangrove Log",
-      "sprite": 434
+      "sprite": 443
     },
     {
       "id": "mangrove-planks",
       "name": "Mangrove Planks",
       "aliases": [],
       "article": "Mangrove Planks",
-      "sprite": 435
+      "sprite": 444
     },
     {
       "id": "mangrove-pressure-plate",
       "name": "Mangrove Pressure Plate",
       "aliases": [],
       "article": "Mangrove Pressure Plate",
-      "sprite": 436
+      "sprite": 445
     },
     {
       "id": "mangrove-propagule",
       "name": "Mangrove Propagule",
       "aliases": [],
       "article": "Mangrove Propagule",
-      "sprite": 437
+      "sprite": 446
     },
     {
       "id": "mangrove-roots",
       "name": "Mangrove Roots",
       "aliases": [],
       "article": "Mangrove Roots",
-      "sprite": 438
+      "sprite": 447
     },
     {
       "id": "mangrove-shelf",
       "name": "Mangrove Shelf",
       "aliases": [],
       "article": "Mangrove Shelf",
-      "sprite": 439
+      "sprite": 448
     },
     {
       "id": "mangrove-sign",
       "name": "Mangrove Sign",
       "aliases": [],
       "article": "Mangrove Sign",
-      "sprite": 440
+      "sprite": 449
     },
     {
       "id": "mangrove-slab",
       "name": "Mangrove Slab",
       "aliases": [],
       "article": "Mangrove Slab",
-      "sprite": 441
+      "sprite": 450
     },
     {
       "id": "mangrove-stairs",
       "name": "Mangrove Stairs",
       "aliases": [],
       "article": "Mangrove Stairs",
-      "sprite": 442
+      "sprite": 451
     },
     {
       "id": "mangrove-trapdoor",
       "name": "Mangrove Trapdoor",
       "aliases": [],
       "article": "Mangrove Trapdoor",
-      "sprite": 443
+      "sprite": 452
     },
     {
       "id": "mangrove-wood",
       "name": "Mangrove Wood",
       "aliases": [],
       "article": "Mangrove Wood",
-      "sprite": 444
+      "sprite": 453
     },
     {
       "id": "medium-amethyst-bud",
       "name": "Medium Amethyst Bud",
       "aliases": [],
       "article": "Medium Amethyst Bud",
-      "sprite": 445
+      "sprite": 454
     },
     {
       "id": "melon",
       "name": "Melon",
       "aliases": [],
       "article": "Melon",
-      "sprite": 446
+      "sprite": 455
     },
     {
       "id": "melon-stem",
       "name": "Melon Stem",
       "aliases": [],
       "article": "Melon Stem",
-      "sprite": 447
+      "sprite": 456
     },
     {
       "id": "monster-spawner",
       "name": "Monster Spawner",
       "aliases": [],
       "article": "Monster Spawner",
-      "sprite": 448
+      "sprite": 457
     },
     {
       "id": "moss-block",
       "name": "Moss Block",
       "aliases": [],
       "article": "Moss Block",
-      "sprite": 449
+      "sprite": 458
     },
     {
       "id": "moss-carpet",
       "name": "Moss Carpet",
       "aliases": [],
       "article": "Moss Carpet",
-      "sprite": 450
+      "sprite": 459
     },
     {
       "id": "mossy-cobblestone",
       "name": "Mossy Cobblestone",
       "aliases": [],
       "article": "Mossy Cobblestone",
-      "sprite": 451
+      "sprite": 460
     },
     {
       "id": "mossy-cobblestone-slab",
       "name": "Mossy Cobblestone Slab",
       "aliases": [],
       "article": "Mossy Cobblestone Slab",
-      "sprite": 452
+      "sprite": 461
     },
     {
       "id": "mossy-cobblestone-stairs",
       "name": "Mossy Cobblestone Stairs",
       "aliases": [],
       "article": "Mossy Cobblestone Stairs",
-      "sprite": 453
+      "sprite": 462
     },
     {
       "id": "mossy-cobblestone-wall",
       "name": "Mossy Cobblestone Wall",
       "aliases": [],
       "article": "Mossy Cobblestone Wall",
-      "sprite": 454
+      "sprite": 463
     },
     {
       "id": "mossy-stone-brick-slab",
       "name": "Mossy Stone Brick Slab",
       "aliases": [],
       "article": "Mossy Stone Brick Slab",
-      "sprite": 455
+      "sprite": 464
     },
     {
       "id": "mossy-stone-brick-stairs",
       "name": "Mossy Stone Brick Stairs",
       "aliases": [],
       "article": "Mossy Stone Brick Stairs",
-      "sprite": 456
+      "sprite": 465
     },
     {
       "id": "mossy-stone-brick-wall",
       "name": "Mossy Stone Brick Wall",
       "aliases": [],
       "article": "Mossy Stone Brick Wall",
-      "sprite": 457
+      "sprite": 466
     },
     {
       "id": "mossy-stone-bricks",
       "name": "Mossy Stone Bricks",
       "aliases": [],
       "article": "Mossy Stone Bricks",
-      "sprite": 458
+      "sprite": 467
     },
     {
       "id": "mud",
       "name": "Mud",
       "aliases": [],
       "article": "Mud",
-      "sprite": 459
+      "sprite": 468
     },
     {
       "id": "mud-brick-slab",
       "name": "Mud Brick Slab",
       "aliases": [],
       "article": "Mud Brick Slab",
-      "sprite": 460
+      "sprite": 469
     },
     {
       "id": "mud-brick-stairs",
       "name": "Mud Brick Stairs",
       "aliases": [],
       "article": "Mud Brick Stairs",
-      "sprite": 461
+      "sprite": 470
     },
     {
       "id": "mud-brick-wall",
       "name": "Mud Brick Wall",
       "aliases": [],
       "article": "Mud Brick Wall",
-      "sprite": 462
+      "sprite": 471
     },
     {
       "id": "mud-bricks",
       "name": "Mud Bricks",
       "aliases": [],
       "article": "Mud Bricks",
-      "sprite": 463
+      "sprite": 472
     },
     {
       "id": "muddy-mangrove-roots",
       "name": "Muddy Mangrove Roots",
       "aliases": [],
       "article": "Muddy Mangrove Roots",
-      "sprite": 464
+      "sprite": 473
     },
     {
       "id": "mushroom-stem",
       "name": "Mushroom Stem",
       "aliases": [],
       "article": "Mushroom Stem",
-      "sprite": 465
+      "sprite": 474
     },
     {
       "id": "mycelium",
       "name": "Mycelium",
       "aliases": [],
       "article": "Mycelium",
-      "sprite": 466
+      "sprite": 475
     },
     {
       "id": "nether-brick-fence",
       "name": "Nether Brick Fence",
       "aliases": [],
       "article": "Nether Brick Fence",
-      "sprite": 467
+      "sprite": 476
     },
     {
       "id": "nether-brick-slab",
       "name": "Nether Brick Slab",
       "aliases": [],
       "article": "Nether Brick Slab",
-      "sprite": 468
+      "sprite": 477
     },
     {
       "id": "nether-brick-stairs",
       "name": "Nether Brick Stairs",
       "aliases": [],
       "article": "Nether Brick Stairs",
-      "sprite": 469
+      "sprite": 478
     },
     {
       "id": "nether-brick-wall",
       "name": "Nether Brick Wall",
       "aliases": [],
       "article": "Nether Brick Wall",
-      "sprite": 470
+      "sprite": 479
     },
     {
       "id": "nether-bricks",
       "name": "Nether Bricks",
       "aliases": [],
       "article": "Nether Bricks",
-      "sprite": 471
+      "sprite": 480
     },
     {
       "id": "nether-gold-ore",
       "name": "Nether Gold Ore",
       "aliases": [],
       "article": "Nether Gold Ore",
-      "sprite": 472
+      "sprite": 481
     },
     {
       "id": "nether-portal",
       "name": "Nether Portal",
       "aliases": [],
       "article": "Nether Portal (block)",
-      "sprite": 473
+      "sprite": 482
     },
     {
       "id": "nether-quartz-ore",
       "name": "Nether Quartz Ore",
       "aliases": [],
       "article": "Nether Quartz Ore",
-      "sprite": 474
+      "sprite": 483
     },
     {
       "id": "nether-sprouts",
       "name": "Nether Sprouts",
       "aliases": [],
       "article": "Nether Sprouts",
-      "sprite": 475
+      "sprite": 484
     },
     {
       "id": "nether-wart",
       "name": "Nether Wart",
       "aliases": [],
       "article": "Nether Wart",
-      "sprite": 476
+      "sprite": 485
     },
     {
       "id": "nether-wart-block",
       "name": "Nether Wart Block",
       "aliases": [],
       "article": "Nether Wart Block",
-      "sprite": 477
+      "sprite": 486
     },
     {
       "id": "netherrack",
       "name": "Netherrack",
       "aliases": [],
       "article": "Netherrack",
-      "sprite": 478
+      "sprite": 487
     },
     {
       "id": "note-block",
       "name": "Note Block",
       "aliases": [],
       "article": "Note Block",
-      "sprite": 479
+      "sprite": 488
     },
     {
       "id": "oak-button",
       "name": "Oak Button",
       "aliases": [],
       "article": "Oak Button",
-      "sprite": 480
+      "sprite": 489
     },
     {
       "id": "oak-door",
       "name": "Oak Door",
       "aliases": [],
       "article": "Oak Door",
-      "sprite": 481
+      "sprite": 490
     },
     {
       "id": "oak-fence",
       "name": "Oak Fence",
       "aliases": [],
       "article": "Oak Fence",
-      "sprite": 482
+      "sprite": 491
     },
     {
       "id": "oak-fence-gate",
       "name": "Oak Fence Gate",
       "aliases": [],
       "article": "Oak Fence Gate",
-      "sprite": 483
+      "sprite": 492
     },
     {
       "id": "oak-hanging-sign",
       "name": "Oak Hanging Sign",
       "aliases": [],
       "article": "Oak Hanging Sign",
-      "sprite": 484
+      "sprite": 493
     },
     {
       "id": "oak-leaves",
       "name": "Oak Leaves",
       "aliases": [],
       "article": "Oak Leaves",
-      "sprite": 485
+      "sprite": 494
     },
     {
       "id": "oak-log",
       "name": "Oak Log",
       "aliases": [],
       "article": "Oak Log",
-      "sprite": 486
+      "sprite": 495
     },
     {
       "id": "oak-planks",
       "name": "Oak Planks",
       "aliases": [],
       "article": "Oak Planks",
-      "sprite": 487
+      "sprite": 496
     },
     {
       "id": "oak-pressure-plate",
       "name": "Oak Pressure Plate",
       "aliases": [],
       "article": "Oak Pressure Plate",
-      "sprite": 488
+      "sprite": 497
     },
     {
       "id": "oak-sapling",
       "name": "Oak Sapling",
       "aliases": [],
       "article": "Oak Sapling",
-      "sprite": 489
+      "sprite": 498
     },
     {
       "id": "oak-shelf",
       "name": "Oak Shelf",
       "aliases": [],
       "article": "Oak Shelf",
-      "sprite": 490
+      "sprite": 499
     },
     {
       "id": "oak-sign",
       "name": "Oak Sign",
       "aliases": [],
       "article": "Oak Sign",
-      "sprite": 491
+      "sprite": 500
     },
     {
       "id": "oak-slab",
       "name": "Oak Slab",
       "aliases": [],
       "article": "Oak Slab",
-      "sprite": 492
+      "sprite": 501
     },
     {
       "id": "oak-stairs",
       "name": "Oak Stairs",
       "aliases": [],
       "article": "Oak Stairs",
-      "sprite": 493
+      "sprite": 502
     },
     {
       "id": "oak-trapdoor",
       "name": "Oak Trapdoor",
       "aliases": [],
       "article": "Oak Trapdoor",
-      "sprite": 494
+      "sprite": 503
     },
     {
       "id": "oak-wood",
       "name": "Oak Wood",
       "aliases": [],
       "article": "Oak Wood",
-      "sprite": 495
+      "sprite": 504
     },
     {
       "id": "observer",
       "name": "Observer",
       "aliases": [],
       "article": "Observer",
-      "sprite": 496
+      "sprite": 505
     },
     {
       "id": "obsidian",
       "name": "Obsidian",
       "aliases": [],
       "article": "Obsidian",
-      "sprite": 497
+      "sprite": 506
     },
     {
       "id": "ochre-froglight",
       "name": "Ochre Froglight",
       "aliases": [],
       "article": "Ochre Froglight",
-      "sprite": 498
+      "sprite": 507
     },
     {
       "id": "ominous-banner",
       "name": "Ominous Banner",
       "aliases": [],
       "article": "Ominous Banner",
-      "sprite": 499
+      "sprite": 508
     },
     {
       "id": "open-eyeblossom",
       "name": "Open Eyeblossom",
       "aliases": [],
       "article": "Open Eyeblossom",
-      "sprite": 500
+      "sprite": 509
     },
     {
       "id": "orange-tulip",
       "name": "Orange Tulip",
       "aliases": [],
       "article": "Orange Tulip",
-      "sprite": 501
+      "sprite": 510
     },
     {
       "id": "oxeye-daisy",
       "name": "Oxeye Daisy",
       "aliases": [],
       "article": "Oxeye Daisy",
-      "sprite": 502
+      "sprite": 511
     },
     {
       "id": "oxidized-chiseled-copper",
       "name": "Oxidized Chiseled Copper",
       "aliases": [],
       "article": "Oxidized Chiseled Copper",
-      "sprite": 503
+      "sprite": 512
     },
     {
       "id": "oxidized-copper",
       "name": "Oxidized Copper",
       "aliases": [],
       "article": "Oxidized Copper",
-      "sprite": 504
+      "sprite": 513
     },
     {
       "id": "oxidized-copper-bars",
       "name": "Oxidized Copper Bars",
       "aliases": [],
       "article": "Oxidized Copper Bars",
-      "sprite": 505
+      "sprite": 514
     },
     {
       "id": "oxidized-copper-bulb",
       "name": "Oxidized Copper Bulb",
       "aliases": [],
       "article": "Oxidized Copper Bulb",
-      "sprite": 506
+      "sprite": 515
     },
     {
       "id": "oxidized-copper-chain",
       "name": "Oxidized Copper Chain",
       "aliases": [],
       "article": "Oxidized Copper Chain",
-      "sprite": 507
+      "sprite": 516
     },
     {
       "id": "oxidized-copper-chest",
       "name": "Oxidized Copper Chest",
       "aliases": [],
       "article": "Oxidized Copper Chest",
-      "sprite": 508
+      "sprite": 517
     },
     {
       "id": "oxidized-copper-door",
       "name": "Oxidized Copper Door",
       "aliases": [],
       "article": "Oxidized Copper Door",
-      "sprite": 509
+      "sprite": 518
     },
     {
       "id": "oxidized-copper-golem-statue",
       "name": "Oxidized Copper Golem Statue",
       "aliases": [],
       "article": "Oxidized Copper Golem Statue",
-      "sprite": 510
+      "sprite": 519
     },
     {
       "id": "oxidized-copper-grate",
       "name": "Oxidized Copper Grate",
       "aliases": [],
       "article": "Oxidized Copper Grate",
-      "sprite": 511
+      "sprite": 520
     },
     {
       "id": "oxidized-copper-lantern",
       "name": "Oxidized Copper Lantern",
       "aliases": [],
       "article": "Oxidized Copper Lantern",
-      "sprite": 512
+      "sprite": 521
     },
     {
       "id": "oxidized-copper-trapdoor",
       "name": "Oxidized Copper Trapdoor",
       "aliases": [],
       "article": "Oxidized Copper Trapdoor",
-      "sprite": 513
+      "sprite": 522
     },
     {
       "id": "oxidized-cut-copper",
       "name": "Oxidized Cut Copper",
       "aliases": [],
       "article": "Oxidized Cut Copper",
-      "sprite": 514
+      "sprite": 523
     },
     {
       "id": "oxidized-cut-copper-slab",
       "name": "Oxidized Cut Copper Slab",
       "aliases": [],
       "article": "Oxidized Cut Copper Slab",
-      "sprite": 515
+      "sprite": 524
     },
     {
       "id": "oxidized-cut-copper-stairs",
       "name": "Oxidized Cut Copper Stairs",
       "aliases": [],
       "article": "Oxidized Cut Copper Stairs",
-      "sprite": 516
+      "sprite": 525
     },
     {
       "id": "oxidized-lightning-rod",
       "name": "Oxidized Lightning Rod",
       "aliases": [],
       "article": "Oxidized Lightning Rod",
-      "sprite": 517
+      "sprite": 526
     },
     {
       "id": "packed-ice",
       "name": "Packed Ice",
       "aliases": [],
       "article": "Packed Ice",
-      "sprite": 518
+      "sprite": 527
+    },
+    {
+      "id": "packed-ice-brick-slab",
+      "name": "Packed Ice Brick Slab",
+      "aliases": [],
+      "article": "Packed Ice Brick Slab",
+      "sprite": 528
+    },
+    {
+      "id": "packed-ice-brick-stairs",
+      "name": "Packed Ice Brick Stairs",
+      "aliases": [],
+      "article": "Packed Ice Brick Stairs",
+      "sprite": 529
+    },
+    {
+      "id": "packed-ice-brick-wall",
+      "name": "Packed Ice Brick Wall",
+      "aliases": [],
+      "article": "Packed Ice Brick Wall",
+      "sprite": 530
+    },
+    {
+      "id": "packed-ice-bricks",
+      "name": "Packed Ice Bricks",
+      "aliases": [],
+      "article": "Packed Ice Bricks",
+      "sprite": 531
     },
     {
       "id": "packed-mud",
       "name": "Packed Mud",
       "aliases": [],
       "article": "Packed Mud",
-      "sprite": 519
+      "sprite": 532
     },
     {
       "id": "pale-hanging-moss",
       "name": "Pale Hanging Moss",
       "aliases": [],
       "article": "Pale Hanging Moss",
-      "sprite": 520
+      "sprite": 533
     },
     {
       "id": "pale-moss-block",
       "name": "Pale Moss Block",
       "aliases": [],
       "article": "Pale Moss Block",
-      "sprite": 521
+      "sprite": 534
     },
     {
       "id": "pale-moss-carpet",
       "name": "Pale Moss Carpet",
       "aliases": [],
       "article": "Pale Moss Carpet",
-      "sprite": 522
+      "sprite": 535
     },
     {
       "id": "pale-oak-button",
       "name": "Pale Oak Button",
       "aliases": [],
       "article": "Pale Oak Button",
-      "sprite": 523
+      "sprite": 536
     },
     {
       "id": "pale-oak-door",
       "name": "Pale Oak Door",
       "aliases": [],
       "article": "Pale Oak Door",
-      "sprite": 524
+      "sprite": 537
     },
     {
       "id": "pale-oak-fence",
       "name": "Pale Oak Fence",
       "aliases": [],
       "article": "Pale Oak Fence",
-      "sprite": 525
+      "sprite": 538
     },
     {
       "id": "pale-oak-fence-gate",
       "name": "Pale Oak Fence Gate",
       "aliases": [],
       "article": "Pale Oak Fence Gate",
-      "sprite": 526
+      "sprite": 539
     },
     {
       "id": "pale-oak-hanging-sign",
       "name": "Pale Oak Hanging Sign",
       "aliases": [],
       "article": "Pale Oak Hanging Sign",
-      "sprite": 527
+      "sprite": 540
     },
     {
       "id": "pale-oak-leaves",
       "name": "Pale Oak Leaves",
       "aliases": [],
       "article": "Pale Oak Leaves",
-      "sprite": 528
+      "sprite": 541
     },
     {
       "id": "pale-oak-log",
       "name": "Pale Oak Log",
       "aliases": [],
       "article": "Pale Oak Log",
-      "sprite": 529
+      "sprite": 542
     },
     {
       "id": "pale-oak-planks",
       "name": "Pale Oak Planks",
       "aliases": [],
       "article": "Pale Oak Planks",
-      "sprite": 530
+      "sprite": 543
     },
     {
       "id": "pale-oak-pressure-plate",
       "name": "Pale Oak Pressure Plate",
       "aliases": [],
       "article": "Pale Oak Pressure Plate",
-      "sprite": 531
+      "sprite": 544
     },
     {
       "id": "pale-oak-sapling",
       "name": "Pale Oak Sapling",
       "aliases": [],
       "article": "Pale Oak Sapling",
-      "sprite": 532
+      "sprite": 545
     },
     {
       "id": "pale-oak-shelf",
       "name": "Pale Oak Shelf",
       "aliases": [],
       "article": "Pale Oak Shelf",
-      "sprite": 533
+      "sprite": 546
     },
     {
       "id": "pale-oak-sign",
       "name": "Pale Oak Sign",
       "aliases": [],
       "article": "Pale Oak Sign",
-      "sprite": 534
+      "sprite": 547
     },
     {
       "id": "pale-oak-slab",
       "name": "Pale Oak Slab",
       "aliases": [],
       "article": "Pale Oak Slab",
-      "sprite": 535
+      "sprite": 548
     },
     {
       "id": "pale-oak-stairs",
       "name": "Pale Oak Stairs",
       "aliases": [],
       "article": "Pale Oak Stairs",
-      "sprite": 536
+      "sprite": 549
     },
     {
       "id": "pale-oak-trapdoor",
       "name": "Pale Oak Trapdoor",
       "aliases": [],
       "article": "Pale Oak Trapdoor",
-      "sprite": 537
+      "sprite": 550
     },
     {
       "id": "pale-oak-wood",
       "name": "Pale Oak Wood",
       "aliases": [],
       "article": "Pale Oak Wood",
-      "sprite": 538
+      "sprite": 551
     },
     {
       "id": "pearlescent-froglight",
       "name": "Pearlescent Froglight",
       "aliases": [],
       "article": "Pearlescent Froglight",
-      "sprite": 539
+      "sprite": 552
     },
     {
       "id": "peony",
       "name": "Peony",
       "aliases": [],
       "article": "Peony",
-      "sprite": 540
+      "sprite": 553
     },
     {
       "id": "petrified-oak-slab",
       "name": "Petrified Oak Slab",
       "aliases": [],
       "article": "Petrified Oak Slab",
-      "sprite": 541
+      "sprite": 554
     },
     {
       "id": "piglin-head",
       "name": "Piglin Head",
       "aliases": [],
       "article": "Piglin Head",
-      "sprite": 542
+      "sprite": 555
     },
     {
       "id": "pink-petals",
       "name": "Pink Petals",
       "aliases": [],
       "article": "Pink Petals",
-      "sprite": 543
+      "sprite": 556
     },
     {
       "id": "pink-tulip",
       "name": "Pink Tulip",
       "aliases": [],
       "article": "Pink Tulip",
-      "sprite": 544
+      "sprite": 557
     },
     {
       "id": "piston",
       "name": "Piston",
       "aliases": [],
       "article": "Piston",
-      "sprite": 545
+      "sprite": 558
     },
     {
       "id": "pitcher-crop",
       "name": "Pitcher Crop",
       "aliases": [],
       "article": "Pitcher Crop",
-      "sprite": 546
+      "sprite": 559
     },
     {
       "id": "pitcher-plant",
       "name": "Pitcher Plant",
       "aliases": [],
       "article": "Pitcher Plant",
-      "sprite": 547
+      "sprite": 560
     },
     {
       "id": "player-head",
       "name": "Player Head",
       "aliases": [],
       "article": "Player Head",
-      "sprite": 548
+      "sprite": 561
     },
     {
       "id": "podzol",
       "name": "Podzol",
       "aliases": [],
       "article": "Podzol",
-      "sprite": 549
+      "sprite": 562
     },
     {
       "id": "pointed-dripstone",
       "name": "Pointed Dripstone",
       "aliases": [],
       "article": "Pointed Dripstone",
-      "sprite": 550
+      "sprite": 563
     },
     {
       "id": "polished-andesite",
       "name": "Polished Andesite",
       "aliases": [],
       "article": "Polished Andesite",
-      "sprite": 551
+      "sprite": 564
     },
     {
       "id": "polished-andesite-slab",
       "name": "Polished Andesite Slab",
       "aliases": [],
       "article": "Polished Andesite Slab",
-      "sprite": 552
+      "sprite": 565
     },
     {
       "id": "polished-andesite-stairs",
       "name": "Polished Andesite Stairs",
       "aliases": [],
       "article": "Polished Andesite Stairs",
-      "sprite": 553
+      "sprite": 566
     },
     {
       "id": "polished-basalt",
       "name": "Polished Basalt",
       "aliases": [],
       "article": "Polished Basalt",
-      "sprite": 554
+      "sprite": 567
     },
     {
       "id": "polished-blackstone",
       "name": "Polished Blackstone",
       "aliases": [],
       "article": "Polished Blackstone",
-      "sprite": 555
+      "sprite": 568
     },
     {
       "id": "polished-blackstone-brick-slab",
       "name": "Polished Blackstone Brick Slab",
       "aliases": [],
       "article": "Polished Blackstone Brick Slab",
-      "sprite": 556
+      "sprite": 569
     },
     {
       "id": "polished-blackstone-brick-stairs",
       "name": "Polished Blackstone Brick Stairs",
       "aliases": [],
       "article": "Polished Blackstone Brick Stairs",
-      "sprite": 557
+      "sprite": 570
     },
     {
       "id": "polished-blackstone-brick-wall",
       "name": "Polished Blackstone Brick Wall",
       "aliases": [],
       "article": "Polished Blackstone Brick Wall",
-      "sprite": 558
+      "sprite": 571
     },
     {
       "id": "polished-blackstone-bricks",
       "name": "Polished Blackstone Bricks",
       "aliases": [],
       "article": "Polished Blackstone Bricks",
-      "sprite": 559
+      "sprite": 572
     },
     {
       "id": "polished-blackstone-button",
       "name": "Polished Blackstone Button",
       "aliases": [],
       "article": "Polished Blackstone Button",
-      "sprite": 560
+      "sprite": 573
     },
     {
       "id": "polished-blackstone-pressure-plate",
       "name": "Polished Blackstone Pressure Plate",
       "aliases": [],
       "article": "Polished Blackstone Pressure Plate",
-      "sprite": 561
+      "sprite": 574
     },
     {
       "id": "polished-blackstone-slab",
       "name": "Polished Blackstone Slab",
       "aliases": [],
       "article": "Polished Blackstone Slab",
-      "sprite": 562
+      "sprite": 575
     },
     {
       "id": "polished-blackstone-stairs",
       "name": "Polished Blackstone Stairs",
       "aliases": [],
       "article": "Polished Blackstone Stairs",
-      "sprite": 563
+      "sprite": 576
     },
     {
       "id": "polished-blackstone-wall",
       "name": "Polished Blackstone Wall",
       "aliases": [],
       "article": "Polished Blackstone Wall",
-      "sprite": 564
+      "sprite": 577
+    },
+    {
+      "id": "polished-calcite",
+      "name": "Polished Calcite",
+      "aliases": [],
+      "article": "Polished Calcite",
+      "sprite": 578
+    },
+    {
+      "id": "polished-calcite-brick-slab",
+      "name": "Polished Calcite Brick Slab",
+      "aliases": [],
+      "article": "Polished Calcite Brick Slab",
+      "sprite": 579
+    },
+    {
+      "id": "polished-calcite-brick-stairs",
+      "name": "Polished Calcite Brick Stairs",
+      "aliases": [],
+      "article": "Polished Calcite Brick Stairs",
+      "sprite": 580
+    },
+    {
+      "id": "polished-calcite-brick-wall",
+      "name": "Polished Calcite Brick Wall",
+      "aliases": [],
+      "article": "Polished Calcite Brick Wall",
+      "sprite": 581
+    },
+    {
+      "id": "polished-calcite-bricks",
+      "name": "Polished Calcite Bricks",
+      "aliases": [],
+      "article": "Polished Calcite Bricks",
+      "sprite": 582
+    },
+    {
+      "id": "polished-calcite-slab",
+      "name": "Polished Calcite Slab",
+      "aliases": [],
+      "article": "Polished Calcite Slab",
+      "sprite": 583
+    },
+    {
+      "id": "polished-calcite-stairs",
+      "name": "Polished Calcite Stairs",
+      "aliases": [],
+      "article": "Polished Calcite Stairs",
+      "sprite": 584
+    },
+    {
+      "id": "polished-calcite-wall",
+      "name": "Polished Calcite Wall",
+      "aliases": [],
+      "article": "Polished Calcite Wall",
+      "sprite": 585
     },
     {
       "id": "polished-cinnabar",
       "name": "Polished Cinnabar",
       "aliases": [],
       "article": "Polished Cinnabar",
-      "sprite": 565
+      "sprite": 586
     },
     {
       "id": "polished-cinnabar-slab",
       "name": "Polished Cinnabar Slab",
       "aliases": [],
       "article": "Polished Cinnabar Slab",
-      "sprite": 566
+      "sprite": 587
     },
     {
       "id": "polished-cinnabar-stairs",
       "name": "Polished Cinnabar Stairs",
       "aliases": [],
       "article": "Polished Cinnabar Stairs",
-      "sprite": 567
+      "sprite": 588
     },
     {
       "id": "polished-cinnabar-wall",
       "name": "Polished Cinnabar Wall",
       "aliases": [],
       "article": "Polished Cinnabar Wall",
-      "sprite": 568
+      "sprite": 589
     },
     {
       "id": "polished-deepslate",
       "name": "Polished Deepslate",
       "aliases": [],
       "article": "Polished Deepslate",
-      "sprite": 569
+      "sprite": 590
     },
     {
       "id": "polished-deepslate-slab",
       "name": "Polished Deepslate Slab",
       "aliases": [],
       "article": "Polished Deepslate Slab",
-      "sprite": 570
+      "sprite": 591
     },
     {
       "id": "polished-deepslate-stairs",
       "name": "Polished Deepslate Stairs",
       "aliases": [],
       "article": "Polished Deepslate Stairs",
-      "sprite": 571
+      "sprite": 592
     },
     {
       "id": "polished-deepslate-wall",
       "name": "Polished Deepslate Wall",
       "aliases": [],
       "article": "Polished Deepslate Wall",
-      "sprite": 572
+      "sprite": 593
     },
     {
       "id": "polished-diorite",
       "name": "Polished Diorite",
       "aliases": [],
       "article": "Polished Diorite",
-      "sprite": 573
+      "sprite": 594
     },
     {
       "id": "polished-diorite-slab",
       "name": "Polished Diorite Slab",
       "aliases": [],
       "article": "Polished Diorite Slab",
-      "sprite": 574
+      "sprite": 595
     },
     {
       "id": "polished-diorite-stairs",
       "name": "Polished Diorite Stairs",
       "aliases": [],
       "article": "Polished Diorite Stairs",
-      "sprite": 575
+      "sprite": 596
     },
     {
       "id": "polished-granite",
       "name": "Polished Granite",
       "aliases": [],
       "article": "Polished Granite",
-      "sprite": 576
+      "sprite": 597
     },
     {
       "id": "polished-granite-slab",
       "name": "Polished Granite Slab",
       "aliases": [],
       "article": "Polished Granite Slab",
-      "sprite": 577
+      "sprite": 598
     },
     {
       "id": "polished-granite-stairs",
       "name": "Polished Granite Stairs",
       "aliases": [],
       "article": "Polished Granite Stairs",
-      "sprite": 578
+      "sprite": 599
     },
     {
       "id": "polished-sulfur",
       "name": "Polished Sulfur",
       "aliases": [],
       "article": "Polished Sulfur",
-      "sprite": 579
+      "sprite": 600
     },
     {
       "id": "polished-sulfur-slab",
       "name": "Polished Sulfur Slab",
       "aliases": [],
       "article": "Polished Sulfur Slab",
-      "sprite": 580
+      "sprite": 601
     },
     {
       "id": "polished-sulfur-stairs",
       "name": "Polished Sulfur Stairs",
       "aliases": [],
       "article": "Polished Sulfur Stairs",
-      "sprite": 581
+      "sprite": 602
     },
     {
       "id": "polished-sulfur-wall",
       "name": "Polished Sulfur Wall",
       "aliases": [],
       "article": "Polished Sulfur Wall",
-      "sprite": 582
+      "sprite": 603
     },
     {
       "id": "polished-tuff",
       "name": "Polished Tuff",
       "aliases": [],
       "article": "Polished Tuff",
-      "sprite": 583
+      "sprite": 604
     },
     {
       "id": "polished-tuff-slab",
       "name": "Polished Tuff Slab",
       "aliases": [],
       "article": "Polished Tuff Slab",
-      "sprite": 584
+      "sprite": 605
     },
     {
       "id": "polished-tuff-stairs",
       "name": "Polished Tuff Stairs",
       "aliases": [],
       "article": "Polished Tuff Stairs",
-      "sprite": 585
+      "sprite": 606
     },
     {
       "id": "polished-tuff-wall",
       "name": "Polished Tuff Wall",
       "aliases": [],
       "article": "Polished Tuff Wall",
-      "sprite": 586
+      "sprite": 607
     },
     {
       "id": "poplar-button",
       "name": "Poplar Button",
       "aliases": [],
       "article": "Poplar Button",
-      "sprite": 587
+      "sprite": 608
     },
     {
       "id": "poplar-door",
       "name": "Poplar Door",
       "aliases": [],
       "article": "Poplar Door",
-      "sprite": 588
+      "sprite": 609
     },
     {
       "id": "poplar-fence",
       "name": "Poplar Fence",
       "aliases": [],
       "article": "Poplar Fence",
-      "sprite": 589
+      "sprite": 610
     },
     {
       "id": "poplar-fence-gate",
       "name": "Poplar Fence Gate",
       "aliases": [],
       "article": "Poplar Fence Gate",
-      "sprite": 590
+      "sprite": 611
     },
     {
       "id": "poplar-hanging-sign",
       "name": "Poplar Hanging Sign",
       "aliases": [],
       "article": "Poplar Hanging Sign",
-      "sprite": 591
+      "sprite": 612
     },
     {
       "id": "poplar-leaves",
@@ -4351,567 +4498,567 @@
         "Yellow Poplar Leaves"
       ],
       "article": "Red Poplar Leaves",
-      "sprite": 592
+      "sprite": 613
     },
     {
       "id": "poplar-log",
       "name": "Poplar Log",
       "aliases": [],
       "article": "Poplar Log",
-      "sprite": 593
+      "sprite": 614
     },
     {
       "id": "poplar-planks",
       "name": "Poplar Planks",
       "aliases": [],
       "article": "Poplar Planks",
-      "sprite": 594
+      "sprite": 615
     },
     {
       "id": "poplar-pressure-plate",
       "name": "Poplar Pressure Plate",
       "aliases": [],
       "article": "Poplar Pressure Plate",
-      "sprite": 595
+      "sprite": 616
     },
     {
       "id": "poplar-sapling",
       "name": "Poplar Sapling",
       "aliases": [],
       "article": "Poplar Sapling",
-      "sprite": 596
+      "sprite": 617
     },
     {
       "id": "poplar-shelf",
       "name": "Poplar Shelf",
       "aliases": [],
       "article": "Poplar Shelf",
-      "sprite": 597
+      "sprite": 618
     },
     {
       "id": "poplar-sign",
       "name": "Poplar Sign",
       "aliases": [],
       "article": "Poplar Sign",
-      "sprite": 598
+      "sprite": 619
     },
     {
       "id": "poplar-slab",
       "name": "Poplar Slab",
       "aliases": [],
       "article": "Poplar Slab",
-      "sprite": 599
+      "sprite": 620
     },
     {
       "id": "poplar-stairs",
       "name": "Poplar Stairs",
       "aliases": [],
       "article": "Poplar Stairs",
-      "sprite": 600
+      "sprite": 621
     },
     {
       "id": "poplar-trapdoor",
       "name": "Poplar Trapdoor",
       "aliases": [],
       "article": "Poplar Trapdoor",
-      "sprite": 601
+      "sprite": 622
     },
     {
       "id": "poplar-wood",
       "name": "Poplar Wood",
       "aliases": [],
       "article": "Poplar Wood",
-      "sprite": 602
+      "sprite": 623
     },
     {
       "id": "poppy",
       "name": "Poppy",
       "aliases": [],
       "article": "Poppy",
-      "sprite": 603
+      "sprite": 624
     },
     {
       "id": "potato",
       "name": "Potato",
       "aliases": [],
       "article": "Potato",
-      "sprite": 604
+      "sprite": 625
     },
     {
       "id": "potent-sulfur",
       "name": "Potent Sulfur",
       "aliases": [],
       "article": "Potent Sulfur",
-      "sprite": 605
+      "sprite": 626
     },
     {
       "id": "powder-snow",
       "name": "Powder Snow",
       "aliases": [],
       "article": "Powder Snow",
-      "sprite": 606
+      "sprite": 627
     },
     {
       "id": "powered-rail",
       "name": "Powered Rail",
       "aliases": [],
       "article": "Powered Rail",
-      "sprite": 607
+      "sprite": 628
     },
     {
       "id": "prismarine",
       "name": "Prismarine",
       "aliases": [],
       "article": "Prismarine",
-      "sprite": 608
+      "sprite": 629
     },
     {
       "id": "prismarine-brick-slab",
       "name": "Prismarine Brick Slab",
       "aliases": [],
       "article": "Prismarine Brick Slab",
-      "sprite": 609
+      "sprite": 630
     },
     {
       "id": "prismarine-brick-stairs",
       "name": "Prismarine Brick Stairs",
       "aliases": [],
       "article": "Prismarine Brick Stairs",
-      "sprite": 610
+      "sprite": 631
     },
     {
       "id": "prismarine-bricks",
       "name": "Prismarine Bricks",
       "aliases": [],
       "article": "Prismarine Bricks",
-      "sprite": 611
+      "sprite": 632
     },
     {
       "id": "prismarine-slab",
       "name": "Prismarine Slab",
       "aliases": [],
       "article": "Prismarine Slab",
-      "sprite": 612
+      "sprite": 633
     },
     {
       "id": "prismarine-stairs",
       "name": "Prismarine Stairs",
       "aliases": [],
       "article": "Prismarine Stairs",
-      "sprite": 613
+      "sprite": 634
     },
     {
       "id": "prismarine-wall",
       "name": "Prismarine Wall",
       "aliases": [],
       "article": "Prismarine Wall",
-      "sprite": 614
+      "sprite": 635
     },
     {
       "id": "pumpkin",
       "name": "Pumpkin",
       "aliases": [],
       "article": "Pumpkin",
-      "sprite": 615
+      "sprite": 636
     },
     {
       "id": "pumpkin-stem",
       "name": "Pumpkin Stem",
       "aliases": [],
       "article": "Pumpkin Stem",
-      "sprite": 616
+      "sprite": 637
     },
     {
       "id": "purpur-block",
       "name": "Purpur Block",
       "aliases": [],
       "article": "Purpur Block",
-      "sprite": 617
+      "sprite": 638
     },
     {
       "id": "purpur-pillar",
       "name": "Purpur Pillar",
       "aliases": [],
       "article": "Purpur Pillar",
-      "sprite": 618
+      "sprite": 639
     },
     {
       "id": "purpur-slab",
       "name": "Purpur Slab",
       "aliases": [],
       "article": "Purpur Slab",
-      "sprite": 619
+      "sprite": 640
     },
     {
       "id": "purpur-stairs",
       "name": "Purpur Stairs",
       "aliases": [],
       "article": "Purpur Stairs",
-      "sprite": 620
+      "sprite": 641
     },
     {
       "id": "quartz-bricks",
       "name": "Quartz Bricks",
       "aliases": [],
       "article": "Quartz Bricks",
-      "sprite": 621
+      "sprite": 642
     },
     {
       "id": "quartz-pillar",
       "name": "Quartz Pillar",
       "aliases": [],
       "article": "Quartz Pillar",
-      "sprite": 622
+      "sprite": 643
     },
     {
       "id": "quartz-slab",
       "name": "Quartz Slab",
       "aliases": [],
       "article": "Quartz Slab",
-      "sprite": 623
+      "sprite": 644
     },
     {
       "id": "quartz-stairs",
       "name": "Quartz Stairs",
       "aliases": [],
       "article": "Quartz Stairs",
-      "sprite": 624
+      "sprite": 645
     },
     {
       "id": "rail",
       "name": "Rail",
       "aliases": [],
       "article": "Rail",
-      "sprite": 625
+      "sprite": 646
     },
     {
       "id": "red-mushroom",
       "name": "Red Mushroom",
       "aliases": [],
       "article": "Red Mushroom",
-      "sprite": 626
+      "sprite": 647
     },
     {
       "id": "red-mushroom-block",
       "name": "Red Mushroom Block",
       "aliases": [],
       "article": "Red Mushroom Block",
-      "sprite": 627
+      "sprite": 648
     },
     {
       "id": "red-nether-brick-slab",
       "name": "Red Nether Brick Slab",
       "aliases": [],
       "article": "Red Nether Brick Slab",
-      "sprite": 628
+      "sprite": 649
     },
     {
       "id": "red-nether-brick-stairs",
       "name": "Red Nether Brick Stairs",
       "aliases": [],
       "article": "Red Nether Brick Stairs",
-      "sprite": 629
+      "sprite": 650
     },
     {
       "id": "red-nether-brick-wall",
       "name": "Red Nether Brick Wall",
       "aliases": [],
       "article": "Red Nether Brick Wall",
-      "sprite": 630
+      "sprite": 651
     },
     {
       "id": "red-nether-bricks",
       "name": "Red Nether Bricks",
       "aliases": [],
       "article": "Red Nether Bricks",
-      "sprite": 631
+      "sprite": 652
     },
     {
       "id": "red-sand",
       "name": "Red Sand",
       "aliases": [],
       "article": "Red Sand",
-      "sprite": 632
+      "sprite": 653
     },
     {
       "id": "red-sandstone",
       "name": "Red Sandstone",
       "aliases": [],
       "article": "Red Sandstone",
-      "sprite": 633
+      "sprite": 654
     },
     {
       "id": "red-sandstone-slab",
       "name": "Red Sandstone Slab",
       "aliases": [],
       "article": "Red Sandstone Slab",
-      "sprite": 634
+      "sprite": 655
     },
     {
       "id": "red-sandstone-stairs",
       "name": "Red Sandstone Stairs",
       "aliases": [],
       "article": "Red Sandstone Stairs",
-      "sprite": 635
+      "sprite": 656
     },
     {
       "id": "red-sandstone-wall",
       "name": "Red Sandstone Wall",
       "aliases": [],
       "article": "Red Sandstone Wall",
-      "sprite": 636
+      "sprite": 657
     },
     {
       "id": "red-shrub",
       "name": "Red Shrub",
       "aliases": [],
       "article": "Red Shrub",
-      "sprite": 637
+      "sprite": 658
     },
     {
       "id": "red-tulip",
       "name": "Red Tulip",
       "aliases": [],
       "article": "Red Tulip",
-      "sprite": 638
+      "sprite": 659
     },
     {
       "id": "redstone-comparator",
       "name": "Redstone Comparator",
       "aliases": [],
       "article": "Redstone Comparator",
-      "sprite": 639
+      "sprite": 660
     },
     {
       "id": "redstone-lamp",
       "name": "Redstone Lamp",
       "aliases": [],
       "article": "Redstone Lamp",
-      "sprite": 640
+      "sprite": 661
     },
     {
       "id": "redstone-ore",
       "name": "Redstone Ore",
       "aliases": [],
       "article": "Redstone Ore",
-      "sprite": 641
+      "sprite": 662
     },
     {
       "id": "redstone-repeater",
       "name": "Redstone Repeater",
       "aliases": [],
       "article": "Redstone Repeater",
-      "sprite": 642
+      "sprite": 663
     },
     {
       "id": "redstone-torch",
       "name": "Redstone Torch",
       "aliases": [],
       "article": "Redstone Torch",
-      "sprite": 643
+      "sprite": 664
     },
     {
       "id": "redstone-wire",
       "name": "Redstone Wire",
       "aliases": [],
       "article": "Redstone Wire",
-      "sprite": 644
+      "sprite": 665
     },
     {
       "id": "reinforced-deepslate",
       "name": "Reinforced Deepslate",
       "aliases": [],
       "article": "Reinforced Deepslate",
-      "sprite": 645
+      "sprite": 666
     },
     {
       "id": "repeating-command-block",
       "name": "Repeating Command Block",
       "aliases": [],
       "article": "Repeating Command Block",
-      "sprite": 646
+      "sprite": 667
     },
     {
       "id": "resin-brick-slab",
       "name": "Resin Brick Slab",
       "aliases": [],
       "article": "Resin Brick Slab",
-      "sprite": 647
+      "sprite": 668
     },
     {
       "id": "resin-brick-stairs",
       "name": "Resin Brick Stairs",
       "aliases": [],
       "article": "Resin Brick Stairs",
-      "sprite": 648
+      "sprite": 669
     },
     {
       "id": "resin-brick-wall",
       "name": "Resin Brick Wall",
       "aliases": [],
       "article": "Resin Brick Wall",
-      "sprite": 649
+      "sprite": 670
     },
     {
       "id": "resin-bricks",
       "name": "Resin Bricks",
       "aliases": [],
       "article": "Resin Bricks",
-      "sprite": 650
+      "sprite": 671
     },
     {
       "id": "resin-clump",
       "name": "Resin Clump",
       "aliases": [],
       "article": "Resin Clump",
-      "sprite": 651
+      "sprite": 672
     },
     {
       "id": "respawn-anchor",
       "name": "Respawn Anchor",
       "aliases": [],
       "article": "Respawn Anchor",
-      "sprite": 652
+      "sprite": 673
     },
     {
       "id": "rooted-dirt",
       "name": "Rooted Dirt",
       "aliases": [],
       "article": "Rooted Dirt",
-      "sprite": 653
+      "sprite": 674
     },
     {
       "id": "rose-bush",
       "name": "Rose Bush",
       "aliases": [],
       "article": "Rose Bush",
-      "sprite": 654
+      "sprite": 675
     },
     {
       "id": "sand",
       "name": "Sand",
       "aliases": [],
       "article": "Sand",
-      "sprite": 655
+      "sprite": 676
     },
     {
       "id": "sandstone",
       "name": "Sandstone",
       "aliases": [],
       "article": "Sandstone",
-      "sprite": 656
+      "sprite": 677
     },
     {
       "id": "sandstone-slab",
       "name": "Sandstone Slab",
       "aliases": [],
       "article": "Sandstone Slab",
-      "sprite": 657
+      "sprite": 678
     },
     {
       "id": "sandstone-stairs",
       "name": "Sandstone Stairs",
       "aliases": [],
       "article": "Sandstone Stairs",
-      "sprite": 658
+      "sprite": 679
     },
     {
       "id": "sandstone-wall",
       "name": "Sandstone Wall",
       "aliases": [],
       "article": "Sandstone Wall",
-      "sprite": 659
+      "sprite": 680
     },
     {
       "id": "scaffolding",
       "name": "Scaffolding",
       "aliases": [],
       "article": "Scaffolding",
-      "sprite": 660
+      "sprite": 681
     },
     {
       "id": "sculk",
       "name": "Sculk",
       "aliases": [],
       "article": "Sculk",
-      "sprite": 661
+      "sprite": 682
     },
     {
       "id": "sculk-catalyst",
       "name": "Sculk Catalyst",
       "aliases": [],
       "article": "Sculk Catalyst",
-      "sprite": 662
+      "sprite": 683
     },
     {
       "id": "sculk-sensor",
       "name": "Sculk Sensor",
       "aliases": [],
       "article": "Sculk Sensor",
-      "sprite": 663
+      "sprite": 684
     },
     {
       "id": "sculk-shrieker",
       "name": "Sculk Shrieker",
       "aliases": [],
       "article": "Sculk Shrieker",
-      "sprite": 664
+      "sprite": 685
     },
     {
       "id": "sculk-vein",
       "name": "Sculk Vein",
       "aliases": [],
       "article": "Sculk Vein",
-      "sprite": 665
+      "sprite": 686
     },
     {
       "id": "sea-lantern",
       "name": "Sea Lantern",
       "aliases": [],
       "article": "Sea Lantern",
-      "sprite": 666
+      "sprite": 687
     },
     {
       "id": "sea-pickle",
       "name": "Sea Pickle",
       "aliases": [],
       "article": "Sea Pickle",
-      "sprite": 667
+      "sprite": 688
     },
     {
       "id": "seagrass",
       "name": "Seagrass",
       "aliases": [],
       "article": "Seagrass",
-      "sprite": 668
+      "sprite": 689
     },
     {
       "id": "shelf-mushroom",
       "name": "Shelf Mushroom",
       "aliases": [],
       "article": "Shelf Mushroom",
-      "sprite": 669
+      "sprite": 690
     },
     {
       "id": "short-dry-grass",
       "name": "Short Dry Grass",
       "aliases": [],
       "article": "Short Dry Grass",
-      "sprite": 670
+      "sprite": 691
     },
     {
       "id": "short-grass",
       "name": "Short Grass",
       "aliases": [],
       "article": "Short Grass",
-      "sprite": 671
+      "sprite": 692
     },
     {
       "id": "shroomlight",
       "name": "Shroomlight",
       "aliases": [],
       "article": "Shroomlight",
-      "sprite": 672
+      "sprite": 693
     },
     {
       "id": "shulker-box",
@@ -4935,714 +5082,742 @@
         "Yellow Shulker Box"
       ],
       "article": "Shulker Box",
-      "sprite": 673
+      "sprite": 694
     },
     {
       "id": "skeleton-skull",
       "name": "Skeleton Skull",
       "aliases": [],
       "article": "Skeleton Skull",
-      "sprite": 674
+      "sprite": 695
     },
     {
       "id": "slime-block",
       "name": "Slime Block",
       "aliases": [],
       "article": "Slime Block",
-      "sprite": 675
+      "sprite": 696
     },
     {
       "id": "small-amethyst-bud",
       "name": "Small Amethyst Bud",
       "aliases": [],
       "article": "Small Amethyst Bud",
-      "sprite": 676
+      "sprite": 697
     },
     {
       "id": "small-dripleaf",
       "name": "Small Dripleaf",
       "aliases": [],
       "article": "Small Dripleaf",
-      "sprite": 677
+      "sprite": 698
     },
     {
       "id": "smithing-table",
       "name": "Smithing Table",
       "aliases": [],
       "article": "Smithing Table",
-      "sprite": 678
+      "sprite": 699
     },
     {
       "id": "smoker",
       "name": "Smoker",
       "aliases": [],
       "article": "Smoker",
-      "sprite": 679
+      "sprite": 700
     },
     {
       "id": "smooth-basalt",
       "name": "Smooth Basalt",
       "aliases": [],
       "article": "Smooth Basalt",
-      "sprite": 680
+      "sprite": 701
     },
     {
       "id": "smooth-quartz-block",
       "name": "Smooth Quartz Block",
       "aliases": [],
       "article": "Smooth Quartz Block",
-      "sprite": 681
+      "sprite": 702
     },
     {
       "id": "smooth-quartz-slab",
       "name": "Smooth Quartz Slab",
       "aliases": [],
       "article": "Smooth Quartz Slab",
-      "sprite": 682
+      "sprite": 703
     },
     {
       "id": "smooth-quartz-stairs",
       "name": "Smooth Quartz Stairs",
       "aliases": [],
       "article": "Smooth Quartz Stairs",
-      "sprite": 683
+      "sprite": 704
     },
     {
       "id": "smooth-red-sandstone",
       "name": "Smooth Red Sandstone",
       "aliases": [],
       "article": "Smooth Red Sandstone",
-      "sprite": 684
+      "sprite": 705
     },
     {
       "id": "smooth-red-sandstone-slab",
       "name": "Smooth Red Sandstone Slab",
       "aliases": [],
       "article": "Smooth Red Sandstone Slab",
-      "sprite": 685
+      "sprite": 706
     },
     {
       "id": "smooth-red-sandstone-stairs",
       "name": "Smooth Red Sandstone Stairs",
       "aliases": [],
       "article": "Smooth Red Sandstone Stairs",
-      "sprite": 686
+      "sprite": 707
     },
     {
       "id": "smooth-sandstone",
       "name": "Smooth Sandstone",
       "aliases": [],
       "article": "Smooth Sandstone",
-      "sprite": 687
+      "sprite": 708
     },
     {
       "id": "smooth-sandstone-slab",
       "name": "Smooth Sandstone Slab",
       "aliases": [],
       "article": "Smooth Sandstone Slab",
-      "sprite": 688
+      "sprite": 709
     },
     {
       "id": "smooth-sandstone-stairs",
       "name": "Smooth Sandstone Stairs",
       "aliases": [],
       "article": "Smooth Sandstone Stairs",
-      "sprite": 689
+      "sprite": 710
     },
     {
       "id": "smooth-stone",
       "name": "Smooth Stone",
       "aliases": [],
       "article": "Smooth Stone",
-      "sprite": 690
+      "sprite": 711
     },
     {
       "id": "smooth-stone-slab",
       "name": "Smooth Stone Slab",
       "aliases": [],
       "article": "Smooth Stone Slab",
-      "sprite": 691
+      "sprite": 712
     },
     {
       "id": "sniffer-egg",
       "name": "Sniffer Egg",
       "aliases": [],
       "article": "Sniffer Egg",
-      "sprite": 692
+      "sprite": 713
     },
     {
       "id": "snow",
       "name": "Snow",
       "aliases": [],
       "article": "Snow",
-      "sprite": 693
+      "sprite": 714
     },
     {
       "id": "snow-block",
       "name": "Snow Block",
       "aliases": [],
       "article": "Snow Block",
-      "sprite": 694
+      "sprite": 715
+    },
+    {
+      "id": "snow-brick-slab",
+      "name": "Snow Brick Slab",
+      "aliases": [],
+      "article": "Snow Brick Slab",
+      "sprite": 716
+    },
+    {
+      "id": "snow-brick-stairs",
+      "name": "Snow Brick Stairs",
+      "aliases": [],
+      "article": "Snow Brick Stairs",
+      "sprite": 717
+    },
+    {
+      "id": "snow-brick-wall",
+      "name": "Snow Brick Wall",
+      "aliases": [],
+      "article": "Snow Brick Wall",
+      "sprite": 718
+    },
+    {
+      "id": "snow-bricks",
+      "name": "Snow Bricks",
+      "aliases": [],
+      "article": "Snow Bricks",
+      "sprite": 719
     },
     {
       "id": "soul-campfire",
       "name": "Soul Campfire",
       "aliases": [],
       "article": "Soul Campfire",
-      "sprite": 695
+      "sprite": 720
     },
     {
       "id": "soul-fire",
       "name": "Soul Fire",
       "aliases": [],
       "article": "Soul Fire",
-      "sprite": 696
+      "sprite": 721
     },
     {
       "id": "soul-lantern",
       "name": "Soul Lantern",
       "aliases": [],
       "article": "Soul Lantern",
-      "sprite": 697
+      "sprite": 722
     },
     {
       "id": "soul-sand",
       "name": "Soul Sand",
       "aliases": [],
       "article": "Soul Sand",
-      "sprite": 698
+      "sprite": 723
     },
     {
       "id": "soul-soil",
       "name": "Soul Soil",
       "aliases": [],
       "article": "Soul Soil",
-      "sprite": 699
+      "sprite": 724
     },
     {
       "id": "soul-torch",
       "name": "Soul Torch",
       "aliases": [],
       "article": "Soul Torch",
-      "sprite": 700
+      "sprite": 725
     },
     {
       "id": "sponge",
       "name": "Sponge",
       "aliases": [],
       "article": "Sponge",
-      "sprite": 701
+      "sprite": 726
     },
     {
       "id": "spore-blossom",
       "name": "Spore Blossom",
       "aliases": [],
       "article": "Spore Blossom",
-      "sprite": 702
+      "sprite": 727
     },
     {
       "id": "spruce-button",
       "name": "Spruce Button",
       "aliases": [],
       "article": "Spruce Button",
-      "sprite": 703
+      "sprite": 728
     },
     {
       "id": "spruce-door",
       "name": "Spruce Door",
       "aliases": [],
       "article": "Spruce Door",
-      "sprite": 704
+      "sprite": 729
     },
     {
       "id": "spruce-fence",
       "name": "Spruce Fence",
       "aliases": [],
       "article": "Spruce Fence",
-      "sprite": 705
+      "sprite": 730
     },
     {
       "id": "spruce-fence-gate",
       "name": "Spruce Fence Gate",
       "aliases": [],
       "article": "Spruce Fence Gate",
-      "sprite": 706
+      "sprite": 731
     },
     {
       "id": "spruce-hanging-sign",
       "name": "Spruce Hanging Sign",
       "aliases": [],
       "article": "Spruce Hanging Sign",
-      "sprite": 707
+      "sprite": 732
     },
     {
       "id": "spruce-leaves",
       "name": "Spruce Leaves",
       "aliases": [],
       "article": "Spruce Leaves",
-      "sprite": 708
+      "sprite": 733
     },
     {
       "id": "spruce-log",
       "name": "Spruce Log",
       "aliases": [],
       "article": "Spruce Log",
-      "sprite": 709
+      "sprite": 734
     },
     {
       "id": "spruce-planks",
       "name": "Spruce Planks",
       "aliases": [],
       "article": "Spruce Planks",
-      "sprite": 710
+      "sprite": 735
     },
     {
       "id": "spruce-pressure-plate",
       "name": "Spruce Pressure Plate",
       "aliases": [],
       "article": "Spruce Pressure Plate",
-      "sprite": 711
+      "sprite": 736
     },
     {
       "id": "spruce-sapling",
       "name": "Spruce Sapling",
       "aliases": [],
       "article": "Spruce Sapling",
-      "sprite": 712
+      "sprite": 737
     },
     {
       "id": "spruce-shelf",
       "name": "Spruce Shelf",
       "aliases": [],
       "article": "Spruce Shelf",
-      "sprite": 713
+      "sprite": 738
     },
     {
       "id": "spruce-sign",
       "name": "Spruce Sign",
       "aliases": [],
       "article": "Spruce Sign",
-      "sprite": 714
+      "sprite": 739
     },
     {
       "id": "spruce-slab",
       "name": "Spruce Slab",
       "aliases": [],
       "article": "Spruce Slab",
-      "sprite": 715
+      "sprite": 740
     },
     {
       "id": "spruce-stairs",
       "name": "Spruce Stairs",
       "aliases": [],
       "article": "Spruce Stairs",
-      "sprite": 716
+      "sprite": 741
     },
     {
       "id": "spruce-trapdoor",
       "name": "Spruce Trapdoor",
       "aliases": [],
       "article": "Spruce Trapdoor",
-      "sprite": 717
+      "sprite": 742
     },
     {
       "id": "spruce-wood",
       "name": "Spruce Wood",
       "aliases": [],
       "article": "Spruce Wood",
-      "sprite": 718
+      "sprite": 743
     },
     {
       "id": "sticky-piston",
       "name": "Sticky Piston",
       "aliases": [],
       "article": "Sticky Piston",
-      "sprite": 719
+      "sprite": 744
     },
     {
       "id": "stone",
       "name": "Stone",
       "aliases": [],
       "article": "Stone",
-      "sprite": 720
+      "sprite": 745
     },
     {
       "id": "stone-brick-slab",
       "name": "Stone Brick Slab",
       "aliases": [],
       "article": "Stone Brick Slab",
-      "sprite": 721
+      "sprite": 746
     },
     {
       "id": "stone-brick-stairs",
       "name": "Stone Brick Stairs",
       "aliases": [],
       "article": "Stone Brick Stairs",
-      "sprite": 722
+      "sprite": 747
     },
     {
       "id": "stone-brick-wall",
       "name": "Stone Brick Wall",
       "aliases": [],
       "article": "Stone Brick Wall",
-      "sprite": 723
+      "sprite": 748
     },
     {
       "id": "stone-bricks",
       "name": "Stone Bricks",
       "aliases": [],
       "article": "Stone Bricks",
-      "sprite": 724
+      "sprite": 749
     },
     {
       "id": "stone-button",
       "name": "Stone Button",
       "aliases": [],
       "article": "Stone Button",
-      "sprite": 725
+      "sprite": 750
     },
     {
       "id": "stone-pressure-plate",
       "name": "Stone Pressure Plate",
       "aliases": [],
       "article": "Stone Pressure Plate",
-      "sprite": 726
+      "sprite": 751
     },
     {
       "id": "stone-slab",
       "name": "Stone Slab",
       "aliases": [],
       "article": "Stone Slab",
-      "sprite": 727
+      "sprite": 752
     },
     {
       "id": "stone-stairs",
       "name": "Stone Stairs",
       "aliases": [],
       "article": "Stone Stairs",
-      "sprite": 728
+      "sprite": 753
     },
     {
       "id": "stonecutter",
       "name": "Stonecutter",
       "aliases": [],
       "article": "Stonecutter",
-      "sprite": 729
+      "sprite": 754
     },
     {
       "id": "straw-bed",
       "name": "Straw Bed",
       "aliases": [],
       "article": "Straw Bed",
-      "sprite": 730
+      "sprite": 755
     },
     {
       "id": "stripped-acacia-log",
       "name": "Stripped Acacia Log",
       "aliases": [],
       "article": "Stripped Acacia Log",
-      "sprite": 731
+      "sprite": 756
     },
     {
       "id": "stripped-acacia-wood",
       "name": "Stripped Acacia Wood",
       "aliases": [],
       "article": "Stripped Acacia Wood",
-      "sprite": 732
+      "sprite": 757
     },
     {
       "id": "stripped-birch-log",
       "name": "Stripped Birch Log",
       "aliases": [],
       "article": "Stripped Birch Log",
-      "sprite": 733
+      "sprite": 758
     },
     {
       "id": "stripped-birch-wood",
       "name": "Stripped Birch Wood",
       "aliases": [],
       "article": "Stripped Birch Wood",
-      "sprite": 734
+      "sprite": 759
     },
     {
       "id": "stripped-cherry-log",
       "name": "Stripped Cherry Log",
       "aliases": [],
       "article": "Stripped Cherry Log",
-      "sprite": 735
+      "sprite": 760
     },
     {
       "id": "stripped-cherry-wood",
       "name": "Stripped Cherry Wood",
       "aliases": [],
       "article": "Stripped Cherry Wood",
-      "sprite": 736
+      "sprite": 761
     },
     {
       "id": "stripped-crimson-hyphae",
       "name": "Stripped Crimson Hyphae",
       "aliases": [],
       "article": "Stripped Crimson Hyphae",
-      "sprite": 737
+      "sprite": 762
     },
     {
       "id": "stripped-crimson-stem",
       "name": "Stripped Crimson Stem",
       "aliases": [],
       "article": "Stripped Crimson Stem",
-      "sprite": 738
+      "sprite": 763
     },
     {
       "id": "stripped-dark-oak-log",
       "name": "Stripped Dark Oak Log",
       "aliases": [],
       "article": "Stripped Dark Oak Log",
-      "sprite": 739
+      "sprite": 764
     },
     {
       "id": "stripped-dark-oak-wood",
       "name": "Stripped Dark Oak Wood",
       "aliases": [],
       "article": "Stripped Dark Oak Wood",
-      "sprite": 740
+      "sprite": 765
     },
     {
       "id": "stripped-jungle-log",
       "name": "Stripped Jungle Log",
       "aliases": [],
       "article": "Stripped Jungle Log",
-      "sprite": 741
+      "sprite": 766
     },
     {
       "id": "stripped-jungle-wood",
       "name": "Stripped Jungle Wood",
       "aliases": [],
       "article": "Stripped Jungle Wood",
-      "sprite": 742
+      "sprite": 767
     },
     {
       "id": "stripped-mangrove-log",
       "name": "Stripped Mangrove Log",
       "aliases": [],
       "article": "Stripped Mangrove Log",
-      "sprite": 743
+      "sprite": 768
     },
     {
       "id": "stripped-mangrove-wood",
       "name": "Stripped Mangrove Wood",
       "aliases": [],
       "article": "Stripped Mangrove Wood",
-      "sprite": 744
+      "sprite": 769
     },
     {
       "id": "stripped-oak-log",
       "name": "Stripped Oak Log",
       "aliases": [],
       "article": "Stripped Oak Log",
-      "sprite": 745
+      "sprite": 770
     },
     {
       "id": "stripped-oak-wood",
       "name": "Stripped Oak Wood",
       "aliases": [],
       "article": "Stripped Oak Wood",
-      "sprite": 746
+      "sprite": 771
     },
     {
       "id": "stripped-pale-oak-log",
       "name": "Stripped Pale Oak Log",
       "aliases": [],
       "article": "Stripped Pale Oak Log",
-      "sprite": 747
+      "sprite": 772
     },
     {
       "id": "stripped-pale-oak-wood",
       "name": "Stripped Pale Oak Wood",
       "aliases": [],
       "article": "Stripped Pale Oak Wood",
-      "sprite": 748
+      "sprite": 773
     },
     {
       "id": "stripped-poplar-log",
       "name": "Stripped Poplar Log",
       "aliases": [],
       "article": "Stripped Poplar Log",
-      "sprite": 749
+      "sprite": 774
     },
     {
       "id": "stripped-poplar-wood",
       "name": "Stripped Poplar Wood",
       "aliases": [],
       "article": "Stripped Poplar Wood",
-      "sprite": 750
+      "sprite": 775
     },
     {
       "id": "stripped-spruce-log",
       "name": "Stripped Spruce Log",
       "aliases": [],
       "article": "Stripped Spruce Log",
-      "sprite": 751
+      "sprite": 776
     },
     {
       "id": "stripped-spruce-wood",
       "name": "Stripped Spruce Wood",
       "aliases": [],
       "article": "Stripped Spruce Wood",
-      "sprite": 752
+      "sprite": 777
     },
     {
       "id": "stripped-warped-hyphae",
       "name": "Stripped Warped Hyphae",
       "aliases": [],
       "article": "Stripped Warped Hyphae",
-      "sprite": 753
+      "sprite": 778
     },
     {
       "id": "stripped-warped-stem",
       "name": "Stripped Warped Stem",
       "aliases": [],
       "article": "Stripped Warped Stem",
-      "sprite": 754
+      "sprite": 779
     },
     {
       "id": "structure-block",
       "name": "Structure Block",
       "aliases": [],
       "article": "Structure Block",
-      "sprite": 755
+      "sprite": 780
     },
     {
       "id": "structure-void",
       "name": "Structure Void",
       "aliases": [],
       "article": "Structure Void",
-      "sprite": 756
+      "sprite": 781
     },
     {
       "id": "sugar-cane",
       "name": "Sugar Cane",
       "aliases": [],
       "article": "Sugar Cane",
-      "sprite": 757
+      "sprite": 782
     },
     {
       "id": "sulfur",
       "name": "Sulfur",
       "aliases": [],
       "article": "Sulfur",
-      "sprite": 758
+      "sprite": 783
     },
     {
       "id": "sulfur-brick-slab",
       "name": "Sulfur Brick Slab",
       "aliases": [],
       "article": "Sulfur Brick Slab",
-      "sprite": 759
+      "sprite": 784
     },
     {
       "id": "sulfur-brick-stairs",
       "name": "Sulfur Brick Stairs",
       "aliases": [],
       "article": "Sulfur Brick Stairs",
-      "sprite": 760
+      "sprite": 785
     },
     {
       "id": "sulfur-brick-wall",
       "name": "Sulfur Brick Wall",
       "aliases": [],
       "article": "Sulfur Brick Wall",
-      "sprite": 761
+      "sprite": 786
     },
     {
       "id": "sulfur-bricks",
       "name": "Sulfur Bricks",
       "aliases": [],
       "article": "Sulfur Bricks",
-      "sprite": 762
+      "sprite": 787
     },
     {
       "id": "sulfur-slab",
       "name": "Sulfur Slab",
       "aliases": [],
       "article": "Sulfur Slab",
-      "sprite": 763
+      "sprite": 788
     },
     {
       "id": "sulfur-spike",
       "name": "Sulfur Spike",
       "aliases": [],
       "article": "Sulfur Spike",
-      "sprite": 764
+      "sprite": 789
     },
     {
       "id": "sulfur-stairs",
       "name": "Sulfur Stairs",
       "aliases": [],
       "article": "Sulfur Stairs",
-      "sprite": 765
+      "sprite": 790
     },
     {
       "id": "sulfur-wall",
       "name": "Sulfur Wall",
       "aliases": [],
       "article": "Sulfur Wall",
-      "sprite": 766
+      "sprite": 791
     },
     {
       "id": "sunflower",
       "name": "Sunflower",
       "aliases": [],
       "article": "Sunflower",
-      "sprite": 767
+      "sprite": 792
     },
     {
       "id": "suspicious-gravel",
       "name": "Suspicious Gravel",
       "aliases": [],
       "article": "Suspicious Gravel",
-      "sprite": 768
+      "sprite": 793
     },
     {
       "id": "suspicious-sand",
       "name": "Suspicious Sand",
       "aliases": [],
       "article": "Suspicious Sand",
-      "sprite": 769
+      "sprite": 794
     },
     {
       "id": "sweet-berry-bush",
       "name": "Sweet Berry Bush",
       "aliases": [],
       "article": "Sweet Berry Bush",
-      "sprite": 770
+      "sprite": 795
     },
     {
       "id": "tall-dry-grass",
       "name": "Tall Dry Grass",
       "aliases": [],
       "article": "Tall Dry Grass",
-      "sprite": 771
+      "sprite": 796
     },
     {
       "id": "tall-grass",
       "name": "Tall Grass",
       "aliases": [],
       "article": "Tall Grass",
-      "sprite": 772
+      "sprite": 797
     },
     {
       "id": "tall-seagrass",
       "name": "Tall Seagrass",
       "aliases": [],
       "article": "Tall Seagrass",
-      "sprite": 773
+      "sprite": 798
     },
     {
       "id": "target",
       "name": "Target",
       "aliases": [],
       "article": "Target",
-      "sprite": 774
+      "sprite": 799
     },
     {
       "id": "terracotta",
@@ -5666,903 +5841,903 @@
         "Yellow Terracotta"
       ],
       "article": "Terracotta",
-      "sprite": 775
+      "sprite": 800
     },
     {
       "id": "test-block",
       "name": "Test Block",
       "aliases": [],
       "article": "Test Block",
-      "sprite": 776
+      "sprite": 801
     },
     {
       "id": "test-instance-block",
       "name": "Test Instance Block",
       "aliases": [],
       "article": "Test Instance Block",
-      "sprite": 777
+      "sprite": 802
     },
     {
       "id": "tinted-glass",
       "name": "Tinted Glass",
       "aliases": [],
       "article": "Tinted Glass",
-      "sprite": 778
+      "sprite": 803
     },
     {
       "id": "tnt",
       "name": "TNT",
       "aliases": [],
       "article": "TNT",
-      "sprite": 779
+      "sprite": 804
     },
     {
       "id": "torch",
       "name": "Torch",
       "aliases": [],
       "article": "Torch",
-      "sprite": 780
+      "sprite": 805
     },
     {
       "id": "torchflower",
       "name": "Torchflower",
       "aliases": [],
       "article": "Torchflower",
-      "sprite": 781
+      "sprite": 806
     },
     {
       "id": "torchflower-crop",
       "name": "Torchflower Crop",
       "aliases": [],
       "article": "Torchflower Crop",
-      "sprite": 782
+      "sprite": 807
     },
     {
       "id": "trapped-chest",
       "name": "Trapped Chest",
       "aliases": [],
       "article": "Trapped Chest",
-      "sprite": 783
+      "sprite": 808
     },
     {
       "id": "trial-spawner",
       "name": "Trial Spawner",
       "aliases": [],
       "article": "Trial Spawner",
-      "sprite": 784
+      "sprite": 809
     },
     {
       "id": "tripwire",
       "name": "Tripwire",
       "aliases": [],
       "article": "Tripwire",
-      "sprite": 785
+      "sprite": 810
     },
     {
       "id": "tripwire-hook",
       "name": "Tripwire Hook",
       "aliases": [],
       "article": "Tripwire Hook",
-      "sprite": 786
+      "sprite": 811
     },
     {
       "id": "tube-coral",
       "name": "Tube Coral",
       "aliases": [],
       "article": "Tube Coral",
-      "sprite": 787
+      "sprite": 812
     },
     {
       "id": "tube-coral-block",
       "name": "Tube Coral Block",
       "aliases": [],
       "article": "Tube Coral Block",
-      "sprite": 788
+      "sprite": 813
     },
     {
       "id": "tube-coral-fan",
       "name": "Tube Coral Fan",
       "aliases": [],
       "article": "Tube Coral Fan",
-      "sprite": 789
+      "sprite": 814
     },
     {
       "id": "tuff",
       "name": "Tuff",
       "aliases": [],
       "article": "Tuff",
-      "sprite": 790
+      "sprite": 815
     },
     {
       "id": "tuff-brick-slab",
       "name": "Tuff Brick Slab",
       "aliases": [],
       "article": "Tuff Brick Slab",
-      "sprite": 791
+      "sprite": 816
     },
     {
       "id": "tuff-brick-stairs",
       "name": "Tuff Brick Stairs",
       "aliases": [],
       "article": "Tuff Brick Stairs",
-      "sprite": 792
+      "sprite": 817
     },
     {
       "id": "tuff-brick-wall",
       "name": "Tuff Brick Wall",
       "aliases": [],
       "article": "Tuff Brick Wall",
-      "sprite": 793
+      "sprite": 818
     },
     {
       "id": "tuff-bricks",
       "name": "Tuff Bricks",
       "aliases": [],
       "article": "Tuff Bricks",
-      "sprite": 794
+      "sprite": 819
     },
     {
       "id": "tuff-slab",
       "name": "Tuff Slab",
       "aliases": [],
       "article": "Tuff Slab",
-      "sprite": 795
+      "sprite": 820
     },
     {
       "id": "tuff-stairs",
       "name": "Tuff Stairs",
       "aliases": [],
       "article": "Tuff Stairs",
-      "sprite": 796
+      "sprite": 821
     },
     {
       "id": "tuff-wall",
       "name": "Tuff Wall",
       "aliases": [],
       "article": "Tuff Wall",
-      "sprite": 797
+      "sprite": 822
     },
     {
       "id": "turtle-egg",
       "name": "Turtle Egg",
       "aliases": [],
       "article": "Turtle Egg",
-      "sprite": 798
+      "sprite": 823
     },
     {
       "id": "twisting-vines",
       "name": "Twisting Vines",
       "aliases": [],
       "article": "Twisting Vines",
-      "sprite": 799
+      "sprite": 824
     },
     {
       "id": "vault",
       "name": "Vault",
       "aliases": [],
       "article": "Vault",
-      "sprite": 800
+      "sprite": 825
     },
     {
       "id": "verdant-froglight",
       "name": "Verdant Froglight",
       "aliases": [],
       "article": "Verdant Froglight",
-      "sprite": 801
+      "sprite": 826
     },
     {
       "id": "vines",
       "name": "Vines",
       "aliases": [],
       "article": "Vines",
-      "sprite": 802
+      "sprite": 827
     },
     {
       "id": "warped-button",
       "name": "Warped Button",
       "aliases": [],
       "article": "Warped Button",
-      "sprite": 803
+      "sprite": 828
     },
     {
       "id": "warped-door",
       "name": "Warped Door",
       "aliases": [],
       "article": "Warped Door",
-      "sprite": 804
+      "sprite": 829
     },
     {
       "id": "warped-fence",
       "name": "Warped Fence",
       "aliases": [],
       "article": "Warped Fence",
-      "sprite": 805
+      "sprite": 830
     },
     {
       "id": "warped-fence-gate",
       "name": "Warped Fence Gate",
       "aliases": [],
       "article": "Warped Fence Gate",
-      "sprite": 806
+      "sprite": 831
     },
     {
       "id": "warped-fungus",
       "name": "Warped Fungus",
       "aliases": [],
       "article": "Warped Fungus",
-      "sprite": 807
+      "sprite": 832
     },
     {
       "id": "warped-hanging-sign",
       "name": "Warped Hanging Sign",
       "aliases": [],
       "article": "Warped Hanging Sign",
-      "sprite": 808
+      "sprite": 833
     },
     {
       "id": "warped-hyphae",
       "name": "Warped Hyphae",
       "aliases": [],
       "article": "Warped Hyphae",
-      "sprite": 809
+      "sprite": 834
     },
     {
       "id": "warped-nylium",
       "name": "Warped Nylium",
       "aliases": [],
       "article": "Warped Nylium",
-      "sprite": 810
+      "sprite": 835
     },
     {
       "id": "warped-planks",
       "name": "Warped Planks",
       "aliases": [],
       "article": "Warped Planks",
-      "sprite": 811
+      "sprite": 836
     },
     {
       "id": "warped-pressure-plate",
       "name": "Warped Pressure Plate",
       "aliases": [],
       "article": "Warped Pressure Plate",
-      "sprite": 812
+      "sprite": 837
     },
     {
       "id": "warped-roots",
       "name": "Warped Roots",
       "aliases": [],
       "article": "Warped Roots",
-      "sprite": 813
+      "sprite": 838
     },
     {
       "id": "warped-shelf",
       "name": "Warped Shelf",
       "aliases": [],
       "article": "Warped Shelf",
-      "sprite": 814
+      "sprite": 839
     },
     {
       "id": "warped-sign",
       "name": "Warped Sign",
       "aliases": [],
       "article": "Warped Sign",
-      "sprite": 815
+      "sprite": 840
     },
     {
       "id": "warped-slab",
       "name": "Warped Slab",
       "aliases": [],
       "article": "Warped Slab",
-      "sprite": 816
+      "sprite": 841
     },
     {
       "id": "warped-stairs",
       "name": "Warped Stairs",
       "aliases": [],
       "article": "Warped Stairs",
-      "sprite": 817
+      "sprite": 842
     },
     {
       "id": "warped-stem",
       "name": "Warped Stem",
       "aliases": [],
       "article": "Warped Stem",
-      "sprite": 818
+      "sprite": 843
     },
     {
       "id": "warped-trapdoor",
       "name": "Warped Trapdoor",
       "aliases": [],
       "article": "Warped Trapdoor",
-      "sprite": 819
+      "sprite": 844
     },
     {
       "id": "warped-wart-block",
       "name": "Warped Wart Block",
       "aliases": [],
       "article": "Warped Wart Block",
-      "sprite": 820
+      "sprite": 845
     },
     {
       "id": "water",
       "name": "Water",
       "aliases": [],
       "article": "Water",
-      "sprite": 821
+      "sprite": 846
     },
     {
       "id": "waxed-block-of-copper",
       "name": "Waxed Block of Copper",
       "aliases": [],
       "article": "Waxed Block of Copper",
-      "sprite": 822
+      "sprite": 847
     },
     {
       "id": "waxed-chiseled-copper",
       "name": "Waxed Chiseled Copper",
       "aliases": [],
       "article": "Waxed Chiseled Copper",
-      "sprite": 823
+      "sprite": 848
     },
     {
       "id": "waxed-copper-bars",
       "name": "Waxed Copper Bars",
       "aliases": [],
       "article": "Waxed Copper Bars",
-      "sprite": 824
+      "sprite": 849
     },
     {
       "id": "waxed-copper-bulb",
       "name": "Waxed Copper Bulb",
       "aliases": [],
       "article": "Waxed Copper Bulb",
-      "sprite": 825
+      "sprite": 850
     },
     {
       "id": "waxed-copper-chain",
       "name": "Waxed Copper Chain",
       "aliases": [],
       "article": "Waxed Copper Chain",
-      "sprite": 826
+      "sprite": 851
     },
     {
       "id": "waxed-copper-chest",
       "name": "Waxed Copper Chest",
       "aliases": [],
       "article": "Waxed Copper Chest",
-      "sprite": 827
+      "sprite": 852
     },
     {
       "id": "waxed-copper-door",
       "name": "Waxed Copper Door",
       "aliases": [],
       "article": "Waxed Copper Door",
-      "sprite": 828
+      "sprite": 853
     },
     {
       "id": "waxed-copper-golem-statue",
       "name": "Waxed Copper Golem Statue",
       "aliases": [],
       "article": "Waxed Copper Golem Statue",
-      "sprite": 829
+      "sprite": 854
     },
     {
       "id": "waxed-copper-grate",
       "name": "Waxed Copper Grate",
       "aliases": [],
       "article": "Waxed Copper Grate",
-      "sprite": 830
+      "sprite": 855
     },
     {
       "id": "waxed-copper-lantern",
       "name": "Waxed Copper Lantern",
       "aliases": [],
       "article": "Waxed Copper Lantern",
-      "sprite": 831
+      "sprite": 856
     },
     {
       "id": "waxed-copper-trapdoor",
       "name": "Waxed Copper Trapdoor",
       "aliases": [],
       "article": "Waxed Copper Trapdoor",
-      "sprite": 832
+      "sprite": 857
     },
     {
       "id": "waxed-cut-copper",
       "name": "Waxed Cut Copper",
       "aliases": [],
       "article": "Waxed Cut Copper",
-      "sprite": 833
+      "sprite": 858
     },
     {
       "id": "waxed-cut-copper-slab",
       "name": "Waxed Cut Copper Slab",
       "aliases": [],
       "article": "Waxed Cut Copper Slab",
-      "sprite": 834
+      "sprite": 859
     },
     {
       "id": "waxed-cut-copper-stairs",
       "name": "Waxed Cut Copper Stairs",
       "aliases": [],
       "article": "Waxed Cut Copper Stairs",
-      "sprite": 835
+      "sprite": 860
     },
     {
       "id": "waxed-exposed-chiseled-copper",
       "name": "Waxed Exposed Chiseled Copper",
       "aliases": [],
       "article": "Waxed Exposed Chiseled Copper",
-      "sprite": 836
+      "sprite": 861
     },
     {
       "id": "waxed-exposed-copper",
       "name": "Waxed Exposed Copper",
       "aliases": [],
       "article": "Waxed Exposed Copper",
-      "sprite": 837
+      "sprite": 862
     },
     {
       "id": "waxed-exposed-copper-bars",
       "name": "Waxed Exposed Copper Bars",
       "aliases": [],
       "article": "Waxed Exposed Copper Bars",
-      "sprite": 838
+      "sprite": 863
     },
     {
       "id": "waxed-exposed-copper-bulb",
       "name": "Waxed Exposed Copper Bulb",
       "aliases": [],
       "article": "Waxed Exposed Copper Bulb",
-      "sprite": 839
+      "sprite": 864
     },
     {
       "id": "waxed-exposed-copper-chain",
       "name": "Waxed Exposed Copper Chain",
       "aliases": [],
       "article": "Waxed Exposed Copper Chain",
-      "sprite": 840
+      "sprite": 865
     },
     {
       "id": "waxed-exposed-copper-chest",
       "name": "Waxed Exposed Copper Chest",
       "aliases": [],
       "article": "Waxed Exposed Copper Chest",
-      "sprite": 841
+      "sprite": 866
     },
     {
       "id": "waxed-exposed-copper-door",
       "name": "Waxed Exposed Copper Door",
       "aliases": [],
       "article": "Waxed Exposed Copper Door",
-      "sprite": 842
+      "sprite": 867
     },
     {
       "id": "waxed-exposed-copper-golem-statue",
       "name": "Waxed Exposed Copper Golem Statue",
       "aliases": [],
       "article": "Waxed Exposed Copper Golem Statue",
-      "sprite": 843
+      "sprite": 868
     },
     {
       "id": "waxed-exposed-copper-grate",
       "name": "Waxed Exposed Copper Grate",
       "aliases": [],
       "article": "Waxed Exposed Copper Grate",
-      "sprite": 844
+      "sprite": 869
     },
     {
       "id": "waxed-exposed-copper-lantern",
       "name": "Waxed Exposed Copper Lantern",
       "aliases": [],
       "article": "Waxed Exposed Copper Lantern",
-      "sprite": 845
+      "sprite": 870
     },
     {
       "id": "waxed-exposed-copper-trapdoor",
       "name": "Waxed Exposed Copper Trapdoor",
       "aliases": [],
       "article": "Waxed Exposed Copper Trapdoor",
-      "sprite": 846
+      "sprite": 871
     },
     {
       "id": "waxed-exposed-cut-copper",
       "name": "Waxed Exposed Cut Copper",
       "aliases": [],
       "article": "Waxed Exposed Cut Copper",
-      "sprite": 847
+      "sprite": 872
     },
     {
       "id": "waxed-exposed-cut-copper-slab",
       "name": "Waxed Exposed Cut Copper Slab",
       "aliases": [],
       "article": "Waxed Exposed Cut Copper Slab",
-      "sprite": 848
+      "sprite": 873
     },
     {
       "id": "waxed-exposed-cut-copper-stairs",
       "name": "Waxed Exposed Cut Copper Stairs",
       "aliases": [],
       "article": "Waxed Exposed Cut Copper Stairs",
-      "sprite": 849
+      "sprite": 874
     },
     {
       "id": "waxed-exposed-lightning-rod",
       "name": "Waxed Exposed Lightning Rod",
       "aliases": [],
       "article": "Waxed Exposed Lightning Rod",
-      "sprite": 850
+      "sprite": 875
     },
     {
       "id": "waxed-lightning-rod",
       "name": "Waxed Lightning Rod",
       "aliases": [],
       "article": "Waxed Lightning Rod",
-      "sprite": 851
+      "sprite": 876
     },
     {
       "id": "waxed-oxidized-chiseled-copper",
       "name": "Waxed Oxidized Chiseled Copper",
       "aliases": [],
       "article": "Waxed Oxidized Chiseled Copper",
-      "sprite": 852
+      "sprite": 877
     },
     {
       "id": "waxed-oxidized-copper",
       "name": "Waxed Oxidized Copper",
       "aliases": [],
       "article": "Waxed Oxidized Copper",
-      "sprite": 853
+      "sprite": 878
     },
     {
       "id": "waxed-oxidized-copper-bars",
       "name": "Waxed Oxidized Copper Bars",
       "aliases": [],
       "article": "Waxed Oxidized Copper Bars",
-      "sprite": 854
+      "sprite": 879
     },
     {
       "id": "waxed-oxidized-copper-bulb",
       "name": "Waxed Oxidized Copper Bulb",
       "aliases": [],
       "article": "Waxed Oxidized Copper Bulb",
-      "sprite": 855
+      "sprite": 880
     },
     {
       "id": "waxed-oxidized-copper-chain",
       "name": "Waxed Oxidized Copper Chain",
       "aliases": [],
       "article": "Waxed Oxidized Copper Chain",
-      "sprite": 856
+      "sprite": 881
     },
     {
       "id": "waxed-oxidized-copper-chest",
       "name": "Waxed Oxidized Copper Chest",
       "aliases": [],
       "article": "Waxed Oxidized Copper Chest",
-      "sprite": 857
+      "sprite": 882
     },
     {
       "id": "waxed-oxidized-copper-door",
       "name": "Waxed Oxidized Copper Door",
       "aliases": [],
       "article": "Waxed Oxidized Copper Door",
-      "sprite": 858
+      "sprite": 883
     },
     {
       "id": "waxed-oxidized-copper-golem-statue",
       "name": "Waxed Oxidized Copper Golem Statue",
       "aliases": [],
       "article": "Waxed Oxidized Copper Golem Statue",
-      "sprite": 859
+      "sprite": 884
     },
     {
       "id": "waxed-oxidized-copper-grate",
       "name": "Waxed Oxidized Copper Grate",
       "aliases": [],
       "article": "Waxed Oxidized Copper Grate",
-      "sprite": 860
+      "sprite": 885
     },
     {
       "id": "waxed-oxidized-copper-lantern",
       "name": "Waxed Oxidized Copper Lantern",
       "aliases": [],
       "article": "Waxed Oxidized Copper Lantern",
-      "sprite": 861
+      "sprite": 886
     },
     {
       "id": "waxed-oxidized-copper-trapdoor",
       "name": "Waxed Oxidized Copper Trapdoor",
       "aliases": [],
       "article": "Waxed Oxidized Copper Trapdoor",
-      "sprite": 862
+      "sprite": 887
     },
     {
       "id": "waxed-oxidized-cut-copper",
       "name": "Waxed Oxidized Cut Copper",
       "aliases": [],
       "article": "Waxed Oxidized Cut Copper",
-      "sprite": 863
+      "sprite": 888
     },
     {
       "id": "waxed-oxidized-cut-copper-slab",
       "name": "Waxed Oxidized Cut Copper Slab",
       "aliases": [],
       "article": "Waxed Oxidized Cut Copper Slab",
-      "sprite": 864
+      "sprite": 889
     },
     {
       "id": "waxed-oxidized-cut-copper-stairs",
       "name": "Waxed Oxidized Cut Copper Stairs",
       "aliases": [],
       "article": "Waxed Oxidized Cut Copper Stairs",
-      "sprite": 865
+      "sprite": 890
     },
     {
       "id": "waxed-oxidized-lightning-rod",
       "name": "Waxed Oxidized Lightning Rod",
       "aliases": [],
       "article": "Waxed Oxidized Lightning Rod",
-      "sprite": 866
+      "sprite": 891
     },
     {
       "id": "waxed-weathered-chiseled-copper",
       "name": "Waxed Weathered Chiseled Copper",
       "aliases": [],
       "article": "Waxed Weathered Chiseled Copper",
-      "sprite": 867
+      "sprite": 892
     },
     {
       "id": "waxed-weathered-copper",
       "name": "Waxed Weathered Copper",
       "aliases": [],
       "article": "Waxed Weathered Copper",
-      "sprite": 868
+      "sprite": 893
     },
     {
       "id": "waxed-weathered-copper-bars",
       "name": "Waxed Weathered Copper Bars",
       "aliases": [],
       "article": "Waxed Weathered Copper Bars",
-      "sprite": 869
+      "sprite": 894
     },
     {
       "id": "waxed-weathered-copper-bulb",
       "name": "Waxed Weathered Copper Bulb",
       "aliases": [],
       "article": "Waxed Weathered Copper Bulb",
-      "sprite": 870
+      "sprite": 895
     },
     {
       "id": "waxed-weathered-copper-chain",
       "name": "Waxed Weathered Copper Chain",
       "aliases": [],
       "article": "Waxed Weathered Copper Chain",
-      "sprite": 871
+      "sprite": 896
     },
     {
       "id": "waxed-weathered-copper-chest",
       "name": "Waxed Weathered Copper Chest",
       "aliases": [],
       "article": "Waxed Weathered Copper Chest",
-      "sprite": 872
+      "sprite": 897
     },
     {
       "id": "waxed-weathered-copper-door",
       "name": "Waxed Weathered Copper Door",
       "aliases": [],
       "article": "Waxed Weathered Copper Door",
-      "sprite": 873
+      "sprite": 898
     },
     {
       "id": "waxed-weathered-copper-golem-statue",
       "name": "Waxed Weathered Copper Golem Statue",
       "aliases": [],
       "article": "Waxed Weathered Copper Golem Statue",
-      "sprite": 874
+      "sprite": 899
     },
     {
       "id": "waxed-weathered-copper-grate",
       "name": "Waxed Weathered Copper Grate",
       "aliases": [],
       "article": "Waxed Weathered Copper Grate",
-      "sprite": 875
+      "sprite": 900
     },
     {
       "id": "waxed-weathered-copper-lantern",
       "name": "Waxed Weathered Copper Lantern",
       "aliases": [],
       "article": "Waxed Weathered Copper Lantern",
-      "sprite": 876
+      "sprite": 901
     },
     {
       "id": "waxed-weathered-copper-trapdoor",
       "name": "Waxed Weathered Copper Trapdoor",
       "aliases": [],
       "article": "Waxed Weathered Copper Trapdoor",
-      "sprite": 877
+      "sprite": 902
     },
     {
       "id": "waxed-weathered-cut-copper",
       "name": "Waxed Weathered Cut Copper",
       "aliases": [],
       "article": "Waxed Weathered Cut Copper",
-      "sprite": 878
+      "sprite": 903
     },
     {
       "id": "waxed-weathered-cut-copper-slab",
       "name": "Waxed Weathered Cut Copper Slab",
       "aliases": [],
       "article": "Waxed Weathered Cut Copper Slab",
-      "sprite": 879
+      "sprite": 904
     },
     {
       "id": "waxed-weathered-cut-copper-stairs",
       "name": "Waxed Weathered Cut Copper Stairs",
       "aliases": [],
       "article": "Waxed Weathered Cut Copper Stairs",
-      "sprite": 880
+      "sprite": 905
     },
     {
       "id": "waxed-weathered-lightning-rod",
       "name": "Waxed Weathered Lightning Rod",
       "aliases": [],
       "article": "Waxed Weathered Lightning Rod",
-      "sprite": 881
+      "sprite": 906
     },
     {
       "id": "weathered-chiseled-copper",
       "name": "Weathered Chiseled Copper",
       "aliases": [],
       "article": "Weathered Chiseled Copper",
-      "sprite": 882
+      "sprite": 907
     },
     {
       "id": "weathered-copper",
       "name": "Weathered Copper",
       "aliases": [],
       "article": "Weathered Copper",
-      "sprite": 883
+      "sprite": 908
     },
     {
       "id": "weathered-copper-bars",
       "name": "Weathered Copper Bars",
       "aliases": [],
       "article": "Weathered Copper Bars",
-      "sprite": 884
+      "sprite": 909
     },
     {
       "id": "weathered-copper-bulb",
       "name": "Weathered Copper Bulb",
       "aliases": [],
       "article": "Weathered Copper Bulb",
-      "sprite": 885
+      "sprite": 910
     },
     {
       "id": "weathered-copper-chain",
       "name": "Weathered Copper Chain",
       "aliases": [],
       "article": "Weathered Copper Chain",
-      "sprite": 886
+      "sprite": 911
     },
     {
       "id": "weathered-copper-chest",
       "name": "Weathered Copper Chest",
       "aliases": [],
       "article": "Weathered Copper Chest",
-      "sprite": 887
+      "sprite": 912
     },
     {
       "id": "weathered-copper-door",
       "name": "Weathered Copper Door",
       "aliases": [],
       "article": "Weathered Copper Door",
-      "sprite": 888
+      "sprite": 913
     },
     {
       "id": "weathered-copper-golem-statue",
       "name": "Weathered Copper Golem Statue",
       "aliases": [],
       "article": "Weathered Copper Golem Statue",
-      "sprite": 889
+      "sprite": 914
     },
     {
       "id": "weathered-copper-grate",
       "name": "Weathered Copper Grate",
       "aliases": [],
       "article": "Weathered Copper Grate",
-      "sprite": 890
+      "sprite": 915
     },
     {
       "id": "weathered-copper-lantern",
       "name": "Weathered Copper Lantern",
       "aliases": [],
       "article": "Weathered Copper Lantern",
-      "sprite": 891
+      "sprite": 916
     },
     {
       "id": "weathered-copper-trapdoor",
       "name": "Weathered Copper Trapdoor",
       "aliases": [],
       "article": "Weathered Copper Trapdoor",
-      "sprite": 892
+      "sprite": 917
     },
     {
       "id": "weathered-cut-copper",
       "name": "Weathered Cut Copper",
       "aliases": [],
       "article": "Weathered Cut Copper",
-      "sprite": 893
+      "sprite": 918
     },
     {
       "id": "weathered-cut-copper-slab",
       "name": "Weathered Cut Copper Slab",
       "aliases": [],
       "article": "Weathered Cut Copper Slab",
-      "sprite": 894
+      "sprite": 919
     },
     {
       "id": "weathered-cut-copper-stairs",
       "name": "Weathered Cut Copper Stairs",
       "aliases": [],
       "article": "Weathered Cut Copper Stairs",
-      "sprite": 895
+      "sprite": 920
     },
     {
       "id": "weathered-lightning-rod",
       "name": "Weathered Lightning Rod",
       "aliases": [],
       "article": "Weathered Lightning Rod",
-      "sprite": 896
+      "sprite": 921
     },
     {
       "id": "weeping-vines",
       "name": "Weeping Vines",
       "aliases": [],
       "article": "Weeping Vines",
-      "sprite": 897
+      "sprite": 922
     },
     {
       "id": "wet-sponge",
       "name": "Wet Sponge",
       "aliases": [],
       "article": "Wet Sponge",
-      "sprite": 898
+      "sprite": 923
     },
     {
       "id": "wheat-crops",
       "name": "Wheat Crops",
       "aliases": [],
       "article": "Wheat Crops",
-      "sprite": 899
+      "sprite": 924
     },
     {
       "id": "white-tulip",
       "name": "White Tulip",
       "aliases": [],
       "article": "White Tulip",
-      "sprite": 900
+      "sprite": 925
     },
     {
       "id": "wildflowers",
       "name": "Wildflowers",
       "aliases": [],
       "article": "Wildflowers",
-      "sprite": 901
+      "sprite": 926
     },
     {
       "id": "wither-rose",
       "name": "Wither Rose",
       "aliases": [],
       "article": "Wither Rose",
-      "sprite": 902
+      "sprite": 927
     },
     {
       "id": "wither-skeleton-skull",
       "name": "Wither Skeleton Skull",
       "aliases": [],
       "article": "Wither Skeleton Skull",
-      "sprite": 903
+      "sprite": 928
     },
     {
       "id": "wool",
@@ -6586,7 +6761,7 @@
         "Yellow Wool"
       ],
       "article": "White Wool",
-      "sprite": 904
+      "sprite": 929
     },
     {
       "id": "wool-slab",
@@ -6610,7 +6785,7 @@
         "Yellow Wool Slab"
       ],
       "article": "White Wool Slab",
-      "sprite": 905
+      "sprite": 930
     },
     {
       "id": "wool-stairs",
@@ -6634,14 +6809,14 @@
         "Yellow Wool Stairs"
       ],
       "article": "White Wool Stairs",
-      "sprite": 906
+      "sprite": 931
     },
     {
       "id": "zombie-head",
       "name": "Zombie Head",
       "aliases": [],
       "article": "Zombie Head",
-      "sprite": 907
+      "sprite": 932
     }
   ]
 }

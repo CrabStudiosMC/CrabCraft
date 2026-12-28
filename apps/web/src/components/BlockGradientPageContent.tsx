@@ -107,6 +107,9 @@ export default function BlockGradientPageContent({ children }: { children: React
             to copy a link that opens your gradient settings.
           </li>
         </ol>
+        <p className="mt-4 text-sm text-gray-600 dark:text-gray-400">
+          Deep Freeze blocks use original CrabCraft previews. Their colours may look different in game.
+        </p>
         <section id="popular-gradients" aria-labelledby="popular-gradients-heading" className="mt-8 rounded-2xl bg-paper-2 p-4 sm:p-6">
           <h2 id="popular-gradients-heading" className="text-2xl font-bold text-gray-800 dark:text-gray-100">
             Popular Gradients

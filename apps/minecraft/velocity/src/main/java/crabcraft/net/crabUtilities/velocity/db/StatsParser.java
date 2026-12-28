@@ -1,10 +1,25 @@
 package crabcraft.net.crabUtilities.velocity.db;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.Set;
 
 public class StatsParser {
+    private static final Set<String> BLOCK_ITEMS = loadBlockItems();
+
+    private static Set<String> loadBlockItems() {
+        try (var input = StatsParser.class.getResourceAsStream("/crabcraft/block-items.json")) {
+            if (input == null) throw new IllegalStateException("Missing block item registry");
+            return Set.of(new Gson().fromJson(new InputStreamReader(input, StandardCharsets.UTF_8), String[].class));
+        } catch (IOException e) {
+            throw new IllegalStateException("Unable to load block item registry", e);
+        }
+    }
 
     public static ComputedStats parse(JsonObject root) {
         ComputedStats stats = new ComputedStats();
@@ -46,7 +61,10 @@ public class StatsParser {
 
         // Blocks & items
         stats.totalBlocksMined = sumCategory(mined);
-        stats.totalBlocksPlaced = sumCategory(used);
+        // Vanilla counts throws, eating, tool uses and placements together in minecraft:used.
+        stats.totalBlocksPlaced = used.entrySet().stream()
+                .filter(entry -> BLOCK_ITEMS.contains(entry.getKey()))
+                .mapToInt(entry -> entry.getValue().getAsInt()).sum();
         stats.totalItemsCrafted = sumCategory(crafted);
         stats.totalItemsBroken = sumCategory(broken);
 

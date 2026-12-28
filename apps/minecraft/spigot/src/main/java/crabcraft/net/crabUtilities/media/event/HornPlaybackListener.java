@@ -7,19 +7,32 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 
 /** Starts entity-following playback when a player uses an encoded goat horn. */
 public final class HornPlaybackListener implements Listener {
-  @EventHandler(priority = EventPriority.NORMAL)
+  private final AudioEngine audio;
+
+  public HornPlaybackListener(AudioEngine audio) {
+    this.audio = audio;
+  }
+
+  @EventHandler(priority = EventPriority.MONITOR)
+  public void onQuit(PlayerQuitEvent event) {
+    audio.stopHorn(event.getPlayer().getUniqueId());
+  }
+
+  @EventHandler(priority = EventPriority.HIGHEST)
   public void onHornUse(PlayerInteractEvent event) {
-    if (event.getHand() != EquipmentSlot.HAND) return;
+    if (event.getHand() != EquipmentSlot.HAND || event.useItemInHand() == Event.Result.DENY) return;
     Action action = event.getAction();
     if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) return;
 
@@ -29,14 +42,12 @@ public final class HornPlaybackListener implements Listener {
     if (wouldUseClickedBlock(action, event.getClickedBlock(), player)) return;
     if (player.hasCooldown(Material.GOAT_HORN)) return;
 
-    int cooldown = MediaFeature.get().getMediaConfig().getHornCooldownTicks();
-    Bukkit.getScheduler().runTaskLater(
-      MediaFeature.get().getJavaPlugin(),
-      () -> player.setCooldown(Material.GOAT_HORN, cooldown),
-      1L);
-
     MediaItemCodec.HornData horn = MediaItemCodec.readHorn(item);
-    AudioEngine.getInstance().playHorn(player, horn.source(), horn.volume());
+    if (!audio.playHorn(player, horn.source(), horn.volume())) return;
+    int cooldown = MediaFeature.get().getMediaConfig().horns().cooldownTicks();
+    Bukkit.getScheduler().runTask(MediaFeature.get().getJavaPlugin(), () -> {
+      if (player.isOnline()) player.setCooldown(Material.GOAT_HORN, cooldown);
+    });
   }
 
   private static boolean wouldUseClickedBlock(Action action, Block clicked, Player player) {

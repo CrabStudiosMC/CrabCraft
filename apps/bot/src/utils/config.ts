@@ -22,8 +22,6 @@ interface IdConfig {
     host?: string;
     port?: number;
     password?: string;
-    punishmentStream?: string;
-    punishmentGroup?: string;
     bingoStream?: string;
     bingoGroup?: string;
     bingoActiveCardKey?: string;
@@ -187,8 +185,6 @@ interface IConfig {
   REDIS_HOST: string;
   REDIS_PORT: number;
   REDIS_PASSWORD: string;
-  PUNISHMENT_REDIS_STREAM: string;
-  PUNISHMENT_REDIS_GROUP: string;
   BINGO_REDIS_STREAM: string;
   BINGO_REDIS_GROUP: string;
   BINGO_ACTIVE_CARD_KEY: string;
@@ -247,8 +243,6 @@ const config: IConfig = {
   REDIS_HOST: ids.redis?.host ?? "localhost",
   REDIS_PORT: ids.redis?.port ?? 6379,
   REDIS_PASSWORD: ids.redis?.password ?? "",
-  PUNISHMENT_REDIS_STREAM: ids.redis?.punishmentStream ?? "crabcraft:punishments",
-  PUNISHMENT_REDIS_GROUP: ids.redis?.punishmentGroup ?? "crabcraft-bot",
   BINGO_REDIS_STREAM: ids.redis?.bingoStream ?? "crabcraft:bingo:completions",
   BINGO_REDIS_GROUP: ids.redis?.bingoGroup ?? "crabcraft-bot-bingo",
   BINGO_ACTIVE_CARD_KEY: ids.redis?.bingoActiveCardKey ?? "crabcraft:bingo:active-card",

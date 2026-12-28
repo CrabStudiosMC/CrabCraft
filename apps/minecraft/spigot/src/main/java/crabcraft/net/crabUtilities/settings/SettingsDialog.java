@@ -66,7 +66,7 @@ public class SettingsDialog {
         List<SingleOptionDialogInput.OptionEntry> options = new ArrayList<>(ORDER.length);
         for (PhantomMode mode : ORDER) {
             options.add(SingleOptionDialogInput.OptionEntry.create(
-                    mode.id(), mini(mode.coloredLabel()), mode == current.getPhantomMode()));
+                    mode.id(), mini(mode.coloredLabel()), mode == current.phantomMode()));
         }
 
         DialogBase base = DialogBase.builder(
@@ -76,19 +76,19 @@ public class SettingsDialog {
                                 mini(CrabMessages.HIGHLIGHT_TAG + "Phantoms"), options).build(),
                         DialogInput.singleOption(MENTION_PINGS_KEY,
                                 mini(CrabMessages.HIGHLIGHT_TAG + "Chat pings"),
-                                toggleOptions(current.isMentionPings())).build(),
+                                toggleOptions(current.mentionPings())).build(),
                         DialogInput.singleOption(ACCEPT_MESSAGES_KEY,
                                 mini(CrabMessages.HIGHLIGHT_TAG + "Private messages"),
-                                toggleOptions(current.isAcceptMessages())).build(),
+                                toggleOptions(current.acceptMessages())).build(),
                         DialogInput.singleOption(LOCATOR_BAR_KEY,
                                 mini(CrabMessages.HIGHLIGHT_TAG + "Locator bar"),
-                                toggleOptions(current.isLocatorBar())).build(),
+                                toggleOptions(current.locatorBar())).build(),
                         DialogInput.singleOption(BINGO_MESSAGES_KEY,
                                 mini(CrabMessages.HIGHLIGHT_TAG + "Bingo messages"),
-                                toggleOptions(current.isBingoMessages())).build(),
+                                toggleOptions(current.bingoMessages())).build(),
                         DialogInput.singleOption(COORDINATE_HUD_MESSAGES_KEY,
                                 mini(CrabMessages.HIGHLIGHT_TAG + "Coordinate HUD"),
-                                toggleOptions(current.isCoordinateHud())).build()))
+                                toggleOptions(current.coordinateHud())).build()))
                 .canCloseWithEscape(true)
                 .build();
 
@@ -118,21 +118,20 @@ public class SettingsDialog {
      * the player's current value, so the dialog can never blank a setting out.
      */
     private void handleSubmit(UUID uuid, DialogResponseView view, Audience audience) {
-        if (view == null) {
-            return;
-        }
+        if (view == null || !(audience instanceof Player player)
+                || !uuid.equals(player.getUniqueId()) || !settingsService.isLoaded(uuid)) return;
         PlayerSettings current = settingsService.get(uuid);
 
         String selected = view.getText(PHANTOMS_KEY);
-        PhantomMode mode = selected != null ? PhantomMode.fromId(selected) : current.getPhantomMode();
+        PhantomMode mode = selected != null ? PhantomMode.fromId(selected) : current.phantomMode();
 
-        boolean mentionPings = selectedToggle(view.getText(MENTION_PINGS_KEY), current.isMentionPings());
-        boolean acceptMessages = selectedToggle(view.getText(ACCEPT_MESSAGES_KEY), current.isAcceptMessages());
-        boolean locatorBar = selectedToggle(view.getText(LOCATOR_BAR_KEY), current.isLocatorBar());
+        boolean mentionPings = selectedToggle(view.getText(MENTION_PINGS_KEY), current.mentionPings());
+        boolean acceptMessages = selectedToggle(view.getText(ACCEPT_MESSAGES_KEY), current.acceptMessages());
+        boolean locatorBar = selectedToggle(view.getText(LOCATOR_BAR_KEY), current.locatorBar());
         boolean bingoMessages = selectedToggle(
-                view.getText(BINGO_MESSAGES_KEY), current.isBingoMessages());
+                view.getText(BINGO_MESSAGES_KEY), current.bingoMessages());
         boolean coordinateHud = selectedToggle(
-                view.getText(COORDINATE_HUD_MESSAGES_KEY), current.isCoordinateHud());
+                view.getText(COORDINATE_HUD_MESSAGES_KEY), current.coordinateHud());
 
         settingsService.setAll(uuid, mode, mentionPings, acceptMessages, locatorBar, bingoMessages, coordinateHud);
         audience.sendMessage(CrabMessages.success("Settings saved."));

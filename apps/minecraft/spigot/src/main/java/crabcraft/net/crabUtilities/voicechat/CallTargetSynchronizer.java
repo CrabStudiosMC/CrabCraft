@@ -18,6 +18,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.logging.Logger;
 
 /**
@@ -34,7 +35,7 @@ final class CallTargetSynchronizer implements AutoCloseable {
     private final VoicechatServerApi api;
     private final RedisVoiceBus bus;
     private final GroupSynchronizer groups;
-    private final String backend;
+    private final Supplier<String> backend;
     private final Function<UUID, Long> sessionLookup;
     private final Function<UUID, String> routeLookup;
     private final Consumer<UUID> cancelRestore;
@@ -55,7 +56,7 @@ final class CallTargetSynchronizer implements AutoCloseable {
     private volatile boolean closed;
 
     CallTargetSynchronizer(CrabUtilities plugin, VoicechatServerApi api, RedisVoiceBus bus,
-                           GroupSynchronizer groups, String backend,
+                           GroupSynchronizer groups, Supplier<String> backend,
                            Function<UUID, Long> sessionLookup,
                            Function<UUID, String> routeLookup,
                            Consumer<UUID> cancelRestore,
@@ -225,7 +226,7 @@ final class CallTargetSynchronizer implements AutoCloseable {
         String route = routeLookup.apply(playerId);
         if (player == null || !player.isOnline() || connection == null
                 || !connection.isInstalled() || !connection.isConnected()
-                || !backend.equals(VoiceMessages.routeBackend(route))) return;
+                || !VoiceMessages.routeFrom(route, backend.get())) return;
 
         Group current = connection.getGroup();
         if (current != null && target.groupId().equals(current.getId())) {
@@ -260,7 +261,7 @@ final class CallTargetSynchronizer implements AutoCloseable {
         VoicechatConnection connection = api.getConnectionOf(playerId);
         Group group = connection == null ? null : connection.getGroup();
         if (connection == null || !connection.isConnected()
-                || !backend.equals(VoiceMessages.routeBackend(routeLookup.apply(playerId)))
+                || !VoiceMessages.routeFrom(routeLookup.apply(playerId), backend.get())
                 || group == null || !target.groupId().equals(group.getId())) return;
         activeTargets.put(playerId, target);
         hintedTargets.remove(playerId, target);

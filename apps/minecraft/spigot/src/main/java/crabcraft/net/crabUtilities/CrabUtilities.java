@@ -14,18 +14,23 @@ import crabcraft.net.crabUtilities.halloween.HalloweenManager;
 import crabcraft.net.crabUtilities.cauldron.CauldronRecipeListener;
 import crabcraft.net.crabUtilities.chat.*;
 import crabcraft.net.crabUtilities.chat.bridge.PaperChatBridge;
+import crabcraft.net.crabUtilities.config.MessageTemplates;
 import crabcraft.net.crabUtilities.config.ModuleConfigManager;
-import crabcraft.net.crabUtilities.coordinates.CoordinateHelperCommand;import crabcraft.net.crabUtilities.enderman.EndermanGriefListener;
+import crabcraft.net.crabUtilities.coordinates.CoordinateHelperCommand;
+import crabcraft.net.crabUtilities.enderman.EndermanGriefListener;
 import crabcraft.net.crabUtilities.endportals.EndPortalBlockerListener;
 import crabcraft.net.crabUtilities.happyghast.HappyGhastSpeedManager;
 import crabcraft.net.crabUtilities.heads.PersistentHeadsListener;
 import crabcraft.net.crabUtilities.heads.PlayerHeadDropsListener;
 import crabcraft.net.crabUtilities.jade.JadeBootstrap;
 import crabcraft.net.crabUtilities.moderation.ModerationToolsManager;
+import crabcraft.net.crabUtilities.moderation.PunishmentDialog;
+import crabcraft.net.crabUtilities.moderation.PunishmentEdit;
 import crabcraft.net.crabUtilities.netherportals.CustomNetherPortalListener;
 import crabcraft.net.crabUtilities.recipes.UnlockAllRecipesManager;
 import crabcraft.net.crabUtilities.restrictedarea.RestrictedAreaListener;
-import crabcraft.net.crabUtilities.settings.*;import crabcraft.net.crabUtilities.shulker.ShulkerShellListener;
+import crabcraft.net.crabUtilities.settings.*;
+import crabcraft.net.crabUtilities.shulker.ShulkerShellListener;
 import crabcraft.net.crabUtilities.slime.SlimeCommand;
 import crabcraft.net.crabUtilities.slime.SlimeMapListener;
 import crabcraft.net.crabUtilities.sleep.SleepBroadcastListener;
@@ -54,17 +59,20 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Supplier;
 
 public final class CrabUtilities extends JavaPlugin {
 
     private Plugin essentials; // Optional: present when EssentialsX is installed
     private StatsPushTask statsPushTask;
+    private volatile BackendIdentity backendIdentity;
+    private PaperMetrics metrics;
     private UpdateService updateService;
     private AutoCloseable voicechatRegistration;
     private CrabUtilitiesExpansion placeholderExpansion;
     private GlobalChatService globalChatService;
     private GlobalChatListener globalChatListener;
-    private PaperChatBridge chatBridge;
+    private volatile PaperChatBridge chatBridge;
     private MentionAutocompleteListener mentionAutocompleteListener;
     private PlayerSettingsService playerSettingsService;
     private PhantomManager phantomManager;
@@ -95,9 +103,7 @@ public final class CrabUtilities extends JavaPlugin {
         // Detect EssentialsX (optional) and register event listeners
         this.essentials = Bukkit.getPluginManager().getPlugin("Essentials");
 
-        // Write any missing core/module defaults and expose one merged
-        // in-memory view to existing configuration consumers. Legacy values
-        // are deliberately not migrated; administrators move them manually.
+        // Load all settings and messages before registering any listeners.
         saveDefaultConfig();
         this.moduleConfigManager = new ModuleConfigManager(this);
         moduleConfigManager.initialise();
@@ -184,8 +190,6 @@ public final class CrabUtilities extends JavaPlugin {
         Bukkit.getPluginManager().registerEvents(new HarvestAwardTracker(), this);
         Bukkit.getPluginManager().registerEvents(new SlimeMapListener(), this);
 
-        startAccurateBlockPlacement();
-
         // Unlock-all-recipes: unlock every recipe on join (and for anyone
         // already online). Caches the recipe key set; the cache is rebuilt and
         // re-applied on /crabutilities reload.
@@ -254,10 +258,14 @@ public final class CrabUtilities extends JavaPlugin {
         // Private and staff chat enter through Paper so InteractiveChat, emoji
         // plugins and other local processors see them before Velocity routes
         // them across the network.
-        this.chatBridge = new PaperChatBridge(this, afkManager::recordActivity);
+        this.chatBridge = new PaperChatBridge(this, afkManager::recordActivity, this::messages);
         chatBridge.start();
+        getServer().getMessenger().registerIncomingPluginChannel(
+                this, PunishmentEdit.CHANNEL, new PunishmentDialog(this));
+        getServer().getMessenger().registerOutgoingPluginChannel(this, PunishmentEdit.CHANNEL);
 
         startStatsPushTask();
+        reloadBackend();
 
         registerPlaceholderExpansion();
 
@@ -315,6 +323,11 @@ public final class CrabUtilities extends JavaPlugin {
         getLogger().info("CrabUtilities enabled. EssentialsX present: " + (essentials != null));
     }
 
+    public boolean canSpeak(java.util.UUID playerId) {
+        PaperChatBridge bridge = chatBridge;
+        return bridge != null && bridge.canSpeak(playerId);
+    }
+
     public boolean isVanished(org.bukkit.entity.Player player) {
         return vanishManager != null && vanishManager.isVanished(player);
     }
@@ -358,6 +371,10 @@ public final class CrabUtilities extends JavaPlugin {
         moduleConfigManager.saveValues(values);
     }
 
+    public MessageTemplates messages() {
+        return moduleConfigManager.messages();
+    }
+
     public List<String> getConfigReloadTargets() {
         return moduleConfigManager.reloadTargets();
     }
@@ -376,6 +393,8 @@ public final class CrabUtilities extends JavaPlugin {
                 reloadVoicechatRuntime(messages);
             }
             case "core" -> reloadCoreRuntime(messages);
+            case "messages" -> messages.add("Chat, sleep and moderation messages reloaded.");
+            case "events" -> reloadEventsRuntime(messages);
             case "integrations" -> reloadIntegrationsRuntime(messages);
             case "chat" -> reloadChatRuntime(messages);
             case "voicechat" -> reloadVoicechatRuntime(messages);
@@ -398,6 +417,7 @@ public final class CrabUtilities extends JavaPlugin {
     private void reloadCoreRuntime(List<String> messages) {
         stopStatsPushTask();
         startStatsPushTask();
+        reloadBackend();
         messages.add("Stats push restarted with current season, Redis, and interval settings.");
 
         if (nicknameSync != null) {
@@ -408,6 +428,7 @@ public final class CrabUtilities extends JavaPlugin {
 
         reloadChatRuntime(messages);
         reloadGameplayRuntime(messages);
+        reloadEventsRuntime(messages);
 
         if (updateService != null) {
             updateService.shutdown();
@@ -438,6 +459,19 @@ public final class CrabUtilities extends JavaPlugin {
         messages.add("Player settings and unverified-player protection reloaded.");
     }
 
+    private void reloadEventsRuntime(List<String> messages) {
+        stopBingo();
+        startBingo();
+        messages.add(bingoManager != null
+                ? "Weekly bingo tracking restarted."
+                : "Weekly bingo tracking inactive (disabled in config).");
+        stopHalloween();
+        startHalloween();
+        messages.add(halloweenManager != null
+                ? "Halloween tracking restarted."
+                : "Halloween tracking inactive (disabled in config).");
+    }
+
     private void reloadIntegrationsRuntime(List<String> messages) {
         JadeBootstrap.disable(this);
         AppleSkinIntegration.disable(this);
@@ -455,17 +489,6 @@ public final class CrabUtilities extends JavaPlugin {
                 && simpleVoiceAnimationsIntegration.isActive()
                 ? "Simple Voice Animations integration active."
                 : "Simple Voice Animations integration inactive (disabled in config).");
-
-        stopBingo();
-        startBingo();
-        messages.add(bingoManager != null
-                ? "Weekly bingo tracking restarted."
-                : "Weekly bingo tracking inactive (disabled in config).");
-        stopHalloween();
-        startHalloween();
-        messages.add(halloweenManager != null
-                ? "Halloween tracking restarted."
-                : "Halloween tracking inactive (disabled in config).");
 
         stopSignMarkers();
         startSignMarkers();
@@ -523,6 +546,19 @@ public final class CrabUtilities extends JavaPlugin {
         if (updateService != null && getConfig().getBoolean("auto-update.enabled", true)) {
             updateService.start();
         }
+    }
+
+    /** Existing per-module overrides still work. Automatic consumers follow core reloads. */
+    public Supplier<String> backendName(String overridePath) {
+        return BackendIdentity.forFeature(getConfig().getString(overridePath, ""), () -> backendIdentity.name());
+    }
+
+    private void reloadBackend() {
+        if (metrics != null) metrics.close();
+        if (backendIdentity != null) backendIdentity.close();
+        backendIdentity = new BackendIdentity(this);
+        metrics = getConfig().getBoolean("metrics.enabled")
+                ? new PaperMetrics(this, afkManager, backendName("metrics.server")) : null;
     }
 
     private void startStatsPushTask() {
@@ -587,7 +623,6 @@ public final class CrabUtilities extends JavaPlugin {
         Bukkit.getPluginManager().registerEvents(locatorBarManager, this);
         Bukkit.getPluginManager().registerEvents(coordinateHudManager, this);
 
-        coordinateHudManager.start();
         locatorBarManager.start();
         playerSettingsService.start();
         phantomManager.start();
@@ -648,7 +683,7 @@ public final class CrabUtilities extends JavaPlugin {
     }
 
     private void startBingo() {
-        BingoManager manager = new BingoManager(this);
+        BingoManager manager = new BingoManager(this, backendName("bingo.source-backend"));
         manager.start();
         if (getConfig().getBoolean("bingo.enabled", false)) {
             this.bingoManager = manager;
@@ -800,6 +835,8 @@ public final class CrabUtilities extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (backendIdentity != null) backendIdentity.close();
+        if (metrics != null) metrics.close();
         if (inventoryInspectionManager != null) {
             inventoryInspectionManager.shutdown();
             inventoryInspectionManager = null;
@@ -845,7 +882,6 @@ public final class CrabUtilities extends JavaPlugin {
         stopSignMarkers();
         stopHappyGhastSpeed();
         stopViewDistanceManager(true);
-        stopAccurateBlockPlacement();
         JadeBootstrap.disable(this);
         AppleSkinIntegration.disable(this);
     }

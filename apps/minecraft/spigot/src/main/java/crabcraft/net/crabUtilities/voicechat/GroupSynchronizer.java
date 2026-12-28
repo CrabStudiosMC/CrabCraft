@@ -8,6 +8,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
 import java.lang.reflect.Method;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -56,6 +57,24 @@ final class GroupSynchronizer {
         persist(definition);
     }
 
+    void importLocalGroups() {
+        // Applying a replica replaces the SVC group, so snapshot before iterating.
+        for (Group group : List.copyOf(api.getGroups())) {
+            if (known.containsKey(group.getId())) continue;
+            VoiceMessages.GroupDefinition definition;
+            try {
+                definition = definitionOf(group, passwordOf(group), group.isPersistent());
+            } catch (ReflectiveOperationException e) {
+                logger.warning("Keeping voice group " + group.getId()
+                        + " local because its password could not be read securely");
+                continue;
+            }
+            // Temporary groups are published atomically with their first member,
+            // just like groups created while the bridge is running.
+            if (apply(definition) != null && definition.permanent()) persist(definition);
+        }
+    }
+
     void onCreateGroup(CreateGroupEvent event) {
         Group group = event.getGroup();
         if (event.isCancelled() || group == null || applying.contains(group.getId())) return;
@@ -94,8 +113,8 @@ final class GroupSynchronizer {
         return true;
     }
 
-    void reconcileRegistry() {
-        bus.pruneGroups();
+    void reconcileRegistry(boolean prune) {
+        if (prune) bus.pruneGroups();
         submitRegistryRead(() -> {
             long revision = registryRevision.get();
             Map<UUID, VoiceMessages.GroupDefinition> definitions = bus.fetchGroups();
@@ -103,6 +122,8 @@ final class GroupSynchronizer {
             Bukkit.getScheduler().runTask(plugin, () -> {
                 if (revision != registryRevision.get()) return;
                 definitions.values().forEach(this::apply);
+                // During discovery catch-up, local memberships still await their routes.
+                if (!prune) return;
                 for (Map.Entry<UUID, VoiceMessages.GroupDefinition> entry
                         : Map.copyOf(known).entrySet()) {
                     if (definitions.containsKey(entry.getKey())) continue;

@@ -8,20 +8,18 @@ sourceSets.main.java {
     include 'crabcraft/net/halloweentest/**'
     include 'crabcraft/net/crabUtilities/CrabMessages.java'
     include 'crabcraft/net/crabUtilities/halloween/**'
+    include 'crabcraft/net/crabUtilities/redis/**'
     include 'crabcraft/net/crabUtilities/bingo/BingoTask.java'
     include 'crabcraft/net/crabUtilities/bingo/BingoDetector.java'
     include 'crabcraft/net/crabUtilities/bingo/BingoCardTwoListener.java'
 }
 repositories { maven { url = uri('https://repo.papermc.io/repository/maven-public/') } }
 dependencies {
-    compileOnly('io.papermc.paper:paper-api:26.3.build.176-stable')
+    compileOnly("io.papermc.paper:paper-api:${rootProject.paperBundleVersion}")
     implementation('redis.clients:jedis:5.1.0')
 }
 shadowJar {
     archiveFileName.set('CrabHalloweenTest.jar')
-    relocate 'redis.clients.jedis', 'crabcraft.net.libs.jedis'
-    relocate 'org.apache.commons.pool2', 'crabcraft.net.libs.pool2'
-    relocate 'org.json', 'crabcraft.net.libs.json'
 }
 tasks.register('prepareHalloweenTestServer', Copy) {
     from(layout.projectDirectory.file('server.properties'))
@@ -29,8 +27,16 @@ tasks.register('prepareHalloweenTestServer', Copy) {
 }
 runServer {
     dependsOn prepareHalloweenTestServer
-    minecraftVersion('26.3')
-    build(176)
+    minecraftVersion(rootProject.paperMinecraftVersion)
+    build(rootProject.paperBuildNumber.toInteger())
     jvmArgs('-Xms512M', '-Xmx2G', '-Dcom.mojang.eula.agree=true')
 }
 tasks.named('test') { failOnNoDiscoveredTests = false }
+
+processResources {
+    def props = [minecraftVersion: rootProject.paperMinecraftVersion]
+    inputs.properties props
+    filesMatching('plugin.yml') {
+        expand props
+    }
+}

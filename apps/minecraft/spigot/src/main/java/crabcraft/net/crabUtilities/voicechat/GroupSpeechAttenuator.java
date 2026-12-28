@@ -43,10 +43,9 @@ final class GroupSpeechAttenuator implements AutoCloseable {
     }
 
     static boolean shouldAttenuate(String source, UUID groupId, VoicechatConnection sender) {
-        return SoundPacketEvent.SOURCE_GROUP.equals(source)
-                && sender != null
-                && sender.getGroup() != null
-                && groupId.equals(sender.getGroup().getId());
+        if (!SoundPacketEvent.SOURCE_GROUP.equals(source) || sender == null) return false;
+        var group = sender.getGroup();
+        return group != null && groupId.equals(group.getId());
     }
 
     void remove(UUID speakerId) { scaler.remove(speakerId); }

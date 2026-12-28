@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 
 /** Exercises Redis delivery separately from Bukkit task execution. */
@@ -152,12 +153,19 @@ final class RosterLifecycleRegressionTest {
             case "createStaticAudioChannel" -> sequenceChannel(clients, channelTargets);
             default -> null;
         });
-        AudioRelay relay = new AudioRelay(null, null, membership, "lobby",
+        var backend = new AtomicReference<>("");
+        AudioRelay relay = new AudioRelay(null, null, membership, backend::get,
                 Logger.getAnonymousLogger(), id -> null, null, 1D);
         relay.setApi(api);
-        RosterTracker roster = new RosterTracker(null, new Packets(), "lobby",
+        RosterTracker roster = new RosterTracker(null, new Packets(), backend::get,
                 Logger.getAnonymousLogger(), relay::stopRemoteSpeaker);
         try {
+            seedRouteCache(relay, FIRST_ROUTE);
+            sendAudio(relay, GROUP, FIRST_ROUTE);
+            backend.set("survival");
+            sendAudio(relay, GROUP, FIRST_ROUTE);
+            check(movedListener.accepted == 0, "unresolved or local backend relayed audio");
+            backend.set("lobby");
             roster.onLifecycleMessage(VoiceMessages.encodeRosterJoin(GROUP, SPEAKER, "Crab", FIRST_ROUTE));
             drain();
             seedRouteCache(relay, FIRST_ROUTE);
@@ -275,7 +283,7 @@ final class RosterLifecycleRegressionTest {
     private static final class Fixture {
         final Packets packets = new Packets();
         final List<UUID> invalidated = new ArrayList<>();
-        final RosterTracker roster = new RosterTracker(null, packets, "lobby",
+        final RosterTracker roster = new RosterTracker(null, packets, () -> "lobby",
                 Logger.getAnonymousLogger(), invalidated::add);
 
         void join(UUID group, String route) {

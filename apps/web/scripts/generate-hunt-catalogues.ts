@@ -1,6 +1,7 @@
 /**
  * Generate the player-facing Block, Item, and Mob Hunt catalogues from
- * Minecraft Wiki's current stable Java Edition lists and image files.
+ * Minecraft Wiki's current stable Java Edition lists, with local preview art
+ * where available.
  *
  * Usage: bun run scripts/generate-hunt-catalogues.ts
  */
@@ -10,6 +11,7 @@ import { tmpdir } from "os";
 import { dirname, resolve } from "path";
 import { fileURLToPath } from "url";
 import sharp from "sharp";
+import { localHuntPreview } from "./hunt-previews";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = resolve(__dirname, "..");
@@ -287,6 +289,12 @@ const NAME_ALIASES: Record<string, string[]> = {
   "Buried Trial Chambers Map": ["Trial Chambers Explorer Map"],
   "Woodland Mansion Map": ["Woodland Mansion Explorer Map"],
   "Jungle Pyramid Map": ["Jungle Pyramid Explorer Map"],
+  "Ice Ball": ["Iceball"],
+  "Music Disc (Flurry)": ["Flurry", "Music Disc Flurry"],
+  "Potion": ["Potion of Freezing"],
+  "Splash Potion": ["Splash Potion of Freezing"],
+  "Lingering Potion": ["Lingering Potion of Freezing"],
+  "Tipped Arrow": ["Arrow of Freezing"],
 };
 
 async function fetchJson<T>(url: string): Promise<T> {
@@ -528,7 +536,7 @@ async function writeCatalogue(
     const batch = catalogue.slice(index, index + batchSize);
     await Promise.all(
       batch.map(async (entry, offset) => {
-        const source = await fetchImage(entry.imageCandidates);
+        const source = localHuntPreview(entry.id) ?? await fetchImage(entry.imageCandidates);
         previews[index + offset] = await sharp(source, { animated: false })
           .resize(CELL_SIZE, CELL_SIZE, {
             fit: "contain",

@@ -1,8 +1,6 @@
 package crabcraft.net.crabUtilities.awards;
 
 import io.papermc.paper.event.block.PlayerShearBlockEvent;
-import net.minecraft.nbt.NbtAccounter;
-import net.minecraft.nbt.NbtIo;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.data.Ageable;
@@ -15,10 +13,9 @@ import org.bukkit.event.block.BlockDropItemEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
@@ -34,7 +31,8 @@ public final class HarvestAwardTracker implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onJoin(PlayerJoinEvent event) {
-        scores(event.getPlayer());
+        var data = event.getPlayer().getPersistentDataContainer();
+        DATA_KEYS.values().forEach(key -> counter(data, key));
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -50,18 +48,24 @@ public final class HarvestAwardTracker implements Listener {
         if (event.isCancelled() || event.getBlockState().getType() != Material.COCOA) return;
         if (!(event.getBlockState().getBlockData() instanceof Ageable cocoa)
                 || cocoa.getAge() != cocoa.getMaximumAge()) return;
-        add(event.getPlayer(), "harvest_cocoa", count(
-                event.getItems().stream().map(item -> item.getItemStack()).toList(), Material.COCOA_BEANS));
+        long beans = 0;
+        for (var drop : event.getItems()) {
+            ItemStack stack = drop.getItemStack();
+            if (stack.getType() == Material.COCOA_BEANS) beans += stack.getAmount();
+        }
+        add(event.getPlayer(), "harvest_cocoa", beans);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDeath(EntityDeathEvent event) {
         if (event.isCancelled()) return;
+        var type = event.getEntityType();
+        if (type != EntityType.SQUID && type != EntityType.GLOW_SQUID) return;
         Player killer = event.getEntity().getKiller();
         if (killer == null) return;
-        if (event.getEntityType() == EntityType.SQUID) {
+        if (type == EntityType.SQUID) {
             add(killer, "harvest_ink_sac", count(event.getDrops(), Material.INK_SAC));
-        } else if (event.getEntityType() == EntityType.GLOW_SQUID) {
+        } else {
             add(killer, "harvest_glow_ink_sac", count(event.getDrops(), Material.GLOW_INK_SAC));
         }
     }
@@ -76,39 +80,43 @@ public final class HarvestAwardTracker implements Listener {
 
     private static void add(Player player, String award, long amount) {
         if (amount <= 0) return;
-        long previous = scores(player).get(award);
-        player.getPersistentDataContainer().set(DATA_KEYS.get(award), PersistentDataType.LONG,
-                Math.addExact(previous, amount));
+        var data = player.getPersistentDataContainer();
+        NamespacedKey key = DATA_KEYS.get(award);
+        data.set(key, PersistentDataType.LONG, Math.addExact(counter(data, key), amount));
+    }
+
+    private static long counter(PersistentDataContainer data, NamespacedKey key) {
+        Long value = data.get(key, PersistentDataType.LONG);
+        if (value == null) {
+            data.set(key, PersistentDataType.LONG, 0L);
+            return 0;
+        }
+        if (value < 0) throw new IllegalArgumentException("Invalid harvest count for " + key);
+        return value;
     }
 
     /** Called on the server thread; counters survive logout, restart and reload. */
     public static Map<String, Long> scores(Player player) {
         Map<String, Long> scores = new HashMap<>();
         var data = player.getPersistentDataContainer();
-        DATA_KEYS.forEach((award, key) -> {
-            Long count = data.get(key, PersistentDataType.LONG);
-            if (count == null) {
-                count = 0L;
-                data.set(key, PersistentDataType.LONG, count);
-            }
-            if (count < 0) throw new IllegalArgumentException("Invalid harvest count for " + award);
-            scores.put(award, count);
-        });
+        DATA_KEYS.forEach((award, key) -> scores.put(award, counter(data, key)));
         return Map.copyOf(scores);
     }
 
     /** Missing or unreadable offline counters must not overwrite existing scores. */
     public static Map<String, Long> scores(Path playerDataFile) {
-        if (!Files.isRegularFile(playerDataFile)) return Map.of();
+        return scores(SavedPlayerData.read(playerDataFile));
+    }
+
+    public static Map<String, Long> scores(SavedPlayerData playerData) {
         try {
-            var playerData = NbtIo.readCompressed(playerDataFile, NbtAccounter.defaultQuota());
-            var values = playerData.getCompound("BukkitValues");
+            var values = playerData.values();
             if (values.isEmpty()) return Map.of();
             Map<String, Long> scores = new HashMap<>();
             DATA_KEYS.forEach((award, key) -> values.get().getLong(key.toString())
                     .filter(count -> count >= 0).ifPresent(count -> scores.put(award, count)));
             return Map.copyOf(scores);
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             return Map.of();
         }
     }

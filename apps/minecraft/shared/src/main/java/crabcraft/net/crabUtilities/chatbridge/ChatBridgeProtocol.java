@@ -24,7 +24,9 @@ public final class ChatBridgeProtocol {
         REPLY_REQUEST(2),
         STAFF_REQUEST(3),
         DELIVERY(4),
-        STAFF_STATE(5);
+        STAFF_STATE(5),
+        MUTE_STATE(6),
+        MUTE_REQUEST(7);
 
         private final int id;
 
@@ -40,7 +42,12 @@ public final class ChatBridgeProtocol {
         }
     }
 
-    public record Packet(Type type, UUID playerId, String target, String content, boolean enabled) {}
+    public record Packet(Type type, UUID playerId, String target, String content, boolean enabled,
+                         Long expiresAt) {
+        private Packet(Type type, UUID playerId, String target, String content, boolean enabled) {
+            this(type, playerId, target, content, enabled, null);
+        }
+    }
 
     public static byte[] privateRequest(String target, String message) {
         return encode(Type.PRIVATE_REQUEST, out -> {
@@ -71,6 +78,22 @@ public final class ChatBridgeProtocol {
         });
     }
 
+    public static byte[] muteRequest() {
+        return new byte[] { (byte) Type.MUTE_REQUEST.id };
+    }
+
+    // No reason clears the mute. A reason without an expiry is a permanent mute.
+    public static byte[] muteState(UUID playerId, String reason, Long expiresAt) {
+        return encode(Type.MUTE_STATE, out -> {
+            writeUuid(out, playerId);
+            out.writeBoolean(reason != null);
+            if (reason != null) {
+                writeString(out, reason);
+                out.writeLong(expiresAt == null ? 0 : expiresAt);
+            }
+        });
+    }
+
     public static Packet decode(byte[] payload) {
         if (payload == null || payload.length == 0 || payload.length > MAX_PAYLOAD_BYTES) {
             throw new IllegalArgumentException("Invalid chat bridge payload length");
@@ -87,6 +110,15 @@ public final class ChatBridgeProtocol {
                         new Packet(type, readUuid(in), null, readString(in), false);
                 case STAFF_STATE ->
                         new Packet(type, readUuid(in), null, null, in.readBoolean());
+                case MUTE_REQUEST ->
+                        new Packet(type, null, null, null, false);
+                case MUTE_STATE -> {
+                    UUID id = readUuid(in);
+                    if (!in.readBoolean()) yield new Packet(type, id, null, null, false);
+                    String reason = readString(in);
+                    long expiry = in.readLong();
+                    yield new Packet(type, id, null, reason, true, expiry == 0 ? null : expiry);
+                }
             };
             if (in.available() != 0) {
                 throw new IllegalArgumentException("Trailing chat bridge payload data");

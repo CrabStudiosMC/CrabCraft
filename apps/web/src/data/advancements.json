@@ -162,7 +162,7 @@
   },
   {
     "id": "minecraft:nether/distract_piglin",
-    "name": "Oh Shiny",
+    "name": "Oooh, Shiny!",
     "description": "Distract Piglins with gold",
     "category": "nether",
     "icon": "/advancements/icons/nether_distract_piglin.png"
@@ -665,6 +665,13 @@
     "icon": "/advancements/icons/adventure_spear_many_mobs.png"
   },
   {
+    "id": "minecraft:adventure/what_goes_around_comes_around",
+    "name": "What Goes Around Comes Around",
+    "description": "Kill a Frostbite using an Ice Ball",
+    "category": "adventure",
+    "icon": "/advancements/icons/adventure_what_goes_around_comes_around.svg"
+  },
+  {
     "id": "minecraft:husbandry/root",
     "name": "Husbandry",
     "description": "The world is full of friends and food",
@@ -708,7 +715,7 @@
   },
   {
     "id": "minecraft:husbandry/uh_oh",
-    "name": "Uh Oh",
+    "name": "Uh-Oh",
     "description": "Have a Sulfur Cube absorb a TNT block",
     "category": "husbandry",
     "icon": "/advancements/icons/husbandry_uh_oh.png"

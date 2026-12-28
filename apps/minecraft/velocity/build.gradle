@@ -17,20 +17,14 @@ repositories {
         name = "luckperms"
         url = uri("https://repo.lucko.me/")
     }
-    maven {
-        name = "jitpack"
-        url = uri("https://jitpack.io")
-    }
 }
 
 dependencies {
-    compileOnly("com.velocitypowered:velocity-api:4.2.0")
-    annotationProcessor("com.velocitypowered:velocity-api:4.2.0")
-    testCompileOnly("com.velocitypowered:velocity-api:4.2.0")
+    compileOnly("com.velocitypowered:velocity-api:4.4.1")
+    annotationProcessor("com.velocitypowered:velocity-api:4.4.1")
+    testCompileOnly("com.velocitypowered:velocity-api:4.4.1")
     compileOnly("org.spongepowered:configurate-yaml:4.1.2")
-    compileOnly("com.google.code.gson:gson:2.10.1")
     compileOnly("net.luckperms:api:5.5")
-    compileOnly("com.gitlab.ruany:LiteBansAPI:0.6.1")
 
     implementation("redis.clients:jedis:5.1.0")
     implementation("org.postgresql:postgresql:42.7.13")
@@ -42,9 +36,6 @@ shadowJar {
     archiveClassifier.set('')
     archiveVersion.set('')
     addMultiReleaseAttribute.set(false)
-    relocate 'redis.clients.jedis', 'crabcraft.net.libs.jedis'
-    relocate 'org.apache.commons.pool2', 'crabcraft.net.libs.pool2'
-    relocate 'org.json', 'crabcraft.net.libs.json'
     relocate 'com.zaxxer.hikari', 'crabcraft.net.libs.hikari'
     // NB: org.postgresql is intentionally NOT relocated. Shadow can't
     // reliably rewrite the JDBC driver's ServiceLoader entry when the
@@ -63,10 +54,16 @@ tasks.jar {
 }
 
 def regressionTests = [
+        velocityConfigRegressionTest:
+                'crabcraft.net.crabUtilities.velocity.VelocityConfigRegressionTest',
+        metricsFeedRegressionTest:
+                'crabcraft.net.crabUtilities.velocity.MetricsFeedRegressionTest',
         eatingAwardScoreRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.awards.EatingAwardScoreRegressionTest',
         nicknameRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.NicknameRegressionTest',
+        optionalPluginsRegressionTest:
+                'crabcraft.net.crabUtilities.velocity.OptionalPluginsRegressionTest',
         vanishBridgeProtocolRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.VanishBridgeProtocolRegressionTest',
         jadeClientProtocolPayloadRegressionTest:
@@ -105,10 +102,16 @@ def regressionTests = [
                 'crabcraft.net.crabUtilities.velocity.awards.AwardHarvestDefinitionsRegressionTest',
         advancementLeaderboardRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.advancements.AdvancementLeaderboardRegressionTest',
+        statsParserRegressionTest:
+                'crabcraft.net.crabUtilities.velocity.db.StatsParserRegressionTest',
         leaderboardEligibilityRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.db.LeaderboardEligibilityRegressionTest',
         updateDownloaderRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.update.UpdateDownloaderRegressionTest',
+        punishmentMessagesRegressionTest:
+                'crabcraft.net.crabUtilities.velocity.moderation.PunishmentMessagesRegressionTest',
+        activePunishmentsRegressionTest:
+                'crabcraft.net.crabUtilities.velocity.moderation.ActivePunishmentsRegressionTest',
         tagServiceRegressionTest:
                 'crabcraft.net.crabUtilities.velocity.tags.TagServiceRegressionTest',
         tagCommandRegressionTest:
@@ -121,7 +124,10 @@ regressionTests.each { taskName, testClass ->
     tasks.register(taskName, JavaExec) {
         group = 'verification'
         dependsOn tasks.named('testClasses')
-        classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+        // Only the proxy API belongs on the optional-plugin test's classpath.
+        // The main compile classpath would hide a missing LuckPerms API.
+        classpath = sourceSets.test.runtimeClasspath + (taskName == 'optionalPluginsRegressionTest'
+                ? sourceSets.test.compileClasspath : sourceSets.main.compileClasspath)
         mainClass.set(testClass)
     }
 }
@@ -151,13 +157,10 @@ tasks.named('check') {
 
 tasks.build.dependsOn(tasks.shadowJar)
 
-// Bundle the shared award and tag catalogues so the proxy can initialise
-// their definitions before starting runtime consumers.
+// Bundle the shared catalogues for database setup and statistics ingestion.
 processResources {
-    from(file("${rootDir}/../../packages/db/seeds/awards.json")) {
-        into "crabcraft"
-    }
-    from(file("${rootDir}/../../packages/db/seeds/tags.json")) {
+    from(file("${rootDir}/../../packages/db/seeds")) {
+        include 'awards.json', 'tags.json', 'block-items.json'
         into "crabcraft"
     }
 }

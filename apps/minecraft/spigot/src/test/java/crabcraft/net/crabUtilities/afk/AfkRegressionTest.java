@@ -1,6 +1,8 @@
 package crabcraft.net.crabUtilities.afk;
 
 import crabcraft.net.crabUtilities.chat.bridge.PaperChatBridge;
+import crabcraft.net.crabUtilities.config.MessageTemplates;
+import crabcraft.net.crabUtilities.chatbridge.ChatBridgeProtocol;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -58,6 +60,8 @@ final class AfkRegressionTest {
         check(AfkManager.isAfkCommand("/CrabUtilities:AFK"), "namespaced AFK did not preserve its toggle");
         check(!AfkManager.isAfkCommand("/msg Afk hello"), "an ordinary command was treated as /afk");
 
+        check(AfkManager.isAfkCommand("/AFK  extra"), "AFK with arguments was misidentified");
+        check(!AfkManager.isAfkCommand("/notafk"), "suffix was treated as the AFK command");
         checkBridgedActivity();
     }
 
@@ -66,6 +70,14 @@ final class AfkRegressionTest {
         serverField.setAccessible(true);
         Object previousServer = serverField.get(null);
         try {
+            BridgeFixture blocked = new BridgeFixture();
+            blocked.markAfk(false);
+            String reply = "/r " + UUID.randomUUID();
+            blocked.bridge.onPluginMessageReceived(ChatBridgeProtocol.CHANNEL, blocked.player,
+                    ChatBridgeProtocol.muteState(PLAYER, UUID.randomUUID().toString(), null));
+            check(blocked.command(reply, false).isCancelled() && blocked.sent == 0
+                    && blocked.activities == 0 && blocked.manager.isAfk(PLAYER), "muted reply counted as activity");
+
             BridgeFixture silent = new BridgeFixture();
             silent.tracker.add(PLAYER, System.nanoTime());
             silent.manager.onCommand(silent.player, null, "afk", new String[0]);
@@ -216,7 +228,12 @@ final class AfkRegressionTest {
                         "activity was recorded before successful plugin-message delivery");
                 activities++;
                 manager.recordActivity(activePlayer);
-            });
+            }, () -> new MessageTemplates(java.util.Map.of(
+                    "punishments.mute-reminder.permanent", "Muted: <reason>",
+                    "punishments.appeal", "Appeal")));
+            check(!bridge.canSpeak(PLAYER), "voice allowed before mute synchronisation");
+            bridge.onPluginMessageReceived(ChatBridgeProtocol.CHANNEL, player,
+                    ChatBridgeProtocol.muteState(PLAYER, null, null));
         }
 
         void markAfk(boolean manual) {

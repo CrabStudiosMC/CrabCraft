@@ -1,0 +1,214 @@
+# Minecraft chat uses MiniMessage.
+staff-chat:
+  format: "<dark_gray>[<aqua>SC</aqua>]</dark_gray> <gray><sender></gray> <dark_gray>></dark_gray> <white><message></white>"
+
+private-messages:
+  outgoing-format: "<gold>(to <target>) <white><message>"
+  incoming-format: "<gold>(from <sender>) <white><message>"
+  spy-format: "<gray>[SPY] (<sender> → <target>) <white><message>"
+
+  player-not-found: "<red>Player not found or not online."
+  no-reply-target: "<red>You have no one to reply to."
+  self-error: "<red>You can't message yourself."
+
+# <name> shows the display name. <username> shows the account name.
+join-leave-messages:
+  first-join: "<yellow><name> joined the game for the first time</yellow>"
+
+  # Discord uses {name} or {username}. Only swaps support {server}.
+  discord:
+    first-join: "{name} joined the game for the first time!"
+    join: "{name} joined the game"
+    leave: "{name} left the game"
+    swap: "{name} swapped to the {server} server"
+
+# Both servers can show a mute reminder.
+punishments:
+  appeal: '<click:open_url:"https://discord.crabcraft.net">discord.crabcraft.net</click>'
+  mute-reminder:
+    temporary: |-
+      <#F97316>You can use text and voice chat again in <remaining>.
+      <#FDBA74><reason>
+      <gray>Appeal at <appeal>
+    permanent: |-
+      <#F97316>You can't use text or voice chat.
+      <#FDBA74><reason>
+      <gray>Appeal at <appeal>
+
+  # Player notices
+  warning: |-
+    <#F97316>You've received a warning from the moderators.
+    <#FDBA74><reason>
+  kick: |-
+    <#F97316>You were kicked from CrabCraft
+    <#FDBA74><reason>
+
+    <gray>You can rejoin when you're ready.
+  mute:
+    temporary: |-
+      <#F97316>You've been muted.
+      <#FDBA74><reason>
+      <gray>You can use text and voice chat again in <remaining>.
+    permanent: |-
+      <#F97316>You've been muted.
+      <#FDBA74><reason>
+      <gray>You can't use text or voice chat.
+
+  # <remaining> counts down. <duration> is the full length. <id> is the ban number.
+  ban:
+    temporary: |-
+      <#F97316>You're temporarily banned from CrabCraft
+      <#FDBA74><reason>
+
+      <gray>You can rejoin in <remaining>.
+      A moderator issued this ban on <issued_at>.
+
+      Want us to review it? Open a ticket at
+      <appeal> and include ban <gold>#<id></gold>.
+    permanent: |-
+      <#F97316>You're permanently banned from CrabCraft
+      <#FDBA74><reason>
+
+      <gray>A moderator issued this ban on <issued_at>.
+
+      Want us to review it? Open a ticket at
+      <appeal> and include ban <gold>#<id></gold>.
+  ip-ban:
+    temporary: |-
+      <#F97316>This IP address is temporarily banned from CrabCraft
+      <#FDBA74><reason>
+
+      <gray>The ban ends in <remaining>.
+      A moderator issued this ban on <issued_at>.
+
+      Sharing a connection? Open a ticket at
+      <appeal> and include ban <gold>#<id></gold>.
+    permanent: |-
+      <#F97316>This IP address is permanently banned from CrabCraft
+      <#FDBA74><reason>
+
+      <gray>A moderator issued this ban on <issued_at>.
+
+      Sharing a connection? Open a ticket at
+      <appeal> and include ban <gold>#<id></gold>.
+
+  # Staff notifications. Add the account count for group bans and the reason when present.
+  staff:
+    format: "<gray><action><accounts>.<reason_suffix>"
+    accounts: " (<count> accounts)"
+    reason-suffix: " <#FDBA74><reason>"
+    warning: "<staff> warned <player>"
+    kick: "<staff> kicked <player>"
+    mute: "<staff> muted <player> permanently"
+    temp-mute: "<staff> muted <player> for <duration>"
+    ban: "<staff> banned <player> permanently"
+    temp-ban: "<staff> banned <player> for <duration>"
+    ip-ban: "<staff> permanently banned <player>'s IP address"
+    temp-ip-ban: "<staff> banned <player>'s IP address for <duration>"
+    unwarn: "<staff> removed <player>'s warning"
+    unmute: "<staff> unmuted <player>"
+    unban: "<staff> unbanned <player>"
+    unban-ip: "<staff> lifted the IP ban on <player>"
+    hover:
+      title: "<#F97316><type> <gold>#<id>"
+      kick-reason: "<#FDBA74><reason>"
+      duration: "<gray>Duration <duration>"
+      server: "<gray>Server <server>"
+      permanent: "forever"
+
+  # Velocity supplies these labels to Paper's history and edit dialogs.
+  types:
+    warning: "Warning"
+    kick: "Kick"
+    mute: "Mute"
+    ban: "Ban"
+    ip-ban: "IP ban"
+    group: "<type> (<count> accounts)"
+  status:
+    active: "Active"
+    completed: "Completed"
+    expired: "Expired"
+    undone: "Undone"
+    permanent: "Permanent"
+
+  # Moderation commands and editor feedback
+  feedback:
+    usage: "<#F43F5E>Usage: <syntax>"
+    in-game-usage: "<#F43F5E>Usage in game: <syntax>"
+    saved: "<green>Punishment <gold>#<id></gold> modified successfully."
+    no-permission: "<#F43F5E>You don't have permission!"
+    not-found: "<#F43F5E>Punishment not found or removed."
+    no-active: "<#F43F5E>No matching active punishment for <player>."
+    wrong-command: "<#F43F5E>Use /<command> <player>."
+    already-banned: "<#F43F5E>Player is already banned!"
+    already-muted: "<#F43F5E>Player is already muted!"
+    no-address: "<#F43F5E>No recorded address for this player."
+    unknown-player: "<#F43F5E>Player does not exist."
+    offline-kick: "<#F43F5E>Error: Player not found."
+    invalid-name: "<#F43F5E>Invalid Minecraft username."
+    unknown-account: "<#F43F5E>Minecraft account not found."
+    verification-failed: "<#F43F5E>Could not verify that account. Please try again."
+    invalid-duration: "<#F43F5E>Enter a duration such as 1d30m followed by a reason."
+    invalid-reason: "<#F43F5E>Enter a reason of 1 to 512 characters."
+    edit-in-game: "<#F43F5E>Open the punishment editor in game."
+    edit-denied: "<#F43F5E>You cannot edit this punishment."
+    undo-denied: "<#F43F5E>You cannot undo this punishment."
+    duration-locked: "<#F43F5E>Only active bans and mutes have an editable duration."
+    invalid-edit-duration: "<#F43F5E>Enter a duration such as 1d30m or permanent."
+    unchanged: "<#F43F5E>No changes to save."
+    history-changed: "<#F43F5E>This punishment has changed. Reopen its history."
+    edit-changed: "<#F43F5E>This punishment has changed. Reopen it before editing."
+    editor-unavailable: "<#F43F5E>Cannot open this punishment in the editor."
+    dialog-unavailable: "<#F43F5E>Cannot open this punishment dialogue."
+    dialog-failed: "<#F43F5E>Could not open the punishment dialogue. Please try again."
+    dialog-expired: "<#F43F5E>This dialogue has expired. Please open it again."
+    starting: "<#F43F5E>The server is starting. Please try again later."
+    reloaded: "<#F43F5E>Moderation reloaded. Please try again."
+    busy: "<#F43F5E>Moderation is busy. Please try again."
+    data-error: "<#F43F5E>Unable to save or load moderation data."
+
+  # Staff Discord embeds use plain text. Only include fields that apply.
+  discord:
+    titles:
+      warning: "Warned"
+      kick: "Kicked"
+      mute: "Muted"
+      ban: "Ban Issued"
+      ip-ban: "IP Ban Issued"
+      unwarn: "Warning Removed"
+      unmute: "Unmuted"
+      unban: "Ban Removed"
+      unban-ip: "IP Ban Removed"
+      edit: "{type} Edited"
+    summary:
+      warning: "{player} warned"
+      kick: "{player} kicked"
+      mute: "{player} muted"
+      ban: "{player} banned"
+      ip-ban: "{player} IP-banned"
+      unwarn: "{player} unwarned"
+      unmute: "{player} unmuted"
+      unban: "{player} unbanned"
+      unban-ip: "{player} unbanned"
+      edit: "{player}"
+    fields:
+      staff: "• By: {staff}"
+      duration: "• Duration: {duration}"
+      reason: "• Reason: {reason}"
+      previous-reason: "• Previous reason: {previous_reason}"
+      new-reason: "• New reason: {reason}"
+      previous-expiry: "• Previous expiry: {previous_expiry}"
+      new-expiry: "• New expiry: {expiry}"
+      accounts: "• Accounts: {count}"
+    missing-reason: "Undefined"
+    permanent: "forever"
+    footer: "#{id}"
+
+# /maintenance controls access. These settings only change the wording.
+maintenance:
+  disconnect: |-
+    <#F97316>CrabCraft is down for maintenance
+    <gray>Please try again in a little while.
+  enabled: "<#F97316>Maintenance mode enabled."
+  disabled: "<green>Maintenance mode disabled."
+  usage: "<#F43F5E>Usage: /maintenance [on|off|status]"

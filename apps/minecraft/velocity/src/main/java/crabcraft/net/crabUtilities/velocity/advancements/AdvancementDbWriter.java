@@ -8,10 +8,13 @@ import org.slf4j.Logger;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 public final class AdvancementDbWriter {
 
@@ -21,11 +24,30 @@ public final class AdvancementDbWriter {
         VALUES (?, ?, ?, ?, ?)
         ON CONFLICT (minecraft_uuid, season, advancement_id) DO UPDATE SET
             completed = EXCLUDED.completed,
-            completed_at = COALESCE(EXCLUDED.completed_at, player_advancements.completed_at)
+            completed_at = CASE
+                WHEN NOT EXCLUDED.completed THEN NULL
+                WHEN player_advancements.completed THEN COALESCE(EXCLUDED.completed_at, player_advancements.completed_at)
+                ELSE EXCLUDED.completed_at
+            END
         """;
 
     private static final DateTimeFormatter MC_DATE_FORMAT =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss Z");
+            DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss Z", Locale.ROOT)
+                    .withResolverStyle(ResolverStyle.STRICT);
+
+    // The progress file stores earned criteria but omits their requirement groups.
+    // These displayed 26.4.1 advancements require every criterion. Other vanilla
+    // advancements take the first matching criterion, except for salvage_sherd.
+    private static final Set<String> REQUIRE_ALL = Set.of(
+            "minecraft:adventure/adventuring_time",
+            "minecraft:adventure/kill_all_mobs",
+            "minecraft:adventure/trim_with_all_exclusive_armor_patterns",
+            "minecraft:husbandry/balanced_diet",
+            "minecraft:husbandry/bred_all_animals",
+            "minecraft:husbandry/complete_catalogue",
+            "minecraft:husbandry/leash_all_frog_variants",
+            "minecraft:husbandry/whole_pack",
+            "minecraft:nether/explore_nether");
 
     private final HikariDataSource dataSource;
     private final Logger logger;
@@ -62,7 +84,7 @@ public final class AdvancementDbWriter {
 
                 JsonObject adv = entry.getValue().getAsJsonObject();
                 boolean done = adv.has("done") && adv.get("done").getAsBoolean();
-                Integer completedAt = parseCompletedAt(adv);
+                Integer completedAt = done ? parseCompletedAt(advId, adv) : null;
 
                 stmt.setString(1, uuid);
                 stmt.setString(2, season);
@@ -79,18 +101,36 @@ public final class AdvancementDbWriter {
         }
     }
 
-    private static Integer parseCompletedAt(JsonObject adv) {
+    private static Integer parseCompletedAt(String id, JsonObject adv) {
         if (!adv.has("criteria") || !adv.get("criteria").isJsonObject()) return null;
         JsonObject criteria = adv.getAsJsonObject("criteria");
-        long earliest = Long.MAX_VALUE;
-        for (Map.Entry<String, JsonElement> c : criteria.entrySet()) {
-            if (!c.getValue().isJsonPrimitive()) continue;
-            try {
-                LocalDateTime dt = LocalDateTime.parse(c.getValue().getAsString(), MC_DATE_FORMAT);
-                long epoch = dt.toInstant(ZoneOffset.UTC).getEpochSecond();
-                if (epoch < earliest) earliest = epoch;
-            } catch (Exception ignored) {}
+        boolean requireAll = REQUIRE_ALL.contains(id);
+        boolean salvage = id.equals("minecraft:adventure/salvage_sherd");
+        Integer earned = null;
+        for (Map.Entry<String, JsonElement> criterion : criteria.entrySet()) {
+            if (salvage && criterion.getKey().equals("has_sherd")) continue;
+            Integer time = criterionTime(criterion.getValue());
+            if (time == null) {
+                if (requireAll) return null;
+                continue;
+            }
+            if (earned == null || (requireAll ? time > earned : time < earned)) earned = time;
         }
-        return earliest == Long.MAX_VALUE ? null : (int) earliest;
+        if (salvage) {
+            // The player needs both a sherd and any one of the archaeology sources.
+            Integer sherd = criterionTime(criteria.get("has_sherd"));
+            return earned == null || sherd == null ? null : Math.max(earned, sherd);
+        }
+        return earned;
+    }
+
+    private static Integer criterionTime(JsonElement value) {
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) return null;
+        try {
+            long epoch = OffsetDateTime.parse(value.getAsString(), MC_DATE_FORMAT).toEpochSecond();
+            return Math.toIntExact(epoch);
+        } catch (DateTimeParseException | ArithmeticException invalidTime) {
+            return null;
+        }
     }
 }

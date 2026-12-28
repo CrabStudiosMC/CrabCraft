@@ -32,16 +32,16 @@ import {
 } from "../src/lib/huntCatalogue";
 
 describe("block hunt", () => {
-  test("includes 109 distinct daily puzzles with distinct clue wording", () => {
+  test("includes 116 distinct daily puzzles with distinct clue wording", () => {
     const answers = BLOCK_HUNT_PUZZLES.map((puzzle) => puzzle.answer);
     const clueTexts = BLOCK_HUNT_PUZZLES.flatMap((puzzle) =>
       puzzle.clues.map((clue) => clue.text),
     );
 
-    expect(BLOCK_HUNT_PUZZLES).toHaveLength(109);
-    expect(new Set(answers).size).toBe(109);
-    expect(clueTexts).toHaveLength(654);
-    expect(new Set(clueTexts).size).toBe(654);
+    expect(BLOCK_HUNT_PUZZLES).toHaveLength(116);
+    expect(new Set(answers).size).toBe(answers.length);
+    expect(clueTexts).toHaveLength(answers.length * BLOCK_HUNT_CLUES);
+    expect(new Set(clueTexts).size).toBe(clueTexts.length);
   });
 
   test("every puzzle has six clues, a texture, and a guessable answer", () => {
@@ -123,7 +123,7 @@ describe("block hunt", () => {
 
     for (const kind of ["block", "item", "mob"] as const) {
       const catalogue = getHuntCatalogue(kind);
-      expect(catalogue.version).toBe("26.3");
+      expect(catalogue.version).toBe("26.4.1");
       expect(catalogue.source.startsWith("https://minecraft.wiki/w/")).toBeTrue();
       expect(catalogue.entries.length).toBeGreaterThan(minimumEntries[kind]);
       expect(new Set(catalogue.entries.map((entry) => entry.name)).size).toBe(
@@ -156,8 +156,8 @@ describe("block hunt", () => {
   });
 
   test("has six guessable clues for every item and mob puzzle", () => {
-    expect(getHuntPuzzleCount("item")).toBe(24);
-    expect(getHuntPuzzleCount("mob")).toBe(22);
+    expect(getHuntPuzzleCount("item")).toBe(26);
+    expect(getHuntPuzzleCount("mob")).toBe(23);
 
     for (const kind of ["item", "mob"] as const) {
       for (let day = 1; day <= getHuntPuzzleCount(kind); day += 1) {
@@ -172,7 +172,7 @@ describe("block hunt", () => {
     }
   });
 
-  test("supports the new 26.3 blocks and keeps cosmetic variants grouped", () => {
+  test("supports poplar blocks and keeps cosmetic variants grouped", () => {
     const poplarBlocks = [
       "Poplar Button", "Poplar Door", "Poplar Fence", "Poplar Fence Gate",
       "Poplar Hanging Sign", "Poplar Log", "Poplar Planks", "Poplar Pressure Plate",
@@ -224,7 +224,7 @@ describe("block hunt", () => {
     expect(searchHuntEntries("item", "abandoned camp")[0]?.name).toBe("Abandoned Camp Map");
   });
 
-  test("includes 26.3 content in the daily answer pools", () => {
+  test("keeps poplar, cushion and map puzzles in the daily answer pools", () => {
     const newBlocks = [
       "Poplar Log", "Poplar Leaves", "Shelf Mushroom", "Red Shrub", "Straw Bed",
       "Wool Stairs", "Wool Slab", "Concrete Stairs", "Concrete Slab",
@@ -235,10 +235,42 @@ describe("block hunt", () => {
     for (const answer of ["Cushion", "Abandoned Camp Map"]) {
       expect(ITEM_HUNT_PUZZLES.some((puzzle) => puzzle.answer === answer)).toBeTrue();
     }
-    expect(getHuntCatalogue("mob").entries).toHaveLength(88);
+  });
+
+  test("includes the Deep Freeze building sets and cave blocks in Block Hunt", () => {
+    const blocks = [
+      "Brittle Ice", "Ice Crystal", "Icicle", "Chiseled Soulshale", "Chiseled Packed Ice",
+      "Calcite Pillar", "Polished Calcite", "Packed Ice Bricks", "Snow Bricks", "Polished Calcite Bricks",
+    ];
+    for (const base of ["Calcite", "Polished Calcite", "Polished Calcite Brick", "Packed Ice Brick", "Snow Brick"]) {
+      for (const shape of ["Slab", "Stairs", "Wall"]) blocks.push(`${base} ${shape}`);
+    }
+    for (const name of blocks) {
+      expect(getHuntEntry("block", name)?.name).toBe(name);
+      expect(getHuntEntry("item", name)).toBeUndefined();
+    }
+  });
+
+  test("distinguishes Deep Freeze items, potion variants and mobs", () => {
+    for (const name of ["Ice Ball", "Frostbite Spawn Egg", "Music Disc (Flurry)"]) {
+      expect(getHuntEntry("item", name)?.name).toBe(name);
+      expect(getHuntEntry("mob", name)).toBeUndefined();
+    }
+    expect(getHuntEntry("item", "Flurry")?.name).toBe("Music Disc (Flurry)");
+    for (const base of ["Potion", "Splash Potion", "Lingering Potion"]) {
+      expect(getHuntEntry("item", `${base} of Freezing`)?.name).toBe(base);
+    }
+    expect(getHuntEntry("item", "Arrow of Freezing")?.name).toBe("Tipped Arrow");
+    expect(getHuntCatalogue("mob").entries).toHaveLength(89);
+    expect(getHuntEntry("mob", "Frostbite")?.name).toBe("Frostbite");
     expect(getHuntEntry("mob", "Cushion")).toBeUndefined();
     expect(getHuntEntry("mob", "Blub")).toBeUndefined();
-    expect(getHuntEntry("mob", "Frostbite")).toBeUndefined();
+  });
+
+  test("offers Deep Freeze answers in all three daily hunts", () => {
+    expect(BLOCK_HUNT_PUZZLES.map(({ answer }) => answer)).toContain("Brittle Ice");
+    expect(ITEM_HUNT_PUZZLES.map(({ answer }) => answer)).toContain("Ice Ball");
+    expect(MOB_HUNT_PUZZLES.map(({ answer }) => answer)).toContain("Frostbite");
   });
 
   test("every catalogue sprite has a visible preview in its atlas", async () => {

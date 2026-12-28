@@ -1,13 +1,18 @@
 package crabcraft.net.crabUtilities.voicechat;
 
 import de.maxhenkel.voicechat.api.Group;
+import de.maxhenkel.voicechat.api.VoicechatServerApi;
 import de.maxhenkel.voicechat.api.packets.StaticSoundPacket;
 import crabcraft.net.crabUtilities.media.VoiceMediaRegistry;
 
 import java.io.InputStream;
 import java.lang.reflect.Proxy;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.logging.Logger;
 
 final class VoiceRelayRegressionTest {
 
@@ -18,8 +23,12 @@ final class VoiceRelayRegressionTest {
         check(AudioRelay.isRelayPayload(new byte[0]), "stop marker must be relayed");
 
         String route = "backend-b\0proxy:7";
-        VoiceMessages.AudioFrame stop = VoiceMessages.decodeAudioFrame(
-                VoiceMessages.encodeAudioFrame(route, speaker, false, new byte[0]));
+        byte[] encoded = VoiceMessages.encodeAudioFrame(route, speaker, false, new byte[0]);
+        check(VoiceMessages.decodeRemoteFrame(encoded, "backend-b") == null, "own frame replayed");
+        check(VoiceMessages.routeFrom("backend-b", "backend-b") && !VoiceMessages.routeFrom(null, "backend-b"),
+                "plain backend or absent route was misclassified");
+        VoiceMessages.AudioFrame stop = VoiceMessages.decodeRemoteFrame(encoded, "backend");
+        check(stop != null, "a different backend sharing our prefix was ignored");
         check(stop.speaker().equals(speaker), "stop-frame speaker changed");
         check(stop.opus().length == 0, "zero-length stop frame was not preserved");
         check(route.equals(stop.route()), "audio frame lost its hop token");
@@ -41,6 +50,7 @@ final class VoiceRelayRegressionTest {
 
         verifyGroupDefinitionRoundTrip();
         verifyPasswordAccess();
+        verifyLateGroupImport();
         verifyMembershipJoinReplacesPreviousGroup();
         verifySequenceResetUsesNextSequence();
         verifyPrivateCallProtocol();
@@ -77,6 +87,62 @@ final class VoiceRelayRegressionTest {
         }
     }
 
+    private static void verifyLateGroupImport() {
+        TestGroup temporary = new TestGroup(UUID.randomUUID(), "secret");
+        TestGroup persistent = new TestGroup(UUID.randomUUID(), null, true);
+        TestGroup seeded = new TestGroup(UUID.randomUUID(), null, true);
+        Group unreadable = proxy(Group.class, (instance, method, args) -> switch (method.getName()) {
+            case "getId" -> new UUID(0, 1);
+            case "hasPassword" -> true;
+            default -> throw new AssertionError("unreadable group was replicated");
+        });
+        Map<UUID, Group> local = new HashMap<>();
+        for (Group group : List.of(temporary, persistent, seeded, unreadable)) {
+            local.put(group.getId(), group);
+        }
+        Map<String, Object> settings = new HashMap<>();
+        Group.Builder builder = proxy(Group.Builder.class, (instance, method, args) -> {
+            if (method.getName().equals("build")) {
+                UUID id = (UUID) settings.get("setId");
+                TestGroup replica = new TestGroup(id, (String) settings.get("setPassword"),
+                        (boolean) settings.get("setPersistent"));
+                local.put(id, replica);
+                return replica;
+            }
+            settings.put(method.getName(), args[0]);
+            return instance;
+        });
+        VoicechatServerApi api = proxy(VoicechatServerApi.class, (instance, method, args) ->
+                switch (method.getName()) {
+                    case "getGroups" -> local.values();
+                    case "groupBuilder" -> builder;
+                    default -> throw new AssertionError(method.getName());
+                });
+        Map<UUID, VoiceMessages.GroupDefinition> writes = new HashMap<>();
+        RedisVoiceBus bus = new RedisVoiceBus(null) {
+            @Override
+            void upsertGroup(VoiceMessages.GroupDefinition group, Consumer<Boolean> done) {
+                check(writes.put(group.id(), group) == null, "seeded group was imported twice");
+                done.accept(true);
+            }
+        };
+        GroupSynchronizer groups = new GroupSynchronizer(null, api, bus, Logger.getAnonymousLogger(), id -> {});
+        try {
+            groups.seedPermanent(seeded);
+            groups.importLocalGroups();
+            VoiceMessages.GroupDefinition imported = groups.definition(temporary.getId());
+            check(imported != null && !imported.permanent() && "secret".equals(imported.password()),
+                    "late discovery lost the password or promoted a temporary group");
+            check(local.get(temporary.getId()).isPersistent() && local.get(temporary.getId()).hasPassword(),
+                    "local replica must retain protection and survive server hops");
+            check(!writes.containsKey(temporary.getId()), "temporary group published before membership");
+            check(writes.get(persistent.getId()).permanent(), "persistent group was lost");
+            check(groups.definition(unreadable.getId()) == null, "protected group exported without password");
+        } finally {
+            groups.shutdown();
+        }
+    }
+
     private static void verifyMembershipJoinReplacesPreviousGroup() {
         MembershipTracker membership = new MembershipTracker();
         UUID playerId = UUID.randomUUID();
@@ -84,6 +150,14 @@ final class VoiceRelayRegressionTest {
         UUID secondGroupId = UUID.randomUUID();
 
         membership.setLocalGroup(playerId, firstGroupId);
+        var first = membership.getLocalMembers(firstGroupId);
+        membership.setLocalGroup(playerId, firstGroupId);
+        check(first == membership.getLocalMembers(firstGroupId), "unchanged roster copied per update or frame");
+        UUID peer = UUID.randomUUID();
+        membership.setLocalGroup(peer, firstGroupId);
+        check(first.size() == 1 && membership.getLocalMembers(firstGroupId).size() == 2,
+                "moving players mutated an in-flight audio roster");
+        membership.setLocalGroup(peer, null);
         membership.setLocalGroup(playerId, secondGroupId);
 
         check(membership.getLocalMembers(firstGroupId).isEmpty(),
@@ -94,18 +168,16 @@ final class VoiceRelayRegressionTest {
 
     private static void verifySequenceResetUsesNextSequence() {
         UUID channelId = UUID.randomUUID();
-        try {
-            StaticSoundPacket reset = AudioRelay.nextSequenceStop(
-                    staticPacket(channelId, 41L, new byte[]{1, 2, 3}));
-            check(reset.getSequenceNumber() == 42L,
-                    "native stop did not use the next sequence");
-            check(reset.getOpusEncodedData().length == 0,
-                    "native stop retained audio data");
-            check(channelId.equals(reset.getChannelId()),
-                    "native stop changed the speaker channel");
-        } catch (ReflectiveOperationException e) {
-            throw new AssertionError("native stop packet could not be built", e);
-        }
+        UUID sender = UUID.randomUUID();
+        StaticSoundPacket reset = AudioRelay.nextSequenceStop(
+                staticPacket(channelId, sender, 41L, new byte[]{1, 2, 3}));
+        check(sender.equals(reset.getSender()), "native stop changed the sender");
+        check(reset.getSequenceNumber() == 42L,
+                "native stop did not use the next sequence");
+        check(reset.getOpusEncodedData().length == 0,
+                "native stop retained audio data");
+        check(channelId.equals(reset.getChannelId()),
+                "native stop changed the speaker channel");
     }
 
     private static void verifyPrivateCallProtocol() {
@@ -255,15 +327,16 @@ final class VoiceRelayRegressionTest {
     }
 
     private static StaticSoundPacket staticPacket(
-            UUID channelId, long sequenceNumber, byte[] opus) {
+            UUID channelId, UUID sender, long sequenceNumber, byte[] opus) {
         return proxy(StaticSoundPacket.class, (proxy, method, args) ->
                 switch (method.getName()) {
-                    case "getChannelId", "getSender" -> channelId;
+                    case "getChannelId" -> channelId;
+                    case "getSender" -> sender;
                     case "getSequenceNumber" -> sequenceNumber;
                     case "getOpusEncodedData" -> opus;
                     case "getCategory" -> null;
                     case "staticSoundPacketBuilder" ->
-                            new TestStaticBuilder(channelId, sequenceNumber, opus);
+                            new TestStaticBuilder(channelId, sender, sequenceNumber, opus);
                     case "toStaticSoundPacket" -> proxy;
                     default -> throw new AssertionError(
                             "unexpected static packet call: " + method.getName());
@@ -283,7 +356,14 @@ final class VoiceRelayRegressionTest {
         private final UUID id;
         private final BackingGroup group;
 
+        private final boolean persistent;
+
         private TestGroup(UUID id, String password) {
+            this(id, password, false);
+        }
+
+        private TestGroup(UUID id, String password, boolean persistent) {
+            this.persistent = persistent;
             this.id = id;
             this.group = new BackingGroup(password);
         }
@@ -309,7 +389,7 @@ final class VoiceRelayRegressionTest {
 
         @Override
         public boolean isPersistent() {
-            return false;
+            return persistent;
         }
 
         @Override
@@ -338,12 +418,13 @@ final class VoiceRelayRegressionTest {
     private static final class TestStaticBuilder
             implements StaticSoundPacket.Builder<TestStaticBuilder> {
         private UUID channelId;
+        private UUID sender;
         private byte[] opus;
-        @SuppressWarnings("unused")
         private long sequenceNumber;
 
-        private TestStaticBuilder(UUID channelId, long sequenceNumber, byte[] opus) {
+        private TestStaticBuilder(UUID channelId, UUID sender, long sequenceNumber, byte[] opus) {
             this.channelId = channelId;
+            this.sender = sender;
             this.sequenceNumber = sequenceNumber;
             this.opus = opus;
         }
@@ -351,6 +432,18 @@ final class VoiceRelayRegressionTest {
         @Override
         public TestStaticBuilder channelId(UUID channelId) {
             this.channelId = channelId;
+            return this;
+        }
+
+        @Override
+        public TestStaticBuilder sender(UUID sender) {
+            this.sender = sender;
+            return this;
+        }
+
+        @Override
+        public TestStaticBuilder sequenceNumber(long sequenceNumber) {
+            this.sequenceNumber = sequenceNumber;
             return this;
         }
 
@@ -367,7 +460,7 @@ final class VoiceRelayRegressionTest {
 
         @Override
         public StaticSoundPacket build() {
-            return staticPacket(channelId, sequenceNumber, opus);
+            return staticPacket(channelId, sender, sequenceNumber, opus);
         }
     }
 }

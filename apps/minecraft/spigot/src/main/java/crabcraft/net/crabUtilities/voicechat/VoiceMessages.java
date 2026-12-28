@@ -64,6 +64,11 @@ final class VoiceMessages {
         return separator < 0 ? route : route.substring(0, separator);
     }
 
+    static boolean routeFrom(String route, String backend) {
+        return route != null && !backend.isEmpty() && route.startsWith(backend)
+                && (route.length() == backend.length() || route.startsWith(SEP, backend.length()));
+    }
+
     /* ----------------------- Audio ----------------------- */
 
     /**
@@ -80,6 +85,7 @@ final class VoiceMessages {
     static byte[] encodeAudioFrame(String route, UUID speaker,
                                    boolean whispering, byte[] opus) {
         byte[] routeBytes = route.getBytes(StandardCharsets.UTF_8);
+        if (routeBytes.length > 0xffff || opus.length > 0xffff) throw new IllegalArgumentException("Audio frame too large");
         ByteBuffer buf = ByteBuffer.allocate(2 + routeBytes.length + 16 + 1 + 2 + opus.length);
         buf.putShort((short) routeBytes.length);
         buf.put(routeBytes);
@@ -91,15 +97,18 @@ final class VoiceMessages {
         return buf.array();
     }
 
-    static AudioFrame decodeAudioFrame(byte[] data) {
+    /** Redis echoes our own frames. Drop them before copying the payload or constructing a speaker. */
+    static AudioFrame decodeRemoteFrame(byte[] data, String localBackend) {
         ByteBuffer buf = ByteBuffer.wrap(data);
         int routeLength = buf.getShort() & 0xFFFF;
-        byte[] routeBytes = new byte[routeLength];
-        buf.get(routeBytes);
-        String route = new String(routeBytes, StandardCharsets.UTF_8);
+        if (routeLength > buf.remaining() - 19) throw new IllegalArgumentException("Truncated audio route");
+        String route = new String(data, buf.position(), routeLength, StandardCharsets.UTF_8);
+        if (routeFrom(route, localBackend)) return null;
+        buf.position(buf.position() + routeLength);
         UUID speaker = new UUID(buf.getLong(), buf.getLong());
         boolean whispering = buf.get() != 0;
         int opusLen = buf.getShort() & 0xFFFF;
+        if (opusLen != buf.remaining()) throw new IllegalArgumentException("Invalid audio length");
         byte[] opus = new byte[opusLen];
         buf.get(opus);
         return new AudioFrame(route, speaker, whispering, opus);

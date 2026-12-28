@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 
 /**
  * Send/receive helpers for Jade plugin-channel payloads.
@@ -48,11 +49,20 @@ public final class JadeMessenger {
         @NotNull Class<T> payloadClass,
         @NotNull BiConsumer<ServerPlayer, T> handler
     ) {
+        registerIncoming(plugin, payloadClass, handler, (player, buffer) -> true);
+    }
+
+    public static <T extends CustomPacketPayload> void registerIncoming(
+        @NotNull Plugin plugin,
+        @NotNull Class<T> payloadClass,
+        @NotNull BiConsumer<ServerPlayer, T> handler,
+        @NotNull BiPredicate<ServerPlayer, RegistryFriendlyByteBuf> canDecode
+    ) {
         Identifier id = findId(payloadClass);
         @SuppressWarnings("unchecked")
         StreamCodec<RegistryFriendlyByteBuf, T> codec = (StreamCodec<RegistryFriendlyByteBuf, T>) findCodec(payloadClass);
         String channel = id.toString();
-        Bukkit.getMessenger().registerIncomingPluginChannel(plugin, channel, new Dispatcher<>(codec, handler));
+        Bukkit.getMessenger().registerIncomingPluginChannel(plugin, channel, new Dispatcher<>(codec, handler, canDecode));
     }
 
     public static void registerOutgoing(@NotNull Plugin plugin, @NotNull Class<? extends CustomPacketPayload> payloadClass) {
@@ -149,20 +159,25 @@ public final class JadeMessenger {
     private static final class Dispatcher<T extends CustomPacketPayload> implements PluginMessageListener {
         private final StreamCodec<RegistryFriendlyByteBuf, T> codec;
         private final BiConsumer<ServerPlayer, T> handler;
+        private final BiPredicate<ServerPlayer, RegistryFriendlyByteBuf> canDecode;
         private final WarningLimiter malformedWarnings =
                 new WarningLimiter(MALFORMED_WARNING_INTERVAL_NANOS);
 
-        Dispatcher(StreamCodec<RegistryFriendlyByteBuf, T> codec, BiConsumer<ServerPlayer, T> handler) {
+        Dispatcher(StreamCodec<RegistryFriendlyByteBuf, T> codec, BiConsumer<ServerPlayer, T> handler,
+                   BiPredicate<ServerPlayer, RegistryFriendlyByteBuf> canDecode) {
             this.codec = codec;
             this.handler = handler;
+            this.canDecode = canDecode;
         }
 
         @Override
         public void onPluginMessageReceived(@NotNull String channel, @NotNull Player player, byte @NotNull [] data) {
             RegistryFriendlyByteBuf buf = decorate(data);
             try {
-                T payload = codec.decode(buf);
-                handler.accept(((CraftPlayer) player).getHandle(), payload);
+                ServerPlayer handle = ((CraftPlayer) player).getHandle();
+                if (canDecode.test(handle, buf)) {
+                    handler.accept(handle, codec.decode(buf));
+                }
             } catch (Exception e) {
                 int suppressed = malformedWarnings.claim(System.nanoTime());
                 if (suppressed == 0) {

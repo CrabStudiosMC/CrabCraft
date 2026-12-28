@@ -1,5 +1,5 @@
 /**
- * One-time backfill: parse a Minecraft world's `stats/<uuid>.json` files
+ * One-time backfill: parse a Minecraft world's `players/stats/<uuid>.json` files
  * for a past season and upsert one `player_season_stats` row per player.
  * Mirrors the live ingestion path that `StatsParser.java` performs against
  * the Spigot-pushed envelope, but reads files directly off disk so old
@@ -8,7 +8,7 @@
  * Usage (from repo root):
  *     DATABASE_URL=postgresql://... \
  *       bun run packages/db/scripts/backfill-season-stats.ts \
- *         --stats-dir /path/to/season-1/world/stats \
+ *         --stats-dir /path/to/season-1/world/players/stats \
  *         --season 1
  *
  * Idempotent: upserts on `(minecraft_uuid, season)`. Safe to re-run.
@@ -20,7 +20,7 @@ import { resolve, basename } from "node:path";
 
 import { sql } from "drizzle-orm";
 
-import { db } from "../src/client";
+import blockItems from "../seeds/block-items.json";
 import { playerSeasonStats, seasons } from "../src/schema";
 
 interface ComputedStats {
@@ -58,6 +58,7 @@ interface ComputedStats {
 }
 
 type StatsCategory = Record<string, number>;
+const blockItemIds = new Set(blockItems);
 
 function getCategory(root: Record<string, unknown>, key: string): StatsCategory {
   const v = root[key];
@@ -89,7 +90,7 @@ function topEntry(cat: StatsCategory): string | null {
   return JSON.stringify({ id: topId, count: topCount });
 }
 
-function parseStats(rawJson: string): ComputedStats {
+export function parseStats(rawJson: string): ComputedStats {
   const root = JSON.parse(rawJson) as Record<string, unknown>;
   const allStats =
     root.stats && typeof root.stats === "object"
@@ -133,7 +134,10 @@ function parseStats(rawJson: string): ComputedStats {
     damage_dealt: getInt(custom, "minecraft:damage_dealt"),
     damage_taken: getInt(custom, "minecraft:damage_taken"),
     total_blocks_mined: sumCategory(mined),
-    total_blocks_placed: sumCategory(used),
+    // Keep item-use rankings intact while excluding throws, tools and food from building totals.
+    total_blocks_placed: Object.keys(used).reduce(
+      (sum, id) => sum + (blockItemIds.has(id) ? getInt(used, id) : 0), 0,
+    ),
     total_items_crafted: sumCategory(crafted),
     total_items_broken: sumCategory(broken),
     jumps: getInt(custom, "minecraft:jump"),
@@ -174,6 +178,7 @@ async function main() {
   }
 
   const { statsDir, season } = parseArgs(process.argv.slice(2));
+  const { db } = await import("../src/client");
 
   // Sanity-check the season row exists so we don't silently orphan rows.
   const seasonRows = await db
@@ -182,7 +187,7 @@ async function main() {
     .where(sql`${seasons.id} = ${season}`);
   if (seasonRows.length === 0) {
     console.error(
-      `Season '${season}' not found in seasons table. Insert it first:\n  INSERT INTO seasons (id, name, is_current) VALUES ('${season}', 'Season ${season}', false);`,
+      `Season '${season}' not found in seasons table. Create the season before importing its stats.`,
     );
     process.exit(1);
   }
@@ -249,7 +254,9 @@ async function main() {
   process.exit(0);
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+if (import.meta.main) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

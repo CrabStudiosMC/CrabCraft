@@ -23,7 +23,13 @@ public class ReloadCommand {
                 .then(BrigadierCommand.literalArgumentBuilder("reload")
                         .requires(source -> source.hasPermission("crabutilities.reload"))
                         .executes(ctx -> {
-                            plugin.reload();
+                            try {
+                                plugin.reload();
+                            } catch (VelocityConfig.LoadException e) {
+                                plugin.getLogger().warn("Reload cancelled. {}", e.getMessage());
+                                ctx.getSource().sendMessage(Component.text(e.getMessage(), NamedTextColor.RED));
+                                return 0;
+                            }
                             ctx.getSource().sendMessage(Component.text(
                                     "CrabUtilities Velocity config reloaded.", NamedTextColor.GREEN));
                             return 1;

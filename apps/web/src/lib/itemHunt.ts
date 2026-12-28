@@ -228,4 +228,20 @@ export const ITEM_HUNT_PUZZLES: readonly ItemHuntPuzzle[] = [
     "Copies retain their own map item type, and it cannot be zoomed out at a cartography table.",
     "This explorer map guides an expedition from one abandoned campsite to another.",
   ]),
+  itemPuzzle("Ice Ball", [
+    "This item has no durability and can be carried in stacks.",
+    "It is a renewable ingredient used in brewing.",
+    "An undead mob from cold biomes can drop it alongside rotten flesh.",
+    "You can throw it or fire it from a dispenser. It shatters on impact.",
+    "It stacks to sixteen and turns an awkward potion into a Potion of Freezing.",
+    "Killing a frostbite with this icy projectile awards What Goes Around Comes Around.",
+  ]),
+  itemPuzzle("Music Disc (Flurry)", [
+    "This item is unstackable and has no durability.",
+    "It works with a block that can send a redstone signal.",
+    "A chest hidden below an igloo can contain one.",
+    "It can play as part of a repeating playlist supplied by a chest above a jukebox.",
+    "A comparator reads a signal strength of seven while this disc is in the jukebox.",
+    "This winter-themed record by Hyper Potions shares its name with a brief snowfall.",
+  ]),
 ];

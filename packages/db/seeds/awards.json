@@ -2217,7 +2217,7 @@
   {
     "id": "kill_zombie",
     "title": "Undead Purger",
-    "description": "Zombies, husks and drowned killed",
+    "description": "Zombies, zombie villagers, husks, drowned and frostbites killed",
     "unit": "int",
     "bucket": "combat",
     "icon": "/awards/icons/kill_zombie.png",
@@ -2228,6 +2228,7 @@
       ],
       "patterns": [
         "minecraft:drowned",
+        "minecraft:frostbite",
         "minecraft:husk",
         "minecraft:zombie",
         "minecraft:zombie_villager"
@@ -2543,7 +2544,8 @@
       ],
       "patterns": [
         "minecraft:ice",
-        "minecraft:.+_ice"
+        "minecraft:.+_ice",
+        "minecraft:packed_ice_bricks"
       ]
     }
   },
@@ -3191,7 +3193,10 @@
         "minecraft:red_nether_bricks",
         "minecraft:end_stone_bricks",
         "minecraft:prismarine_bricks",
-        "minecraft:quartz_bricks"
+        "minecraft:quartz_bricks",
+        "minecraft:packed_ice_bricks",
+        "minecraft:polished_calcite_bricks",
+        "minecraft:snow_bricks"
       ]
     }
   },

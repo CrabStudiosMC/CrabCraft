@@ -50,7 +50,9 @@ export const players = pgTable("players", {
     .$defaultFn(() => Math.floor(Date.now() / 1000)),
   last_login_at: integer("last_login_at"),
   last_mc_login_at: integer("last_mc_login_at"),
-});
+}, (table) => [
+  index("players_uuid_key_idx").on(sql`lower(replace(${table.minecraft_uuid}, '-', ''))`),
+]);
 
 // ── applications ────────────────────────────────────────────────
 export const applications = pgTable(
@@ -284,13 +286,45 @@ export const blockGradientShares = pgTable("block_gradient_shares", {
 // `players` or `player_alts`.
 export const mcLoginHistory = pgTable("mc_login_history", {
   minecraft_uuid: text("minecraft_uuid").primaryKey(),
+  minecraft_username: text("minecraft_username"),
+  last_ip: text("last_ip"),
   first_seen_at: integer("first_seen_at")
     .notNull()
     .$defaultFn(() => Math.floor(Date.now() / 1000)),
   last_seen_at: integer("last_seen_at")
     .notNull()
     .$defaultFn(() => Math.floor(Date.now() / 1000)),
-});
+}, (table) => [
+  index("mc_login_username_idx").on(sql`lower(${table.minecraft_username})`),
+]);
+
+// Velocity writes canonical, dashed UUIDs. All punishment times are Unix seconds.
+export const punishments = pgTable(
+  "punishments",
+  {
+    id: serial("id").primaryKey(),
+    minecraft_uuid: text("minecraft_uuid").notNull(),
+    minecraft_username: text("minecraft_username").notNull(),
+    type: text("type").notNull(),
+    reason: text("reason").notNull(),
+    staff: text("staff").notNull(),
+    created_at: bigint("created_at", { mode: "number" }).notNull(),
+    expires_at: bigint("expires_at", { mode: "number" }),
+    ip_address: text("ip_address"),
+    ban_uuids: text("ban_uuids").array(),
+    pending_warning: boolean("pending_warning").notNull().default(false),
+    removed_by: text("removed_by"),
+    removed_at: bigint("removed_at", { mode: "number" }),
+    removal_reason: text("removal_reason"),
+  },
+  (table) => [
+    check("punishments_type_check", sql`${table.type} IN ('ban', 'mute', 'warning', 'kick')`),
+    index("punishments_ban_uuids_idx").using("gin", table.ban_uuids),
+    index("punishments_history_idx").on(table.minecraft_uuid, table.created_at, table.id),
+    index("punishments_active_idx").on(table.expires_at, table.minecraft_uuid)
+      .where(sql`${table.removed_at} IS NULL AND ${table.type} IN ('ban', 'mute')`),
+  ],
+);
 
 // ── player_settings ────────────────────────────────────────────
 // Canonical per-player Minecraft settings written by the Velocity proxy.
@@ -503,6 +537,7 @@ export const playerAlts = pgTable(
   },
   (table) => [
     index("palt_discord_idx").on(table.discord_id),
+    index("palt_uuid_key_idx").on(sql`lower(replace(${table.minecraft_uuid}, '-', ''))`),
   ],
 );
 

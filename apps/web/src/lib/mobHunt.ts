@@ -212,4 +212,12 @@ export const MOB_HUNT_PUZZLES: readonly MobHuntPuzzle[] = [
     "Nearby sprinting players, undead mobs, or hostile riders can make it roll into a defensive ball.",
     "This small savanna animal supplies the material used to craft wolf armour.",
   ]),
+  mobPuzzle("Frostbite", [
+    "This mob is classified as hostile.",
+    "Its combat includes a ranged attack.",
+    "Its hitbox is at least one block tall but under two blocks.",
+    "It can walk across brittle ice without cracking it.",
+    "It applies Freezing in melee and turns into a zombie after too long underwater.",
+    "This undead inhabitant of ice caves throws ice balls at distant targets.",
+  ]),
 ];

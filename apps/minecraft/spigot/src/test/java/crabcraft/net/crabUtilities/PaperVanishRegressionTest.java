@@ -5,7 +5,9 @@ import com.destroystokyo.paper.network.StatusClient;
 import crabcraft.net.crabUtilities.vanish.VanishBridgeProtocol;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Server;
+import org.bukkit.advancement.Advancement;
 import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerAdvancementDoneEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.metadata.FixedMetadataValue;
@@ -27,13 +29,35 @@ import java.util.logging.Logger;
 
 public final class PaperVanishRegressionTest {
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws ReflectiveOperationException {
         pendingUntilAcknowledged();
         moderatorsAndPermissionChanges();
         independentPluginVisibilityClaims();
         joiningViewersAndMetadataOwnership();
         staleAndInvalidMessages();
         pingCountAndPlayerPreview();
+        advancementAnnouncements();
+    }
+
+    private static void advancementAnnouncements() {
+        Fixture fixture = new Fixture();
+        FakePlayer target = fixture.player("Target");
+        Advancement advancement = proxy(Advancement.class,
+                (instance, method, args) -> defaultValue(method.getReturnType()));
+        Component message = Component.text("Target has made the advancement [What Goes Around Comes Around]");
+        var pending = new PlayerAdvancementDoneEvent(target.player, advancement, message);
+        fixture.manager.onAdvancement(pending);
+        check(pending.message() == null, "advancement revealed a pending player");
+
+        fixture.receive(target, VanishBridgeProtocol.status(1, true));
+        var hidden = new PlayerAdvancementDoneEvent(target.player, advancement, message);
+        fixture.manager.onAdvancement(hidden);
+        check(hidden.message() == null, "advancement revealed a vanished player");
+
+        fixture.receive(target, VanishBridgeProtocol.status(2, false));
+        var visible = new PlayerAdvancementDoneEvent(target.player, advancement, message);
+        fixture.manager.onAdvancement(visible);
+        check(visible.message() == message, "visible player's advancement message was changed");
     }
 
     private static void pendingUntilAcknowledged() {
@@ -176,20 +200,24 @@ public final class PaperVanishRegressionTest {
                 "ignored messages updated visibility, notified consumers or sent an acknowledgement");
     }
 
-    private static void pingCountAndPlayerPreview() {
+    private static void pingCountAndPlayerPreview() throws ReflectiveOperationException {
         Fixture fixture = new Fixture();
         FakePlayer visible = fixture.player("Visible");
         FakePlayer vanished = fixture.player("Vanished");
         FakePlayer pending = fixture.player("Pending");
         fixture.receive(visible, VanishBridgeProtocol.status(1, false));
         fixture.receive(vanished, VanishBridgeProtocol.status(1, true));
-        TestPing ping = new TestPing(fixture.online);
+        var ping = testPing(fixture.online);
         for (Player player : fixture.online) {
             ping.getListedPlayers().add(new PaperServerListPingEvent.ListedPlayerInfo(
                     player.getName(), player.getUniqueId()));
         }
         ping.getListedPlayers().add(new PaperServerListPingEvent.ListedPlayerInfo("Unknown", UUID.randomUUID()));
         fixture.manager.onPing(ping);
+        if (PaperServerListPingEvent.class.getConstructors()[0].getParameterCount() == 8) {
+            check("support.example.org".equals(PaperServerListPingEvent.class.getMethod("getContact").invoke(ping)),
+                    "vanish filtering changed server contact details");
+        }
         check(ping.getNumPlayers() == 1, "ping player count included vanished or pending players");
         check(ping.getListedPlayers().equals(List.of(new PaperServerListPingEvent.ListedPlayerInfo(
                         visible.name, visible.id))),
@@ -292,13 +320,15 @@ public final class PaperVanishRegressionTest {
         }
     }
 
-    private static final class TestPing extends PaperServerListPingEvent {
-        TestPing(List<Player> players) {
-            super(proxy(StatusClient.class, (instance, method, args) ->
-                            method.getName().equals("getAddress") ? new InetSocketAddress("127.0.0.1", 25565)
-                                    : defaultValue(method.getReturnType())),
-                    Component.empty(), players.size(), 100, "Test", 0, null);
-        }
+    private static PaperServerListPingEvent testPing(List<Player> players) throws ReflectiveOperationException {
+        var client = proxy(StatusClient.class, (instance, method, args) ->
+                (method.getName().equals("getAddress") || method.getName().equals("getSocketAddress"))
+                        ? new InetSocketAddress("127.0.0.1", 25565)
+                        : defaultValue(method.getReturnType()));
+        // Paper 26.4 added the trailing server contact details.
+        var constructor = PaperServerListPingEvent.class.getConstructors()[0];
+        Object[] args = {client, Component.empty(), players.size(), 100, "Test", 0, null, "support.example.org"};
+        return (PaperServerListPingEvent) constructor.newInstance(java.util.Arrays.copyOf(args, constructor.getParameterCount()));
     }
 
     private static <T> T proxy(Class<T> type, java.lang.reflect.InvocationHandler handler) {

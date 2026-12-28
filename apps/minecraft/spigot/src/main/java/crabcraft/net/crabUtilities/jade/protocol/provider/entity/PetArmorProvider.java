@@ -11,7 +11,7 @@ import crabcraft.net.crabUtilities.jade.protocol.JadeProtocol;
 import crabcraft.net.crabUtilities.jade.protocol.accessor.EntityAccessor;
 import crabcraft.net.crabUtilities.jade.protocol.provider.StreamServerDataProvider;
 
-public enum PetArmorProvider implements StreamServerDataProvider<EntityAccessor, ItemStack> {
+public enum PetArmorProvider implements StreamServerDataProvider.NativeRegistry<EntityAccessor, ItemStack> {
     INSTANCE;
 
     private static final Identifier MC_PET_ARMOR = JadeProtocol.mc_id("pet_armor");
