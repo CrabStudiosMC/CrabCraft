@@ -29,7 +29,13 @@ tweaks:
       minimum: 8
       maximum: 16
 
-  # Crafting and trading
+  # Crafting and processing
+  recipes:
+    expanded-blasting: true
+    woodcutting: true
+    log-stripping: true
+    re-dye-glass: true
+
   cauldron:
     concrete:
       enabled: false
@@ -39,6 +45,7 @@ tweaks:
   unlock-all-recipes:
     enabled: false
 
+  # Trading
   shared-villager-discounts:
     enabled: false
     radius: 100.0

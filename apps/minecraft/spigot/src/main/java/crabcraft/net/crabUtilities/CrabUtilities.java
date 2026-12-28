@@ -190,12 +190,9 @@ public final class CrabUtilities extends JavaPlugin {
         Bukkit.getPluginManager().registerEvents(new HarvestAwardTracker(), this);
         Bukkit.getPluginManager().registerEvents(new SlimeMapListener(), this);
 
-        // Unlock-all-recipes: unlock every recipe on join (and for anyone
-        // already online). Caches the recipe key set; the cache is rebuilt and
-        // re-applied on /crabutilities reload.
         this.unlockAllRecipesManager = new UnlockAllRecipesManager(this);
         Bukkit.getPluginManager().registerEvents(unlockAllRecipesManager, this);
-        unlockAllRecipesManager.start();
+        unlockAllRecipesManager.refresh();
 
         // Auto-updater
         this.updateService = new UpdateService(this);
@@ -526,7 +523,7 @@ public final class CrabUtilities extends JavaPlugin {
 
         if (unlockAllRecipesManager != null) {
             unlockAllRecipesManager.refresh();
-            messages.add("Recipe unlock cache rebuilt and re-applied to online players (if enabled).");
+            messages.add("Custom recipes and online recipe books refreshed.");
         }
 
         if (customNetherPortalListener != null) {
@@ -835,6 +832,7 @@ public final class CrabUtilities extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (unlockAllRecipesManager != null) unlockAllRecipesManager.shutdown();
         if (backendIdentity != null) backendIdentity.close();
         if (metrics != null) metrics.close();
         if (inventoryInspectionManager != null) {
