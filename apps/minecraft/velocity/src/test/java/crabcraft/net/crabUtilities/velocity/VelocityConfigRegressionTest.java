@@ -67,6 +67,9 @@ public final class VelocityConfigRegressionTest {
             var next = VelocityConfig.load(directory, NOPLogger.NOP_LOGGER);
             check(next.getRedisPort() == 6398 && next.getMetricsPort() == 9191,
                     "core defaults overrode user settings");
+            check(!defaults.includesMetricsFor("Limbo") && !next.includesMetricsFor("LIMBO")
+                    && next.includesMetricsFor("Limbo-SMP") && next.includesMetricsFor("Lobby"),
+                    "fresh and upgraded configs should exclude only Limbo from metrics");
             check(next.getStaffChatFormat().equals("<aqua><sender> <message>")
                     && next.getMsgPlayerNotFound().equals("Offline")
                     && next.getDiscordSwapFormat().equals("{username} moved")
@@ -96,6 +99,15 @@ public final class VelocityConfigRegressionTest {
             var restored = VelocityConfig.load(directory, NOPLogger.NOP_LOGGER);
             check(restored.getStaffChatFormat().equals(defaults.getStaffChatFormat())
                     && restored.getRedisPort() == 6398, "replacing a missing file reset other files");
+
+            Path core = directory.resolve("config.yml");
+            Files.writeString(core, "metrics: {excluded-servers: [' Lobby ', Stage]}");
+            var filtered = VelocityConfig.load(directory, NOPLogger.NOP_LOGGER);
+            check(!filtered.includesMetricsFor("lobby") && !filtered.includesMetricsFor("STAGE")
+                    && filtered.includesMetricsFor("Limbo"), "custom metrics exclusions must replace defaults");
+            Files.writeString(core, "metrics: {excluded-servers: []}");
+            check(VelocityConfig.load(directory, NOPLogger.NOP_LOGGER).includesMetricsFor("Limbo"),
+                    "empty metrics exclusions must allow every backend");
         } finally {
             try (var files = Files.walk(directory)) {
                 for (Path path : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);

@@ -19,6 +19,8 @@ api:
 metrics:
   bind: "127.0.0.1"
   port: 0
+  # Skip these Velocity backend names when collecting metrics (case-insensitive).
+  excluded-servers: [Limbo]
 
 # Plugin updates
 auto-update:

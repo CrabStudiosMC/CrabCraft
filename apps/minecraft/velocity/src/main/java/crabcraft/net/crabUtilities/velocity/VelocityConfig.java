@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 
 /** All files are read before publishing a new configuration to the proxy. */
@@ -34,6 +35,7 @@ public final class VelocityConfig {
     private final int apiPort;
     private final String metricsBind;
     private final int metricsPort;
+    private final Set<String> metricsExcludedServers;
     private final boolean publicChatEnabled;
     private final String publicChatStream;
     private final int publicChatReplayMessages;
@@ -144,6 +146,8 @@ public final class VelocityConfig {
         apiPort = core.node("api", "port").getInt(8080);
         metricsBind = core.node("metrics", "bind").getString("127.0.0.1");
         metricsPort = core.node("metrics", "port").getInt(0);
+        metricsExcludedServers = Set.copyOf(strings(core.node("metrics", "excluded-servers"),
+                name -> name.strip().toLowerCase(Locale.ROOT)));
 
         ConfigurationNode publicChat = chat.node("public-chat");
         publicChatEnabled = publicChat.node("enabled").getBoolean(false);
@@ -201,6 +205,9 @@ public final class VelocityConfig {
     public float getMsgIncomingSoundPitch() { return msgIncomingSoundPitch; }
     public String getMetricsBind() { return metricsBind; }
     public int getMetricsPort() { return metricsPort; }
+    boolean includesMetricsFor(String server) {
+        return !metricsExcludedServers.contains(server.toLowerCase(Locale.ROOT));
+    }
     public int getApiPort() { return apiPort; }
     public boolean isPublicChatEnabled() { return publicChatEnabled; }
     public String getPublicChatStream() { return publicChatStream; }

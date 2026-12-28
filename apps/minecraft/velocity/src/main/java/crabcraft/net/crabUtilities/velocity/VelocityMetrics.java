@@ -59,7 +59,7 @@ public final class VelocityMetrics implements AutoCloseable {
         http.createContext("/metrics", feed);
         http.start();
         proxy.getEventManager().register(plugin, this);
-        workers.scheduleWithFixedDelay(this::refresh, 0, 5, TimeUnit.SECONDS);
+        workers.scheduleWithFixedDelay(() -> refresh(config), 0, 5, TimeUnit.SECONDS);
         workers.scheduleWithFixedDelay(this::probeDatabase, 0, 30, TimeUnit.SECONDS);
     }
 
@@ -90,10 +90,11 @@ public final class VelocityMetrics implements AutoCloseable {
         if (event.getCommandSource() instanceof Player) commands.increment();
     }
 
-    private void refresh() {
+    private void refresh(VelocityConfig config) {
         try {
             var out = new MetricsFeed.Samples("proxy", "proxy");
-            var servers = proxy.getAllServers().stream().map(s -> s.getServerInfo().getName()).toList();
+            var servers = proxy.getAllServers().stream().map(s -> s.getServerInfo().getName())
+                    .filter(config::includesMetricsFor).toList();
             String[] keys = servers.stream().map(BackendSnapshot::key).toArray(String[]::new);
             List<String> values = null;
             long start = System.nanoTime();
