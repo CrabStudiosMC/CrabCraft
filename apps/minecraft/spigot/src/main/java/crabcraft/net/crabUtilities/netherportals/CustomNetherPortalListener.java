@@ -284,7 +284,7 @@ public class CustomNetherPortalListener implements Listener {
             final Location vanillaDestination,
             final Entity entity
     ) {
-        final @Nullable Block portalSeed = this.findNearestPortalBlock(vanillaDestination);
+        final @Nullable Block portalSeed = findNearestPortalBlock(vanillaDestination);
         if (portalSeed == null) {
             return Optional.empty();
         }
@@ -304,13 +304,23 @@ public class CustomNetherPortalListener implements Listener {
                 });
     }
 
-    private @Nullable Block findNearestPortalBlock(final Location destination) {
+    static @Nullable Block findNearestPortalBlock(final Location destination) {
         final World world = destination.getWorld();
         final int originX = destination.getBlockX();
         final int originY = destination.getBlockY();
         final int originZ = destination.getBlockZ();
         final int minY = Math.max(world.getMinHeight(), originY - DESTINATION_PORTAL_SEARCH_RADIUS);
         final int maxY = Math.min(world.getMaxHeight() - 1, originY + DESTINATION_PORTAL_SEARCH_RADIUS);
+        // The exit usually lies in the nearest portal block. Compare horizontal centres
+        // and the floor of each block, favouring the lower coordinate on exact ties.
+        final int nearestX = (int) Math.ceil(destination.getX()) - 1;
+        final int nearestY = (int) Math.ceil(destination.getY() - 0.5);
+        final int nearestZ = (int) Math.ceil(destination.getZ()) - 1;
+        if (nearestY >= minY && nearestY <= maxY) {
+            final Block nearest = world.getBlockAt(nearestX, nearestY, nearestZ);
+            if (CustomPortalRegistry.axisOf(nearest) != null) return nearest;
+        }
+
         Block closest = null;
         double closestDistance = Double.MAX_VALUE;
 
@@ -319,16 +329,14 @@ public class CustomNetherPortalListener implements Listener {
             for (int y = minY; y <= maxY; y++) {
                 for (int z = originZ - DESTINATION_PORTAL_SEARCH_RADIUS;
                      z <= originZ + DESTINATION_PORTAL_SEARCH_RADIUS; z++) {
-                    final Block candidate = world.getBlockAt(x, y, z);
-                    if (CustomPortalRegistry.axisOf(candidate) == null) {
-                        continue;
-                    }
-
+                    if (x == nearestX && y == nearestY && z == nearestZ) continue;
                     final double deltaX = x + 0.5 - destination.getX();
                     final double deltaY = y - destination.getY();
                     final double deltaZ = z + 0.5 - destination.getZ();
                     final double distance = deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ;
-                    if (distance < closestDistance) {
+                    if (distance >= closestDistance) continue;
+                    final Block candidate = world.getBlockAt(x, y, z);
+                    if (CustomPortalRegistry.axisOf(candidate) != null) {
                         closest = candidate;
                         closestDistance = distance;
                     }

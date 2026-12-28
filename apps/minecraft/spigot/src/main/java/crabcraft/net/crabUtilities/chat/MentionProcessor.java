@@ -39,6 +39,8 @@ public class MentionProcessor {
     private final String prefix;
     private final Function<String, Component> highlight;
     private final Predicate<Player> isVanished;
+    private AliasIndex aliases;
+    private Pattern pattern;
 
     public MentionProcessor(boolean enabled, String prefix, Function<String, Component> highlight,
                             Predicate<Player> isVanished) {
@@ -67,6 +69,11 @@ public class MentionProcessor {
         }
     }
 
+    void invalidate() {
+        aliases = null;
+        pattern = null;
+    }
+
     /**
      * Builds the message component and the mention set. When mentions are
      * disabled the supplied component is returned unchanged.
@@ -74,14 +81,16 @@ public class MentionProcessor {
     public Result process(Component input, UUID senderUuid) {
         if (prefixPattern == null || !hasPrefix(input)) return new Result(input, Set.of());
 
-        AliasIndex aliases = aliasIndex(Bukkit.getOnlinePlayers().stream()
-                .filter(isVanished.negate()).toList());
-        if (aliases.aliases().isEmpty()) return new Result(input, Set.of());
+        if (aliases == null) {
+            aliases = aliasIndex(Bukkit.getOnlinePlayers().stream()
+                    .filter(isVanished.negate()).toList());
+            if (!aliases.aliases().isEmpty()) pattern = mentionPattern(prefix, aliases.aliases());
+        }
+        if (pattern == null) return new Result(input, Set.of());
 
         Set<UUID> mentioned = new HashSet<>();
-        Pattern mentionPattern = mentionPattern(prefix, aliases.aliases());
         Component message = input.replaceText(config -> config
-                .match(mentionPattern)
+                .match(pattern)
                 .replacement((match, builder) -> {
                     String token = match.group();   // includes the prefix, e.g. "@Steve"
                     String name = match.group(1);

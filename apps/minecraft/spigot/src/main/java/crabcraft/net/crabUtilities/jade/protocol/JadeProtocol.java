@@ -60,7 +60,6 @@ import crabcraft.net.crabUtilities.jade.protocol.provider.entity.PetArmorProvide
 import crabcraft.net.crabUtilities.jade.protocol.provider.entity.StatusEffectsProvider;
 import crabcraft.net.crabUtilities.jade.protocol.provider.entity.WaxedProvider;
 import crabcraft.net.crabUtilities.jade.protocol.provider.entity.ZombieVillagerProvider;
-import crabcraft.net.crabUtilities.jade.protocol.util.CommonUtil;
 import crabcraft.net.crabUtilities.jade.protocol.util.HierarchyLookup;
 import crabcraft.net.crabUtilities.jade.protocol.util.LootTableMineableCollector;
 import crabcraft.net.crabUtilities.jade.protocol.util.PairHierarchyLookup;
@@ -269,12 +268,7 @@ public class JadeProtocol {
             CompoundTag tag = createResponseTag(identity, payload.data().data());
 
             try {
-                Entity requested = CommonUtil.wrapPartEntityParent(
-                        CommonUtil.getPartEntity(player.level().getEntity(requestedId), payload.data().partIndex()));
-                if (!isValidEntityTarget(player, requested)) {
-                    return;
-                }
-
+                // The accessor resolves the requested part to its parent and memoises the lookup.
                 EntityAccessor accessor = payload.data().unpack(player);
                 Entity entity = accessor.getEntity();
                 if (!isValidEntityTarget(player, entity)) {

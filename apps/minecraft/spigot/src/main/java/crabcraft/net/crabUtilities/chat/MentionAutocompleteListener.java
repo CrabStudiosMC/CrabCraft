@@ -1,15 +1,16 @@
 package crabcraft.net.crabUtilities.chat;
 
 import crabcraft.net.crabUtilities.CrabUtilities;
-import crabcraft.net.crabUtilities.PlayerVisibility;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -21,8 +22,7 @@ public class MentionAutocompleteListener implements Listener {
 
     private final CrabUtilities plugin;
     private final Map<UUID, Set<String>> sentCompletions = new HashMap<>();
-    private boolean joinRefreshPending;
-    private boolean quitRefreshPending;
+    private boolean refreshPending;
 
     public MentionAutocompleteListener(CrabUtilities plugin) {
         this.plugin = plugin;
@@ -30,43 +30,43 @@ public class MentionAutocompleteListener implements Listener {
 
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
-        if (joinRefreshPending) return;
-        joinRefreshPending = true;
-        Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            joinRefreshPending = false;
-            refreshAll();
-        }, 20L);
+        plugin.refreshMentionAutocomplete();
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerQuit(PlayerQuitEvent event) {
         sentCompletions.remove(event.getPlayer().getUniqueId());
-        if (quitRefreshPending) return;
-        quitRefreshPending = true;
+        plugin.refreshMentionAutocomplete();
+    }
+
+    // Join, quit, nickname and visibility changes can all arrive in the same tick.
+    public void queueRefresh() {
+        if (refreshPending) return;
+        refreshPending = true;
         Bukkit.getScheduler().runTask(plugin, () -> {
-            quitRefreshPending = false;
+            refreshPending = false;
             refreshAll();
         });
     }
 
     public void refreshAll() {
-        if (!Bukkit.isPrimaryThread()) {
-            Bukkit.getScheduler().runTask(plugin, this::refreshAll);
-            return;
-        }
-
         String prefix = plugin.getConfig().getString("global-chat.mentions.prefix", "@");
         boolean enabled = plugin.getConfig().getBoolean("global-chat.mentions.enabled", true)
                 && prefix != null && !prefix.isEmpty();
-        var online = Bukkit.getOnlinePlayers();
-        // Most viewers see the same roster. Never share completions across different visibility sets.
-        Map<List<Player>, Set<String>> byRoster = new HashMap<>();
+        List<Player> online = List.copyOf(Bukkit.getOnlinePlayers());
+        // Only materialise a player list once per distinct visibility set in this snapshot.
+        Map<BitSet, Set<String>> byRoster = new HashMap<>();
         for (Player viewer : online) {
-            Set<String> completions = enabled
-                    ? byRoster.computeIfAbsent(PlayerVisibility.visibleTo(viewer, online),
-                            visible -> mentionCompletions(visible, prefix))
-                    : Set.of();
-            syncCompletions(viewer, completions);
+            if (!enabled) {
+                syncCompletions(viewer, Set.of());
+                continue;
+            }
+            BitSet visible = new BitSet(online.size());
+            for (int i = 0; i < online.size(); i++) {
+                if (viewer.canSee(online.get(i))) visible.set(i);
+            }
+            syncCompletions(viewer, byRoster.computeIfAbsent(visible, roster ->
+                    mentionCompletions(roster.stream().mapToObj(online::get).toList(), prefix)));
         }
     }
 

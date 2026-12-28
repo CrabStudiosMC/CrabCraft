@@ -45,8 +45,6 @@ public class GlobalChatService {
     private final CrabUtilities plugin;
 
     private final boolean enabled;
-    private final boolean gorkEnabled;
-    private final GorkManager gorkManager = new GorkManager();
     private final boolean publicChatEnabled;
     private final String publicChatStream;
     private final long publicChatMaxMessages;
@@ -65,7 +63,6 @@ public class GlobalChatService {
         this.plugin = plugin;
 
         this.enabled = plugin.getConfig().getBoolean("global-chat.enabled", false);
-        this.gorkEnabled = plugin.getConfig().getBoolean("global-chat.gork.enabled", true);
         this.publicChatEnabled = plugin.getConfig().getBoolean("public-chat.enabled", false);
         String configuredPublicChatStream = plugin.getConfig()
                 .getString("public-chat.stream", "crabcraft:public-chat");
@@ -110,8 +107,8 @@ public class GlobalChatService {
         return enabled;
     }
 
-    public boolean isGorkEnabled() {
-        return enabled && gorkEnabled;
+    public void invalidateMentions() {
+        mentionProcessor.invalidate();
     }
 
     /** Holds a rendered chat line and the local players it pinged. */
@@ -181,17 +178,6 @@ public class GlobalChatService {
             deliverLocally(rendered.line(), rendered.mentioned());
             publishPublicChat(senderUuid, username, rawMessage);
             publish(senderUuid, username, displayName, rawMessage);
-
-            if (isGorkEnabled()) {
-                String response = gorkManager.processMessage(rawMessage);
-                if (response != null) {
-                    Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                        Component responseLine = GorkManager.decorateMessage(response);
-                        deliverLocally(responseLine, Set.of());
-                        publishGork(responseLine);
-                    }, 20L);
-                }
-            }
         });
     }
 
@@ -236,23 +222,6 @@ public class GlobalChatService {
                 jedis.publish(CHANNEL, payload);
             } catch (Exception e) {
                 plugin.getLogger().warning("Global chat publish failed: " + e.getMessage());
-            }
-        });
-    }
-
-    private void publishGork(Component response) {
-        JedisPool pool = jedisPool;
-        if (stopped || pool == null || pool.isClosed()) return;
-        JsonObject envelope = new JsonObject();
-        envelope.addProperty("type", "gork");
-        envelope.addProperty("origin", serverId.toString());
-        envelope.addProperty("component", GsonComponentSerializer.gson().serialize(response));
-        String payload = envelope.toString();
-        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
-            try (Jedis jedis = pool.getResource()) {
-                jedis.publish(CHANNEL, payload);
-            } catch (Exception e) {
-                plugin.getLogger().warning("Gork response publish failed: " + e.getMessage());
             }
         });
     }
@@ -305,24 +274,9 @@ public class GlobalChatService {
         if (serverId.toString().equals(origin)) {
             return;
         }
-        if ("gork".equals(envelope.has("type") ? envelope.get("type").getAsString() : "")) {
-            if (!isGorkEnabled()) return;
-            String componentJson = envelope.has("component")
-                    ? envelope.get("component").getAsString() : "";
-            if (componentJson.isEmpty()) return;
-            Component response;
-            try {
-                response = GsonComponentSerializer.gson().deserialize(componentJson);
-            } catch (Exception e) {
-                plugin.getLogger().fine("Invalid Gork component received: " + e.getMessage());
-                return;
-            }
-            Component responseLine = response;
-            runOnMain(() -> deliverLocally(responseLine, Set.of()));
-            return;
-        }
-        String username = envelope.has("username") ? envelope.get("username").getAsString() : "";
-        String message = envelope.has("message") ? envelope.get("message").getAsString() : "";
+        if (!envelope.has("username") || !envelope.has("message")) return;
+        String username = envelope.get("username").getAsString();
+        String message = envelope.get("message").getAsString();
         String uuidStr = envelope.has("uuid") ? envelope.get("uuid").getAsString() : null;
         UUID parsedSenderUuid;
         try {

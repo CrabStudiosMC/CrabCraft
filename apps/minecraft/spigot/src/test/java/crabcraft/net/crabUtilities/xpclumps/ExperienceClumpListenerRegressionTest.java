@@ -35,6 +35,20 @@ final class ExperienceClumpListenerRegressionTest {
         check(destination.searches.get() == 1, "nearby entities were queried more than once");
         check(destination.lastRadius == 3D, "PVPClumps three-block search radius changed");
 
+        OrbStub stack = new OrbStub(3);
+        stack.count = 4;
+        ExperienceClumpListener.merge(destination.orb, stack.orb, -1);
+        check(!stack.removed.get() && destination.experience.get() == 12, "different pickup counts merged");
+        destination.count = 4;
+        ExperienceClumpListener.merge(destination.orb, stack.orb, 14);
+        check(!stack.removed.get() && destination.experience.get() == 12, "exceeded Paper's merge limit");
+        ExperienceClumpListener.merge(destination.orb, stack.orb, 15);
+        check(stack.removed.get() && destination.experience.get() == 15, "equal pickup counts did not merge");
+        OrbStub large = new OrbStub(Integer.MAX_VALUE);
+        large.count = 4;
+        ExperienceClumpListener.merge(destination.orb, large.orb, -1);
+        check(!large.removed.get() && destination.experience.get() == 15, "XP overflow removed an orb");
+
         String config;
         try (var input = ExperienceClumpListenerRegressionTest.class.getClassLoader()
                 .getResourceAsStream("modules/tweaks.yml")) {
@@ -52,11 +66,13 @@ final class ExperienceClumpListenerRegressionTest {
         private final ExperienceOrb orb;
         private List<Entity> nearby = List.of();
         private double lastRadius;
+        private int count = 1;
 
         private OrbStub(int experience) {
             this.experience = new AtomicInteger(experience);
             this.orb = proxy(ExperienceOrb.class, (proxy, method, args) -> switch (method.getName()) {
                 case "getExperience" -> this.experience.get();
+                case "getCount" -> count;
                 case "setExperience" -> {
                     this.experience.set((int) args[0]);
                     yield null;
