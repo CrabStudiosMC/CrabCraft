@@ -183,6 +183,7 @@ public class CrabUtilitiesVelocity {
             if (connectionListener != null) {
                 connectionListener.shutdown();
             }
+            UpdateService updates = updateService;
             stopRuntimeConsumers();
             if (vanishManager != null) {
                 vanishManager.shutdown();
@@ -193,6 +194,7 @@ public class CrabUtilitiesVelocity {
                 pgWriter.close();
                 pgWriter = null;
             }
+            if (updates != null) updates.installOnShutdown();
         }
         logger.info("CrabUtilities Velocity disabled.");
     }

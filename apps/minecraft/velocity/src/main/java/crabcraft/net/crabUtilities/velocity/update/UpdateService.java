@@ -8,8 +8,11 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.slf4j.Logger;
 
+import java.io.IOException;
+import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.security.CodeSource;
 import java.time.Duration;
 import java.time.Instant;
@@ -130,14 +133,11 @@ public class UpdateService {
             state.set(State.DOWNLOADING);
             UpdateDownloader dl = new UpdateDownloader(token, ua);
 
-            Path pluginsDir = resolvePluginsDir();
-            String liveFilename = resolveLiveJarFilename();
-            String stagedFilename = liveFilename + ".staged";
-            Path out = dl.download(info, pluginsDir, stagedFilename);
+            Path out = dl.download(info, liveJar());
 
             state.set(State.READY);
             String msg = "Staged " + info.tag() + " at " + out
-                    + "; stop the proxy, replace " + liveFilename + " with the .staged file, then start.";
+                    + ". It will be installed on graceful proxy shutdown and loaded on next start.";
             logger.info("Auto-update: {}", msg);
             if (reporter != null) reporter.accept(Component.text(msg, NamedTextColor.GREEN));
         } catch (UpdateExceptions.RateLimitedException e) {
@@ -160,21 +160,28 @@ public class UpdateService {
         }
     }
 
-    private Path resolvePluginsDir() {
-        Path dataDir = plugin.getDataDirectory();
-        Path parent = dataDir.getParent();
-        return parent != null ? parent : dataDir;
+    public void installOnShutdown() {
+        try {
+            SemVer installed = StagedUpdate.install(liveJar(), BuildInfo.VERSION);
+            if (installed != null) {
+                logger.info("Auto-update: installed {} for the next proxy start.", installed);
+            }
+        } catch (Exception e) {
+            logger.warn("Auto-update: could not install staged update. Continuing shutdown.", e);
+        }
     }
 
-    private String resolveLiveJarFilename() {
-        try {
-            CodeSource cs = plugin.getClass().getProtectionDomain().getCodeSource();
-            if (cs != null && cs.getLocation() != null) {
-                String path = Paths.get(cs.getLocation().toURI()).getFileName().toString();
-                if (path.endsWith(".jar")) return path;
-            }
-        } catch (Exception ignored) {
+    private Path liveJar() throws IOException, URISyntaxException {
+        CodeSource source = plugin.getClass().getProtectionDomain().getCodeSource();
+        if (source == null || source.getLocation() == null) {
+            throw new IllegalStateException("Cannot identify running plugin JAR");
         }
-        return "CrabUtilities-Velocity.jar";
+        Path jar = Path.of(source.getLocation().toURI());
+        if (!jar.getFileName().toString().endsWith(".jar")
+                || !Files.isRegularFile(jar, LinkOption.NOFOLLOW_LINKS)
+                || !Files.isSameFile(jar.getParent(), plugin.getDataDirectory().toAbsolutePath().getParent())) {
+            throw new IllegalStateException("Expected a regular JAR in the plugins directory: " + jar);
+        }
+        return jar;
     }
 }
