@@ -1,11 +1,15 @@
 package crabcraft.net.crabUtilities.velocity;
 
+import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.event.connection.PluginMessageEvent;
+import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.event.proxy.ProxyPingEvent;
 import com.velocitypowered.api.network.ProtocolVersion;
+import com.velocitypowered.api.plugin.PluginManager;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.ServerConnection;
+import com.velocitypowered.api.proxy.messages.ChannelRegistrar;
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import com.velocitypowered.api.proxy.server.ServerInfo;
@@ -41,6 +45,63 @@ final class VanishBridgeProtocolRegressionTest {
         guardsAutomaticVanishAndFailedSaves();
         blocksPrivateMessagesWhileVanished();
         checksSilentJoinHosts();
+        announcesFirstVisibleBackendAndLeave();
+        keepsUnacknowledgedAndVanishedLoginsPrivate();
+    }
+
+    private static void announcesFirstVisibleBackendAndLeave() throws IOException {
+        for (boolean waitInLimbo : new boolean[]{false, true}) {
+            try (Harness h = new Harness()) {
+                ConnectionListener listener = h.listener();
+                var limbo = h.new Backend("limbo");
+                h.current = limbo;
+                listener.onServerPostConnect(new ServerPostConnectEvent(h.player, null));
+                if (waitInLimbo) {
+                    h.runDelayedTasks();
+                    // Even a repeated READY without a matching status must stay private.
+                    h.message(limbo, VanishBridgeProtocol.ready());
+                }
+                check(h.notices.isEmpty() && h.discord.isEmpty(), "Limbo exposed an unconfirmed player");
+
+                h.current = h.second;
+                listener.onServerPostConnect(new ServerPostConnectEvent(h.player, limbo.server));
+                h.message(limbo, limbo.lastPayload());
+                check(h.notices.isEmpty() && h.discord.isEmpty(), "stale Limbo ACK caused a join");
+                if (waitInLimbo) h.runDelayedTasks();
+                h.message(h.second, h.second.lastPayload());
+                h.message(h.second, h.second.lastPayload());
+                check(h.notices.size() == 1 && h.discord.equals(List.of("Moderator joined the game")),
+                        "first visible server must announce one join instead of a swap");
+
+                if (!waitInLimbo) {
+                    h.current = h.first;
+                    listener.onServerPostConnect(new ServerPostConnectEvent(h.player, h.second.server));
+                    h.message(h.first, h.first.lastPayload());
+                    check(h.discord.getLast().equals("Moderator swapped to the survival server"),
+                            "a later transfer did not announce a swap");
+                }
+                var disconnect = new DisconnectEvent(h.player, DisconnectEvent.LoginStatus.SUCCESSFUL_LOGIN);
+                listener.onDisconnect(disconnect);
+                listener.onDisconnect(disconnect);
+                int expected = waitInLimbo ? 2 : 3;
+                check(h.notices.size() == expected && h.discord.size() == expected
+                                && h.discord.getLast().equals("Moderator left the game"),
+                        "missing or duplicate leave after Limbo");
+            }
+        }
+    }
+
+    private static void keepsUnacknowledgedAndVanishedLoginsPrivate() throws IOException {
+        for (boolean vanished : new boolean[]{false, true}) {
+            try (Harness h = new Harness()) {
+                ConnectionListener listener = h.listener();
+                if (vanished) check(h.manager.setVanished(h.player, true), "vanish failed");
+                listener.onServerPostConnect(new ServerPostConnectEvent(h.player, null));
+                if (vanished) h.message(h.first, h.first.lastPayload());
+                listener.onDisconnect(new DisconnectEvent(h.player, DisconnectEvent.LoginStatus.SUCCESSFUL_LOGIN));
+                check(h.notices.isEmpty() && h.discord.isEmpty(), "hidden login produced a public message");
+            }
+        }
     }
 
     private static void blocksPrivateMessagesWhileVanished() throws IOException {
@@ -295,6 +356,8 @@ final class VanishBridgeProtocolRegressionTest {
         private final UUID playerId = UUID.randomUUID();
         private final Set<String> permissions = new HashSet<>();
         private final List<Boolean> completions = new ArrayList<>();
+        private final List<String> discord = new ArrayList<>();
+        private final List<Runnable> delayedTasks = new ArrayList<>();
         private final List<Component> notices = new ArrayList<>();
         private final Player player;
         private final CrabUtilitiesVelocity plugin;
@@ -308,6 +371,7 @@ final class VanishBridgeProtocolRegressionTest {
             player = stub(Player.class, (proxy, method, args) -> switch (method.getName()) {
                 case "getUniqueId" -> playerId;
                 case "getUsername" -> "Moderator";
+                case "isActive" -> online;
                 case "sendMessage" -> { notices.add((Component) args[0]); yield null; }
                 case "getCurrentServer" -> Optional.ofNullable(current).map(backend -> backend.connection);
                 case "hasPermission" -> permissions.contains(args[0]);
@@ -322,7 +386,8 @@ final class VanishBridgeProtocolRegressionTest {
                 boolean[] delayed = {false};
                 return stub(Scheduler.TaskBuilder.class, (builder, builderMethod, builderArgs) -> {
                     if (builderMethod.getName().equals("schedule")) {
-                        if (!delayed[0]) task.run();
+                        if (delayed[0]) delayedTasks.add(task);
+                        else task.run();
                         return stub(ScheduledTask.class, (ignored, ignoredMethod, ignoredArgs) -> null);
                     }
                     if (builderMethod.getName().equals("delay") || builderMethod.getName().equals("repeat")) {
@@ -334,12 +399,36 @@ final class VanishBridgeProtocolRegressionTest {
             });
             ProxyServer proxyServer = stub(ProxyServer.class, (proxy, method, args) -> switch (method.getName()) {
                 case "getScheduler" -> scheduler;
+                case "getPluginManager" -> stub(PluginManager.class, (p, m, a) -> false);
+                case "getChannelRegistrar" -> stub(ChannelRegistrar.class, (p, m, a) -> null);
                 case "getAllPlayers" -> online ? List.of(player) : List.of();
                 case "getPlayer" -> online && playerId.equals(args[0]) ? Optional.of(player) : Optional.empty();
                 default -> throw new UnsupportedOperationException(method.getName());
             });
             plugin = new CrabUtilitiesVelocity(proxyServer, stub(Logger.class, (proxy, method, args) -> null), directory);
             manager = new VanishManager(plugin);
+        }
+
+        private void runDelayedTasks() {
+            var tasks = List.copyOf(delayedTasks);
+            delayedTasks.clear();
+            tasks.forEach(Runnable::run);
+        }
+
+        private ConnectionListener listener() throws IOException {
+            var config = VelocityConfig.load(directory, plugin.getLogger());
+            var nicknames = new NicknameCache();
+            nicknames.setNickname(playerId, "");
+            var webhook = new DiscordWebhook("", plugin.getLogger()) {
+                @Override public void send(String message) { discord.add(message); }
+            };
+            return new ConnectionListener(new CrabUtilitiesVelocity(plugin.getServer(), plugin.getLogger(), directory) {
+                @Override public VanishManager getVanishManager() { return manager; }
+                @Override public VelocityConfig getConfig() { return config; }
+                @Override public NicknameCache getNicknameCache() { return nicknames; }
+                @Override public DiscordWebhook getDiscordWebhook() { return webhook; }
+                @Override public boolean runDatabaseTask(String name, Runnable task) { return false; }
+            });
         }
 
         private void begin(Backend backend) {

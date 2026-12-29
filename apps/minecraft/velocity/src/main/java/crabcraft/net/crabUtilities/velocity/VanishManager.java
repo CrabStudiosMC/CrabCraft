@@ -34,7 +34,6 @@ public final class VanishManager {
     public static final String PERMISSION = "crabutilities.vanish";
     private static final MinecraftChannelIdentifier CHANNEL =
             MinecraftChannelIdentifier.from(VanishBridgeProtocol.CHANNEL);
-    private static final Duration SESSION_TIMEOUT = Duration.ofSeconds(2);
 
     private final CrabUtilitiesVelocity plugin;
     private final Set<UUID> vanishedPlayers = ConcurrentHashMap.newKeySet();
@@ -114,16 +113,9 @@ public final class VanishManager {
         UUID playerId = player.getUniqueId();
         Session session = new Session(connection, revision.incrementAndGet(), isVanished(player), false);
         sessions.put(playerId, session);
-        PendingSession pending = new PendingSession(connection, completion);
-        pendingSessions.put(playerId, pending);
+        // Login bookkeeping runs independently. Keep the callback until ACK, transfer or disconnect.
+        pendingSessions.put(playerId, new PendingSession(connection, completion));
         sendState(session);
-
-        // Private join processing may continue after a timeout; public surfaces stay hidden until ACK.
-        plugin.getServer().getScheduler().buildTask(plugin, () -> {
-            if (pendingSessions.remove(playerId, pending) && isCurrent(player, connection)) {
-                completion.accept(false);
-            }
-        }).delay(SESSION_TIMEOUT).schedule();
     }
 
     public boolean isVisible(Player player) {
