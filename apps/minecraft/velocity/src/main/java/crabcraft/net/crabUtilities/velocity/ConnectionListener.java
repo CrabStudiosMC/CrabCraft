@@ -40,9 +40,19 @@ public class ConnectionListener {
     private static final MinecraftChannelIdentifier CLIENT_PROTOCOL =
             MinecraftChannelIdentifier.from("crabcraft:client_protocol");
 
+    // A proxy login can span multiple backend sessions before the first visible ACK.
+    private static final class Login {
+        final CompletableFuture<Boolean> ready;
+        boolean announced;
+
+        Login(CompletableFuture<Boolean> ready) {
+            this.ready = ready;
+        }
+    }
+
     private final CrabUtilitiesVelocity plugin;
     private final LuckPermsAltGroups altGroups;
-    private final Set<UUID> announcedPlayers = ConcurrentHashMap.newKeySet();
+    private final Map<Player, Login> logins = new ConcurrentHashMap<>();
     private final Set<UUID> silentJoinPlayers = ConcurrentHashMap.newKeySet();
     private final Set<UUID> nicknameSeeds = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<UUID, byte[]> jadeHandshakes = new ConcurrentHashMap<>();
@@ -165,24 +175,42 @@ public class ConnectionListener {
 
         if (previousServer == null) {
             var firstJoin = new CompletableFuture<Boolean>();
+            logins.put(player, new Login(firstJoin.thenCombine(nicknameReady(player), (first, ignored) -> first)));
+            boolean recordPlayer = !isIgnored(currentServerName);
             if (!plugin.runDatabaseTask("login-history", () -> {
                 firstJoin.complete(plugin.getPgWriter().recordMcLogin(player.getUniqueId().toString(),
                         player.getUsername(), player.getRemoteAddress().getAddress().getHostAddress()));
                 plugin.getModeration().deliverWarnings(player);
+                // Limbo may never ACK, or its callback may be replaced by a fast transfer.
+                if (recordPlayer && player.isActive()) recordJoin(player);
             })) firstJoin.complete(false);
-            // Do not expose a connection until this backend acknowledges the
-            // authoritative proxy state for its current session.
-            plugin.getVanishManager().beginSession(player, currentServer,
-                    visible -> firstJoin.thenAccept(first -> handleInitialJoin(player, currentServerName, visible, first)));
-            return;
         }
 
-        String previousServerName = previousServer.getServerInfo().getName();
+        Login login = logins.get(player);
         plugin.getVanishManager().beginSession(player, currentServer, visible -> {
-            if (visible) {
-                broadcastSwap(player, previousServerName, currentServerName);
-            }
+            if (!visible || login == null || silentJoinPlayers.contains(player.getUniqueId())) return;
+            login.ready.thenAccept(first ->
+                    announceConnection(login, player, currentConnection, previousServer, first));
         });
+    }
+
+    private void announceConnection(Login login, Player player, ServerConnection connection,
+                                    RegisteredServer previousServer, boolean firstJoin) {
+        String current = connection.getServer().getServerInfo().getName();
+        synchronized (login) {
+            // Login history and nickname loading can finish after another hop or disconnect.
+            if (logins.get(player) != login || !player.isActive()
+                    || player.getCurrentServer().orElse(null) != connection
+                    || !plugin.getVanishManager().isVisible(player) || isIgnored(current)) return;
+            if (previousServer != null && isIgnored(previousServer.getServerInfo().getName())) return;
+
+            if (!login.announced) {
+                broadcastJoin(player, firstJoin);
+                login.announced = true;
+            } else if (previousServer != null) {
+                broadcastSwap(player, current);
+            }
+        }
     }
 
     @Subscribe(order = PostOrder.EARLY)
@@ -196,8 +224,11 @@ public class ConnectionListener {
             settingsService.onDisconnect(player.getUniqueId());
         }
 
-        boolean publiclyVisible = plugin.getVanishManager().isVisible(player);
-        if (!announcedPlayers.remove(player.getUniqueId()) || !publiclyVisible) return;
+        Login login = logins.remove(player);
+        if (login == null) return;
+        synchronized (login) {
+            if (!login.announced || !plugin.getVanishManager().isVisible(player)) return;
+        }
 
         RegisteredServer lastServer = player.getCurrentServer()
                 .map(conn -> conn.getServer())
@@ -217,6 +248,7 @@ public class ConnectionListener {
     }
 
     public void shutdown() {
+        logins.clear();
         jadeHandshakes.clear();
         nicknameSeeds.clear();
         silentJoinPlayers.clear();
@@ -238,37 +270,16 @@ public class ConnectionListener {
         return ByteBuffer.allocate(Integer.BYTES).putInt(protocol).array();
     }
 
-    private void handleInitialJoin(Player player, String serverName, boolean visible, boolean firstJoin) {
-        if (!player.isActive() || isIgnored(serverName)) return;
-
+    private CompletableFuture<Void> nicknameReady(Player player) {
         if (plugin.getNicknameCache().isLoaded(player.getUniqueId())) {
-            recordJoin(player, visible && !silentJoinPlayers.contains(player.getUniqueId()), firstJoin);
-            return;
+            return CompletableFuture.completedFuture(null);
         }
-
         CompletableFuture<Void> pending = plugin.getPendingJoinManager().register(player.getUniqueId());
         ensureNicknameSeed(player);
-        pending.orTimeout(2, TimeUnit.SECONDS)
-                .whenComplete((result, throwable) -> plugin.getServer().getScheduler()
-                        .buildTask(plugin, () -> recordJoin(
-                                player,
-                                visible && !silentJoinPlayers.contains(player.getUniqueId()), firstJoin))
-                        .schedule());
+        return pending.completeOnTimeout(null, 2, TimeUnit.SECONDS);
     }
 
-    private void broadcastSwap(Player player, String previousServerName, String currentServerName) {
-        if (!player.isActive()
-                || !plugin.getVanishManager().isVisible(player)
-                || isIgnored(currentServerName)
-                || isIgnored(previousServerName)) {
-            return;
-        }
-
-        String actualServer = player.getCurrentServer()
-                .map(connection -> connection.getServer().getServerInfo().getName())
-                .orElse(null);
-        if (!currentServerName.equals(actualServer)) return;
-
+    private void broadcastSwap(Player player, String currentServerName) {
         Component displayName = getDisplayName(player);
         Component message = MINI_MESSAGE.deserialize(
                 "<yellow><name> swapped to the <server> server</yellow>",
@@ -282,45 +293,36 @@ public class ConnectionListener {
         plugin.getDiscordWebhook().send(discordMsg);
     }
 
-    private void recordJoin(Player player, boolean announce, boolean firstJoin) {
-        if (!player.isActive()) return;
+    private void broadcastJoin(Player player, boolean firstJoin) {
+        Component displayName = getDisplayName(player);
+        String inGameFormat = firstJoin
+                ? plugin.getConfig().getFirstJoinFormat()
+                : "<yellow><name> joined the game</yellow>";
+        Component message = MINI_MESSAGE.deserialize(inGameFormat,
+                Placeholder.component("name", displayName),
+                Placeholder.unparsed("username", player.getUsername())
+        );
+        broadcast(message);
 
-        final UUID playerId = player.getUniqueId();
-        final String playerUuid = playerId.toString();
-        final String playerName = player.getUsername();
-        plugin.runDatabaseTask("join-broadcast", () -> {
-            if (!player.isActive()) return;
+        String discordFormat = firstJoin
+                ? plugin.getConfig().getDiscordFirstJoinFormat()
+                : plugin.getConfig().getDiscordJoinFormat();
+        String discordMsg = formatDiscord(discordFormat, player, null);
+        plugin.getDiscordWebhook().send(discordMsg);
+    }
 
-            if (announce
-                    && plugin.getVanishManager().isVisible(player)
-                    && announcedPlayers.add(playerId)) {
-                Component displayName = getDisplayName(player);
-                String inGameFormat = firstJoin
-                        ? plugin.getConfig().getFirstJoinFormat()
-                        : "<yellow><name> joined the game</yellow>";
-                Component message = MINI_MESSAGE.deserialize(inGameFormat,
-                        Placeholder.component("name", displayName),
-                        Placeholder.unparsed("username", player.getUsername())
-                );
-                broadcast(message);
-
-                String discordFormat = firstJoin
-                        ? plugin.getConfig().getDiscordFirstJoinFormat()
-                        : plugin.getConfig().getDiscordJoinFormat();
-                String discordMsg = formatDiscord(discordFormat, player, null);
-                plugin.getDiscordWebhook().send(discordMsg);
-            }
-
-            // Update player info in PostgreSQL (also sets last_mc_login_at).
-            boolean leaderboardReactivated = plugin.getPgWriter()
-                    .upsertPlayer(playerUuid, playerName);
-            if (leaderboardReactivated && plugin.getAwardDbWriter() != null) {
-                plugin.getAwardDbWriter().recomputeAllMedals();
-                plugin.getLogger().info(
-                        "Restored leaderboard eligibility after login for {}", playerName);
-            }
-            plugin.getPgWriter().upsertAltUsername(playerUuid, playerName);
-        });
+    private void recordJoin(Player player) {
+        String playerUuid = player.getUniqueId().toString();
+        String playerName = player.getUsername();
+        // Update player info in PostgreSQL (also sets last_mc_login_at).
+        boolean leaderboardReactivated = plugin.getPgWriter()
+                .upsertPlayer(playerUuid, playerName);
+        if (leaderboardReactivated && plugin.getAwardDbWriter() != null) {
+            plugin.getAwardDbWriter().recomputeAllMedals();
+            plugin.getLogger().info(
+                    "Restored leaderboard eligibility after login for {}", playerName);
+        }
+        plugin.getPgWriter().upsertAltUsername(playerUuid, playerName);
     }
 
     private Component getDisplayName(Player player) {
