@@ -100,6 +100,14 @@ final class TagDbIntegrationTest {
         check(managed.status() == Status.ROLE_MANAGED && !managed.changed()
                         && SECOND.equals(managed.snapshot().selectedTagId()),
                 "a staff command cleared a selection managed by a Discord role");
+        var promoted = restarted.grant(roleHolder, SECOND, "manual", actor, actor);
+        check(promoted.changed() && SECOND.equals(promoted.snapshot().selectedTagId()),
+                "a staff grant did not promote the equipped role tag in place");
+        check(!restarted.grant(roleHolder, SECOND, "manual", actor, actor).changed()
+                        && count(db, "player_tag_audit", roleHolder) == 2,
+                "repeat staff grant changed the promoted tag or its audit history");
+        check(restarted.revoke(roleHolder, SECOND, actor, actor).changed(),
+                "promoted tag was still managed by Discord");
     }
 
     private static void catalogueRefresh(HikariDataSource db, TagRepository repository) throws Exception {

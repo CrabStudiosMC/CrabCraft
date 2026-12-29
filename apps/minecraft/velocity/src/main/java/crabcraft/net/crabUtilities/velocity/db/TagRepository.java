@@ -152,18 +152,21 @@ public final class TagRepository {
             throws SQLException {
         return mutate(playerId, (connection, before) -> {
             if (definitionEnabled(connection, tagId) == null) return Status.UNKNOWN_TAG;
-            int inserted;
+            int changed;
             try (var statement = connection.prepareStatement("""
                     INSERT INTO player_tags (minecraft_uuid, tag_id, granted_at, source, granted_by)
-                    VALUES (?, ?, EXTRACT(EPOCH FROM NOW())::INTEGER, ?, ?) ON CONFLICT DO NOTHING
+                    VALUES (?, ?, EXTRACT(EPOCH FROM NOW())::INTEGER, ?, ?)
+                    ON CONFLICT (minecraft_uuid, tag_id) DO UPDATE
+                    SET granted_at = EXCLUDED.granted_at, source = EXCLUDED.source, granted_by = EXCLUDED.granted_by
+                    WHERE player_tags.source = 'discord-role' AND EXCLUDED.source <> 'discord-role'
                     """)) {
                 statement.setString(1, playerId.toString());
                 statement.setString(2, tagId);
                 statement.setString(3, source);
                 statement.setString(4, actor);
-                inserted = statement.executeUpdate();
+                changed = statement.executeUpdate();
             }
-            if (inserted != 0) {
+            if (changed != 0) {
                 audit(connection, playerId, tagId, "grant", actor, source, reason);
                 incrementRevision(connection, playerId);
             }

@@ -139,6 +139,20 @@ describe.skipIf(!url)("Website tag administration in disposable PostgreSQL schem
     expect((await getTagPlayerDetails(uuid, database)).tags).toHaveLength(0);
   });
 
+  test("a staff grant makes an equipped role tag permanent exactly once", async () => {
+    const { role, uuid, definition, sync } = await roleFixture();
+    await sync([role]);
+    await database.update(schema.playerTagState).set({ selected_tag_id: definition.id });
+    const grant = { minecraftUuid: uuid, tagId: definition.id, actor: "discord:" + role, reason: crypto.randomUUID() };
+    expect(await grantPlayerTag(grant, database)).toBe(true);
+    expect(await grantPlayerTag(grant, database)).toBe(false);
+    expect((await sync([])).changed).toEqual([]);
+    const player = await getTagPlayerDetails(uuid, database);
+    expect(player.selected_tag_id).toBe(definition.id);
+    expect(player.tags).toMatchObject([{ source: "website-admin", granted_by: grant.actor }]);
+    expect(player.history).toHaveLength(2);
+  });
+
   test("role loss preserves staff grants and event awards earned while holding a role", async () => {
     const { role, uuid, definition, sync } = await roleFixture();
     const manual = { ...definition, id: crypto.randomUUID() };

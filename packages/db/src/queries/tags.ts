@@ -45,17 +45,16 @@ export async function grantTagInTransaction(tx: TagTransaction, grant: TagGrant)
     .where(eq(cosmeticTags.id, grant.tagId));
   if (!definition) throw new Error(`Unknown cosmetic tag: ${grant.tagId}`);
 
-  const inserted = await tx.insert(playerTags).values({
-    minecraft_uuid: minecraftUuid, tag_id: grant.tagId, granted_at: grant.grantedAt,
-    source: grant.source, granted_by: grant.actor,
-  }).onConflictDoNothing().returning({ id: playerTags.tag_id });
-  const ownershipChanged = inserted.length > 0;
-  // An earned award supersedes temporary access without disturbing the equipped icon.
-  if (!ownershipChanged && grant.sourceKey) {
-    await tx.update(playerTags).set({ source: grant.source, granted_by: grant.actor, granted_at: grant.grantedAt })
-      .where(and(eq(playerTags.minecraft_uuid, minecraftUuid), eq(playerTags.tag_id, grant.tagId),
-        eq(playerTags.source, "discord-role")));
-  }
+  // Staff grants and earned awards make temporary access permanent without changing the equipped tag.
+  const details = { source: grant.source, granted_by: grant.actor, granted_at: grant.grantedAt };
+  const changed = await tx.insert(playerTags).values({
+    minecraft_uuid: minecraftUuid, tag_id: grant.tagId, ...details,
+  }).onConflictDoUpdate({
+    target: [playerTags.minecraft_uuid, playerTags.tag_id],
+    set: details,
+    setWhere: sql`${playerTags.source} = 'discord-role' AND excluded.source <> 'discord-role'`,
+  }).returning({ id: playerTags.tag_id });
+  const ownershipChanged = changed.length > 0;
   // An automatic source is consumed even when another source already unlocked it.
   if (ownershipChanged || grant.sourceKey) {
     await tx.insert(playerTagAudit).values({

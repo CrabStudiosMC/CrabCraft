@@ -14,8 +14,8 @@ export default function TagsTab({ tags, roles, glyphs, players, player, search, 
   search?: string;
   error?: string;
 }) {
-  const ownedIds = new Set(player?.tags.map((tag) => tag.id));
-  const availableTags = tags.filter((tag) => tag.enabled && !ownedIds.has(tag.id));
+  const permanentIds = new Set(player?.tags.filter((tag) => tag.source !== "discord-role").map((tag) => tag.id));
+  const availableTags = tags.filter((tag) => tag.enabled && !permanentIds.has(tag.id));
   const selected = player?.tags.find((tag) => tag.id === player.selected_tag_id);
   const roleOptions = roles?.map(({ name, id }) => ({ id, label: `${name} · ${id}` })) ?? null;
   const glyphIds = [...new Set(glyphs.flatMap((server) => server.glyph_ids))].sort();
@@ -137,7 +137,7 @@ export default function TagsTab({ tags, roles, glyphs, players, player, search, 
             <div className="space-y-3 border-t border-[var(--line)] pt-4">
               <h4 className="font-semibold">Grant a tag manually</h4>
               <p className="text-xs opacity-70">Manual grants stay unlocked even if the player loses the Discord role.</p>
-              {availableTags.length > 0 ? <TagOwnershipForm mode="grant" minecraftUuid={player.minecraft_uuid} tags={availableTags.map(({ id, name }) => ({ id, name }))} /> : <p className="text-sm opacity-60">No enabled, unowned tags are available to grant.</p>}
+              {availableTags.length > 0 ? <TagOwnershipForm mode="grant" minecraftUuid={player.minecraft_uuid} tags={availableTags.map(({ id, name }) => ({ id, name }))} /> : <p className="text-sm opacity-60">No enabled tags are available to grant.</p>}
             </div>
             <div className="space-y-3 border-t border-[var(--line)] pt-4">
               <h4 className="font-semibold">Recent award history</h4>
