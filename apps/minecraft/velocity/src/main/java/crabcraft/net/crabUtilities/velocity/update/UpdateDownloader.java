@@ -7,10 +7,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -18,7 +16,7 @@ import java.time.Duration;
 
 public class UpdateDownloader {
 
-    private static final long MAX_UPDATE_BYTES = 128L * 1024 * 1024;
+    static final long MAX_UPDATE_BYTES = 128L * 1024 * 1024;
     private static final int MAX_CHECKSUM_BYTES = 64 * 1024;
 
     private final HttpClient http;
@@ -34,12 +32,8 @@ public class UpdateDownloader {
         this.userAgent = userAgent;
     }
 
-    public Path download(ReleaseInfo info, Path targetDir, String targetFilename)
+    public Path download(ReleaseInfo info, Path liveJar)
             throws IOException, InterruptedException {
-
-        Files.createDirectories(targetDir);
-        Path target = targetDir.resolve(targetFilename);
-        Path part = targetDir.resolve("." + targetFilename + ".part");
 
         if (info.checksumUrl() == null || info.checksumUrl().isBlank()) {
             throw new IOException("Release is missing SHA256SUMS.txt");
@@ -59,6 +53,7 @@ public class UpdateDownloader {
             throw new IOException("SHA-256 not available", e);
         }
 
+        Path part = Files.createTempFile(liveJar.getParent(), ".crabutilities-", ".part");
         try {
             HttpRequest.Builder b = HttpRequest.newBuilder()
                     .uri(URI.create(info.jarUrl()))
@@ -106,13 +101,7 @@ public class UpdateDownloader {
                                 + ": expected " + expected + ", got " + actual);
             }
 
-            try {
-                Files.move(part, target,
-                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(part, target, StandardCopyOption.REPLACE_EXISTING);
-            }
-            return target;
+            return StagedUpdate.publish(liveJar, part, info.version(), actual);
         } finally {
             try {
                 Files.deleteIfExists(part);

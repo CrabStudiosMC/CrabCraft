@@ -90,6 +90,8 @@ login-streaks:
   required-play-minutes: 10
 
 auto-update:
+  # Verified downloads install on graceful proxy shutdown, never on plugin reload.
+  # Keep the .staged and .staged.sha256 files together until restart.
   enabled: true
   check-interval-hours: 6
   include-prereleases: false
