@@ -610,10 +610,7 @@ public final class CrabUtilities extends JavaPlugin {
     private void startPlayerSettings() {
         this.playerSettingsService = new PlayerSettingsService(this);
         this.tagService = new PaperTagService(this);
-        this.tagsDialog = new TagsDialog(tagService, player -> {
-            if (playerSettingsService.isLoaded(player.getUniqueId())) settingsDialog.open(player);
-            else player.sendMessage(CrabMessages.muted("Your settings are still loading, try again in a moment."));
-        });
+        this.tagsDialog = new TagsDialog(tagService);
         this.phantomManager = new PhantomManager(this, playerSettingsService);
         this.locatorBarManager = new LocatorBarManager(this, playerSettingsService);
         this.coordinateHudManager = new CoordinateHudManager(this, playerSettingsService);

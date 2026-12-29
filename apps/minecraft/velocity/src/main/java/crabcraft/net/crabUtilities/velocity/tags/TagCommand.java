@@ -70,7 +70,9 @@ public final class TagCommand {
         if (service == null) { unavailable(source); return 0; }
         String actor = source instanceof Player player ? player.getUniqueId().toString() : "console";
         service.mutate(playerId.get(), tagId, grant, actor, reason.strip(), result -> {
-            if (result.status() != Status.OK) {
+            if (result.status() == Status.ROLE_MANAGED) {
+                error(source, "Remove the linked role in Discord to revoke this tag.");
+            } else if (result.status() != Status.OK) {
                 error(source, "Tag operation rejected: " + result.status().name().toLowerCase(java.util.Locale.ROOT) + ".");
             } else {
                 String outcome = result.changed() ? (grant ? "Granted" : "Revoked")

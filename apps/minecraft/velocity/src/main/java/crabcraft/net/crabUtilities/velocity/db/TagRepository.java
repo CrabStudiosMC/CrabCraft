@@ -31,6 +31,18 @@ public final class TagRepository {
             )
             """,
             """
+            ALTER TABLE cosmetic_tags
+                ADD COLUMN IF NOT EXISTS discord_role_id TEXT,
+                ADD COLUMN IF NOT EXISTS role_permanent BOOLEAN NOT NULL DEFAULT FALSE
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS tag_glyph_catalogues (
+                backend TEXT PRIMARY KEY,
+                glyph_ids JSONB NOT NULL,
+                updated_at INTEGER NOT NULL
+            )
+            """,
+            """
             CREATE TABLE IF NOT EXISTS player_tags (
                 minecraft_uuid TEXT NOT NULL,
                 tag_id TEXT NOT NULL,
@@ -163,6 +175,15 @@ public final class TagRepository {
         return mutate(playerId, (connection, before) -> {
             if (definitionEnabled(connection, tagId) == null) return Status.UNKNOWN_TAG;
             if (before.ownedTags().stream().noneMatch(tag -> tag.id().equals(tagId))) return Status.OK;
+            try (var statement = connection.prepareStatement("""
+                    SELECT source FROM player_tags WHERE minecraft_uuid = ? AND tag_id = ?
+                    """)) {
+                statement.setString(1, playerId.toString());
+                statement.setString(2, tagId);
+                try (var rows = statement.executeQuery()) {
+                    if (rows.next() && "discord-role".equals(rows.getString(1))) return Status.ROLE_MANAGED;
+                }
+            }
             // Clear before deletion: the composite ownership FK deliberately uses NO ACTION.
             try (var statement = connection.prepareStatement("""
                     UPDATE player_tag_state SET selected_tag_id = NULL

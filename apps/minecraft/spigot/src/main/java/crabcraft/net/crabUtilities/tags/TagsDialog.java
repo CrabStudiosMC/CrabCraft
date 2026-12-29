@@ -1,14 +1,19 @@
 package crabcraft.net.crabUtilities.tags;
 
 import crabcraft.net.crabUtilities.CrabMessages;
+import crabcraft.net.crabUtilities.settings.SettingsDialog;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.ActionButton;
 import io.papermc.paper.registry.data.dialog.DialogBase;
 import io.papermc.paper.registry.data.dialog.action.DialogAction;
 import io.papermc.paper.registry.data.dialog.body.DialogBody;
 import io.papermc.paper.registry.data.dialog.type.DialogType;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickCallback;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -22,21 +27,29 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.function.Consumer;
 
 /** One acknowledged, immediately applied picker shared by all tag entry points. */
 @SuppressWarnings("UnstableApiUsage")
 public final class TagsDialog implements Listener {
 
     private static final int PAGE_SIZE = 8;
+    private static final Sound PING = Sound.sound(Key.key("minecraft:block.note_block.pling"),
+            Sound.Source.MASTER, 0.25f, 1.6f);
+
     private final PaperTagService service;
-    private final Consumer<Player> settings;
     private final Map<UUID, Long> generations = new HashMap<>();
     private long nextGeneration;
 
-    public TagsDialog(PaperTagService service, Consumer<Player> settings) {
+    public TagsDialog(PaperTagService service) {
         this.service = service;
-        this.settings = settings;
+    }
+
+    public Component settingsLabel(UUID playerId) {
+        TagCache.Entry entry = service.cache().get(playerId);
+        TagDefinition saved = entry == null ? null : entry.snapshot().selectedTag();
+        Component icon = saved != null && saved.enabled() ? entry.icons().get(saved.id()) : null;
+        Component label = Component.text("Tags", NamedTextColor.WHITE);
+        return icon == null ? label : Component.empty().append(icon).append(Component.space()).append(label);
     }
 
     public void open(Player player) {
@@ -45,13 +58,12 @@ public final class TagsDialog implements Listener {
                 player.sendMessage(CrabMessages.muted("Your tag is still saving, please wait a moment."));
                 return;
             }
-            long generation = begin(player);
-            showDialog(player, generation, List.of(DialogBody.plainMessage(CrabMessages.muted("Loading your tags…"))),
-                    List.of(back(player, generation)));
+            // Keep Settings active until the reply so Done can still cancel navigation.
+            long generation = generations.computeIfAbsent(player.getUniqueId(), ignored -> ++nextGeneration);
             service.query(player, response -> {
                 if (!current(player, generation)) return;
                 if (response.status() == TagBridgeProtocol.Status.OK && response.snapshot() != null) {
-                    show(player, 0);
+                    show(player, -1);
                 } else {
                     dismiss(player);
                     player.closeDialog();
@@ -61,8 +73,7 @@ public final class TagsDialog implements Listener {
         });
     }
 
-    /** Other local menus invalidate callbacks that could otherwise reopen this picker. */
-    public void dismiss(Player player) {
+    private void dismiss(Player player) {
         generations.remove(player.getUniqueId());
     }
 
@@ -82,46 +93,61 @@ public final class TagsDialog implements Listener {
         List<TagDefinition> tags = snapshot.ownedTags().stream().filter(TagDefinition::enabled)
                 .sorted(Comparator.comparingInt(TagDefinition::sortOrder)
                         .thenComparing(TagDefinition::name).thenComparing(TagDefinition::id)).toList();
+        TagDefinition saved = snapshot.selectedTag();
         int pages = Math.max(1, (tags.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        // Open on the equipped tag, then stay on the page the player is browsing.
+        if (requestedPage < 0 && saved != null && saved.enabled()) requestedPage = tags.indexOf(saved) / PAGE_SIZE;
         int page = Math.max(0, Math.min(requestedPage, pages - 1));
         long generation = begin(player);
-        List<ActionButton> actions = new ArrayList<>();
-        actions.add(action(player, generation, selected(CrabMessages.text("No tag"), snapshot.selectedTagId() == null),
-                CrabMessages.text("Hide your tag without losing any unlocks."),
-                () -> select(player, null, snapshot.revision(), page)));
-        int end = Math.min(tags.size(), (page + 1) * PAGE_SIZE);
-        for (TagDefinition tag : tags.subList(page * PAGE_SIZE, end)) {
+        int start = page * PAGE_SIZE;
+        int end = Math.min(tags.size(), start + PAGE_SIZE);
+        int choices = 1 + end - start + (page > 0 ? 1 : 0) + (page + 1 < pages ? 1 : 0);
+        int columns = choices % 2 == 0 ? 2 : 1;
+        int width = columns == 2 ? 144 : 290;
+        List<ActionButton> buttons = new ArrayList<>();
+        buttons.add(choice(player, generation, width, tagLabel("No tag", null, saved == null),
+                CrabMessages.text("Hide your icon in TAB and keep your unlocks."),
+                () -> select(player, generation, null, snapshot, page)));
+        for (TagDefinition tag : tags.subList(start, end)) {
             Component icon = entry.icons().get(tag.id());
-            Component label = icon == null ? Component.empty() : icon.append(Component.space());
-            label = label.append(CrabMessages.text(tag.name()));
-            Component tooltip = CrabMessages.text(tag.description());
-            if (icon == null) tooltip = tooltip.append(Component.newline())
-                    .append(CrabMessages.muted("The icon is unavailable on this server."));
-            actions.add(action(player, generation, selected(label, Objects.equals(tag.id(), snapshot.selectedTagId())),
-                    tooltip, () -> select(player, tag.id(), snapshot.revision(), page)));
+            Component label = tagLabel(tag.name(), icon, tag.equals(saved));
+            Component tooltip = tag.description().isBlank() ? null : CrabMessages.text(tag.description());
+            if (icon == null) {
+                Component warning = CrabMessages.warning("You can equip this tag, but its icon won't appear on this server.");
+                tooltip = tooltip == null ? warning : tooltip.append(Component.newline()).append(warning);
+            }
+            buttons.add(choice(player, generation, width, label, tooltip,
+                    () -> select(player, generation, tag.id(), snapshot, page)));
         }
-        if (page > 0) actions.add(action(player, generation, CrabMessages.muted("Previous page"), null,
+        if (page > 0) buttons.add(choice(player, generation, width, CrabMessages.text("Previous page"), null,
                 () -> show(player, page - 1)));
-        if (page + 1 < pages) actions.add(action(player, generation, CrabMessages.muted("Next page"), null,
+        if (page + 1 < pages) buttons.add(choice(player, generation, width, CrabMessages.text("Next page"), null,
                 () -> show(player, page + 1)));
-        actions.add(back(player, generation));
+        buttons.add(ActionButton.create(Component.text("Back", NamedTextColor.WHITE),
+                CrabMessages.text("Back to settings"), 290, DialogAction.staticAction(ClickEvent.runCommand("/settings"))));
 
         List<DialogBody> body = new ArrayList<>();
-        body.add(DialogBody.plainMessage(CrabMessages.text("Choose one unlocked tag, or hide it. Changes save immediately.")));
-        if (tags.isEmpty()) body.add(DialogBody.plainMessage(CrabMessages.muted("You haven't unlocked any tags yet.")));
-        TagDefinition saved = snapshot.selectedTag();
-        if (saved != null && !saved.enabled()) body.add(DialogBody.plainMessage(CrabMessages.muted(
-                "Your selected tag, " + saved.name() + ", is temporarily unavailable. It remains selected until you choose another option.")));
+        if (snapshot.ownedTags().isEmpty()) {
+            body.add(DialogBody.plainMessage(CrabMessages.muted("Earn tags through events and Discord roles.")));
+        } else if (tags.isEmpty() || (saved != null && !saved.enabled())) {
+            body.add(DialogBody.plainMessage(CrabMessages.muted("Some tags are temporarily unavailable.")));
+        }
         if (pages > 1) body.add(DialogBody.plainMessage(CrabMessages.muted("Page " + (page + 1) + " of " + pages)));
-        showDialog(player, generation, body, actions);
+        DialogBase base = DialogBase.builder(SettingsDialog.title(player))
+                .body(body).pause(false).canCloseWithEscape(true)
+                .afterAction(DialogBase.DialogAfterAction.NONE).build();
+        player.showDialog(Dialog.create(builder -> builder.empty().base(base)
+                .type(DialogType.multiAction(buttons, done(player, generation, 290), columns))));
     }
 
-    private void select(Player player, String tagId, long revision, int page) {
-        if (service.isSelecting(player.getUniqueId())) return;
-        long generation = begin(player);
-        showDialog(player, generation, List.of(DialogBody.plainMessage(CrabMessages.muted("Saving your tag…"))),
-                List.of(back(player, generation)));
-        service.select(player, tagId, revision, response -> {
+    private static Component tagLabel(String name, Component icon, boolean selected) {
+        Component label = selected ? CrabMessages.success(name) : Component.text(name, NamedTextColor.WHITE);
+        return icon == null ? label : Component.empty().append(icon).append(Component.space()).append(label);
+    }
+
+    private void select(Player player, long generation, String tagId, TagSnapshot snapshot, int page) {
+        if (service.isSelecting(player.getUniqueId()) || Objects.equals(tagId, snapshot.selectedTagId())) return;
+        service.select(player, tagId, snapshot.revision(), response -> {
             if (!current(player, generation)) return;
             if (response.timedOut()) {
                 dismiss(player);
@@ -131,7 +157,7 @@ public final class TagsDialog implements Listener {
             }
             switch (response.status()) {
                 case OK -> {
-                    player.sendMessage(CrabMessages.success(tagId == null ? "Tag hidden." : "Tag selected."));
+                    ping(player);
                     show(player, page);
                 }
                 case STALE_STATE -> {
@@ -151,33 +177,31 @@ public final class TagsDialog implements Listener {
         });
     }
 
-    private void showDialog(Player player, long generation, List<DialogBody> body, List<ActionButton> actions) {
-        DialogBase base = DialogBase.builder(CrabMessages.highlight("Tags"))
-                .body(body).pause(false).canCloseWithEscape(true)
-                .afterAction(DialogBase.DialogAfterAction.NONE).build();
-        player.showDialog(Dialog.create(builder -> builder.empty().base(base).type(DialogType.multiAction(actions,
-                action(player, generation, CrabMessages.muted("Close"), null, () -> {
+    public static void ping(Player player) {
+        player.playSound(PING, Sound.Emitter.self());
+    }
+
+    public ActionButton done(Player player, long generation, int width) {
+        return ActionButton.create(Component.text("Done", NamedTextColor.WHITE), null, width,
+                click(player, generation, () -> {
                     dismiss(player);
                     player.closeDialog();
-                }), 1))));
+                }));
     }
 
-    private ActionButton back(Player player, long generation) {
-        return action(player, generation, CrabMessages.highlight("Back to settings"), null, () -> {
-            dismiss(player);
-            player.closeDialog();
-            settings.accept(player);
-        });
+    private ActionButton choice(Player player, long generation, int width, Component label, Component tooltip, Runnable callback) {
+        return ActionButton.create(label, tooltip, width, click(player, generation, callback));
     }
 
-    private ActionButton action(Player player, long generation, Component label, Component tooltip, Runnable callback) {
-        return ActionButton.create(label, tooltip, 250, DialogAction.customClick((view, audience) ->
+    /** Settings and Tags share a menu lifetime so old buttons cannot replace a newer screen. */
+    public DialogAction click(Player player, long generation, Runnable callback) {
+        return DialogAction.customClick((view, audience) ->
                 service.runOnMain(() -> {
                     if (audience == player && current(player, generation)) callback.run();
-                }), ClickCallback.Options.builder().uses(1).build()));
+                }), ClickCallback.Options.builder().uses(1).build());
     }
 
-    private long begin(Player player) {
+    public long begin(Player player) {
         long generation = ++nextGeneration;
         generations.put(player.getUniqueId(), generation);
         return generation;
@@ -185,10 +209,6 @@ public final class TagsDialog implements Listener {
 
     private boolean current(Player player, long generation) {
         return player.isOnline() && Objects.equals(generations.get(player.getUniqueId()), generation);
-    }
-
-    private static Component selected(Component name, boolean selected) {
-        return selected ? name.append(CrabMessages.success("  [Selected]")) : name;
     }
 
     @EventHandler

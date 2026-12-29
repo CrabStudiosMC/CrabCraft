@@ -19,7 +19,7 @@ final class TagsDialogLifecycleRegressionTest {
                     case "isOnline" -> true;
                     default -> throw new AssertionError("Unexpected player access: " + method.getName());
                 });
-        TagsDialog dialog = new TagsDialog(null, ignored -> {});
+        TagsDialog dialog = new TagsDialog(null);
         Method begin = TagsDialog.class.getDeclaredMethod("begin", Player.class);
         Method current = TagsDialog.class.getDeclaredMethod("current", Player.class, long.class);
         begin.setAccessible(true);
@@ -30,7 +30,7 @@ final class TagsDialogLifecycleRegressionTest {
         check(!(boolean) current.invoke(dialog, player, first), "old menu callback can replace a newer menu");
         check((boolean) current.invoke(dialog, player, second), "new menu generation was lost");
         dialog.onCommand(new PlayerCommandPreprocessEvent(player, "/halloween", Set.of()));
-        check(!(boolean) current.invoke(dialog, player, second), "closed/back navigation can reopen after an acknowledgement");
+        check(!(boolean) current.invoke(dialog, player, second), "a superseded menu can reopen after an acknowledgement");
         long third = (long) begin.invoke(dialog, player);
         dialog.onQuit(new PlayerQuitEvent(player, (Component) null, PlayerQuitEvent.QuitReason.DISCONNECTED));
         check(!(boolean) current.invoke(dialog, player, third), "quit retained an active dialog callback");

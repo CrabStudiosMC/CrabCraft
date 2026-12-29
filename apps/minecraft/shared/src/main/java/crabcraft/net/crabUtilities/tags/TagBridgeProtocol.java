@@ -23,7 +23,7 @@ public final class TagBridgeProtocol {
     private TagBridgeProtocol() {}
 
     public enum Type { QUERY, SELECT, RESULT, STATE }
-    public enum Status { OK, NOT_OWNED, DISABLED, UNKNOWN_TAG, STALE_STATE, UNAVAILABLE }
+    public enum Status { OK, NOT_OWNED, DISABLED, UNKNOWN_TAG, STALE_STATE, UNAVAILABLE, ROLE_MANAGED }
 
     public record Packet(Type type, UUID requestId, UUID playerId, String selectedTagId,
                          long expectedRevision, Status status, TagSnapshot snapshot) {}

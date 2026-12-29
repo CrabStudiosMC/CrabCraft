@@ -8,7 +8,32 @@ import { Button } from "@/components/ui/button";
 const INITIAL_STATE: TagActionState = { status: "idle", message: "" };
 const INPUT_CLASS = "w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3 py-2 text-sm";
 
-export default function TagDefinitionForm({ tag }: { tag?: AdminTag }) {
+type GlyphCatalogue = { backend: string; glyph_ids: string[]; stale: boolean };
+
+export function GlyphAvailability({ catalogues, id }: { catalogues: GlyphCatalogue[]; id: string }) {
+  return catalogues.map(({ backend, glyph_ids, stale }) => {
+    const available = !stale && glyph_ids.includes(id);
+    return (
+      <span key={backend} className={`rounded-full px-2 py-0.5 text-xs ${available
+        ? "bg-green-500/15 text-green-700 dark:text-green-400"
+        : "bg-amber-500/15 text-amber-700 dark:text-amber-400"}`}>
+        {backend} · {stale ? "Out of date" : available ? "Available" : "Missing"}
+      </span>
+    );
+  });
+}
+
+export default function TagDefinitionForm({ tag, roles, catalogues }: {
+  tag?: AdminTag;
+  roles: { id: string; label: string }[] | null;
+  catalogues: GlyphCatalogue[];
+}) {
+  const initialMethod = tag && !tag.discord_role_id ? "manual" : tag?.role_permanent ? "permanent" : "active";
+  const [method, setMethod] = useState(initialMethod);
+  const [roleQuery, setRoleQuery] = useState(tag?.discord_role_id ?? "");
+  const role = roles?.find((option) => option.id === roleQuery);
+  const unchangedRole = tag && method === initialMethod && (method === "manual" || roleQuery === tag.discord_role_id);
+  const invalidRole = method !== "manual" && !unchangedRole && !role;
   const [values, setValues] = useState({
     id: tag?.id ?? "",
     name: tag?.name ?? "",
@@ -21,6 +46,8 @@ export default function TagDefinitionForm({ tag }: { tag?: AdminTag }) {
     const result = await saveTagAction(previous, formData);
     if (result.status === "success" && !tag) {
       setValues({ id: "", name: "", description: "", glyph_id: "", sort_order: "0", enabled: true });
+      setRoleQuery("");
+      setMethod("active");
     }
     return result;
   }, INITIAL_STATE);
@@ -28,7 +55,36 @@ export default function TagDefinitionForm({ tag }: { tag?: AdminTag }) {
   return (
     <form action={action} className="space-y-4">
       <input type="hidden" name="operation" value={tag ? "update" : "create"} />
+      {!unchangedRole && <input type="hidden" name="unlock_method" value={method} />}
+      {!unchangedRole && method !== "manual" && <input type="hidden" name="discord_role_id" value={role?.id ?? ""} />}
       <fieldset disabled={pending} className="space-y-4 disabled:opacity-60">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="space-y-1">
+            <span className="block text-xs font-medium opacity-70">Unlock method</span>
+            <select value={method} onChange={(event) => setMethod(event.target.value)} className={INPUT_CLASS}>
+              <option value="active">While holding a Discord role</option>
+              <option value="permanent">Permanent from a Discord role</option>
+              <option value="manual">Manual grants and events only</option>
+            </select>
+          </label>
+          {method !== "manual" && (
+            <label className="min-w-0 space-y-1">
+              <span className="block text-xs font-medium opacity-70">Discord role</span>
+              <input list="tag-roles" required autoComplete="off" placeholder="Search roles by name or ID" disabled={!roles}
+                value={role?.label ?? roleQuery} onChange={(event) => {
+                  const value = event.target.value;
+                  setRoleQuery(roles?.find((option) => option.label === value)?.id ?? value);
+                }} className={INPUT_CLASS} />
+              {roles && roleQuery && !role && <span className="block text-xs text-amber-700 dark:text-amber-400">
+                {unchangedRole ? "This saved role is missing from Discord." : "Select a role from the list."}
+              </span>}
+            </label>
+          )}
+        </div>
+        {method === "permanent" && <p className="text-xs opacity-70">Players keep this tag if they lose the role or you change the mapping.</p>}
+        {tag?.discord_role_id && !tag.role_permanent && !unchangedRole && !invalidRole && (
+          <p className="text-xs text-amber-700 dark:text-amber-400">Crabby will recheck current holders when you save. Players who no longer qualify lose role-based access. Manual and permanent unlocks stay with the player.</p>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="space-y-1">
             <span className="block text-xs font-medium opacity-70">Tag ID {tag ? "(permanent)" : "(lowercase, e.g. halloween-2026-pumpkin)"}</span>
@@ -40,7 +96,8 @@ export default function TagDefinitionForm({ tag }: { tag?: AdminTag }) {
           </label>
           <label className="space-y-1">
             <span className="block text-xs font-medium opacity-70">Nexo glyph ID</span>
-            <input name="glyph_id" required maxLength={128} pattern="[a-z0-9][a-z0-9_\-]*" placeholder="pumpkin" value={values.glyph_id} onChange={(event) => setValues({ ...values, glyph_id: event.target.value })} className={INPUT_CLASS} />
+            <input name="glyph_id" list="tag-glyphs" autoComplete="off" required maxLength={128} pattern="[a-z0-9][a-z0-9_\-]*" placeholder="Search glyphs or enter an ID" value={values.glyph_id} onChange={(event) => setValues({ ...values, glyph_id: event.target.value })} className={INPUT_CLASS} />
+            {values.glyph_id && <span className="flex flex-wrap gap-1.5 pt-1" aria-live="polite"><GlyphAvailability catalogues={catalogues} id={values.glyph_id} /></span>}
           </label>
           <label className="space-y-1">
             <span className="block text-xs font-medium opacity-70">Display order (lowest first)</span>
@@ -53,9 +110,9 @@ export default function TagDefinitionForm({ tag }: { tag?: AdminTag }) {
         </label>
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" name="enabled" checked={values.enabled} onChange={(event) => setValues({ ...values, enabled: event.target.checked })} className="mt-1 accent-orange-500" />
-          <span>Enabled <span className="block text-xs opacity-60">Disabled tags are hidden in-game. Existing unlocks are kept.</span></span>
+          <span>Enabled <span className="block text-xs opacity-60">Disabling hides this tag and pauses new Discord grants. Role-only tags still expire on role loss.</span></span>
         </label>
-        <Button type="submit" size="sm" disabled={pending}>{pending ? "Saving…" : tag ? "Save tag" : "Create tag"}</Button>
+        <Button type="submit" size="sm" disabled={pending || invalidRole}>{pending ? "Saving…" : tag ? "Save tag" : "Create tag"}</Button>
       </fieldset>
       <p aria-live="polite" role={state.status === "error" ? "alert" : "status"} className={`text-sm ${state.status === "error" ? "text-red-500" : "text-green-600 dark:text-green-400"}`}>
         {state.message}

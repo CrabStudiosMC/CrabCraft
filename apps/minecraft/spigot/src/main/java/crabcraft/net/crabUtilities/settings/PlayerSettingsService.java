@@ -28,6 +28,7 @@ public class PlayerSettingsService implements Listener {
     private final Plugin plugin;
 
     private static final class Session {
+        final String origin = UUID.randomUUID().toString();
         volatile PlayerSettings settings;
     }
 
@@ -78,6 +79,8 @@ public class PlayerSettingsService implements Listener {
             UUID uuid = UUID.fromString(obj.get("uuid").getAsString());
             Session session = sessions.get(uuid);
             if (session == null) return; // The broadcast also covers players on other backends.
+            // This session applied its own click immediately. Its echo may predate the next click.
+            if (obj.has("origin") && session.origin.equals(obj.get("origin").getAsString())) return;
             PlayerSettings settings = PlayerSettings.fromJson(obj);
             plugin.getServer().getScheduler().runTask(plugin, () -> apply(uuid, session, settings));
         } catch (Exception e) {
@@ -156,11 +159,6 @@ public class PlayerSettingsService implements Listener {
         update(uuid, current -> current.withCoordinateHud(value));
     }
 
-    /** Replaces every setting at once (used by the dialog, which submits them together). */
-    public void setAll(UUID uuid, PhantomMode mode, boolean mentionPings, boolean acceptMessages, boolean locatorBar, boolean bingoMessages, boolean coordinateHud) {
-        update(uuid, _ -> new PlayerSettings(mode, mentionPings, acceptMessages, locatorBar, bingoMessages, coordinateHud));
-    }
-
     private void update(UUID uuid, java.util.function.UnaryOperator<PlayerSettings> change) {
         Session session = sessions.get(uuid);
         if (session == null) return;
@@ -173,7 +171,7 @@ public class PlayerSettingsService implements Listener {
         PlayerSettings updated = change.apply(get(uuid));
         if (updated.equals(session.settings)) return;
         apply(uuid, session, updated);
-        persist(uuid, updated);
+        persist(uuid, session, updated);
     }
 
     @EventHandler
@@ -253,14 +251,15 @@ public class PlayerSettingsService implements Listener {
     /**
      * Publishes a change request to the proxy on an async task. The proxy owns
      * the canonical copy (Postgres) and the Redis hash; we only ask it to store
-     * the new value. The payload is the settings object plus the player's UUID.
+     * the new value. The origin identifies this session in the reply.
      */
-    private void persist(UUID uuid, PlayerSettings settings) {
+    private void persist(UUID uuid, Session session, PlayerSettings settings) {
         if (jedisPool == null) {
             return;
         }
         JsonObject envelope = settings.toJson();
         envelope.addProperty("uuid", uuid.toString());
+        envelope.addProperty("origin", session.origin);
         String payload = envelope.toString();
         plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
             // Re-read the pool on the worker thread: shutdown() (e.g. a reload)
@@ -269,10 +268,14 @@ public class PlayerSettingsService implements Listener {
             if (pool == null || pool.isClosed()) {
                 return;
             }
-            try (Jedis jedis = pool.getResource()) {
-                jedis.publish(SET_CHANNEL, payload);
-            } catch (Exception e) {
-                plugin.getLogger().warning("Failed to publish settings for " + uuid + ": " + e.getMessage());
+            // Only workers take this lock. A newer full snapshot supersedes a queued one.
+            synchronized (session) {
+                if (session.settings != settings) return;
+                try (Jedis jedis = pool.getResource()) {
+                    jedis.publish(SET_CHANNEL, payload);
+                } catch (Exception e) {
+                    plugin.getLogger().warning("Failed to publish settings for " + uuid + ": " + e.getMessage());
+                }
             }
         });
     }

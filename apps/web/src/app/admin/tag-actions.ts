@@ -27,6 +27,24 @@ function displayOrder(formData: FormData): number {
   return Number(value);
 }
 
+async function roleMapping(formData: FormData) {
+  // Unchanged mappings are omitted so metadata edits still work when Discord is unavailable.
+  if (!formData.has("unlock_method") && !formData.has("discord_role_id")) return {};
+  const method = text(formData, "unlock_method");
+  if (method === "manual") return { discord_role_id: null, role_permanent: false };
+  if (method !== "active" && method !== "permanent") {
+    throw new TagAdminError("INVALID_INPUT", "Choose how players unlock this tag.");
+  }
+  const id = text(formData, "discord_role_id");
+  const { getDiscordTagRoles } = await import("@/lib/discord");
+  const roles = await getDiscordTagRoles();
+  if (!roles) throw new TagAdminError("INVALID_INPUT", "Discord roles are unavailable. Try again shortly.");
+  if (!roles.some((role) => role.id === id)) {
+    throw new TagAdminError("INVALID_INPUT", "Choose a current role from the CrabCraft Discord server.");
+  }
+  return { discord_role_id: id, role_permanent: method === "permanent" };
+}
+
 function failure(error: unknown): TagActionState {
   if (error instanceof TagAdminError) return { status: "error", message: error.message };
   console.error("[admin tags] Tag update failed:", error);
@@ -44,13 +62,14 @@ export async function saveTagAction(_previous: TagActionState, formData: FormDat
       glyph_id: text(formData, "glyph_id"),
       sort_order: displayOrder(formData),
       enabled: formData.get("enabled") === "on",
+      ...await roleMapping(formData),
     };
     const operation = text(formData, "operation");
     if (operation === "create") await createTag(input);
     else if (operation === "update") await updateTag(input);
     else throw new TagAdminError("INVALID_INPUT", "Choose a valid tag operation.");
     revalidatePath("/admin");
-    return { status: "success", message: operation === "create" ? "Tag created. It is ready to grant once its Nexo glyph is deployed." : "Tag saved. Online players receive the update within 30 seconds." };
+    return { status: "success", message: operation === "create" ? "Tag created." : "Tag saved." };
   } catch (error) {
     return failure(error);
   }

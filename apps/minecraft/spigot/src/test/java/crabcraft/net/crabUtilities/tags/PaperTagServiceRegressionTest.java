@@ -1,6 +1,7 @@
 package crabcraft.net.crabUtilities.tags;
 
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.bukkit.entity.Player;
@@ -57,7 +58,8 @@ final class PaperTagServiceRegressionTest {
             case "getLogger" -> Logger.getAnonymousLogger();
             default -> null;
         });
-        PaperTagService service = new PaperTagService(plugin, glyph -> Component.text("ꔌ"));
+        String symbol = Character.toString(0xe000 + Math.floorMod(PLAYER_ID.hashCode(), 0x1900));
+        PaperTagService service = new PaperTagService(plugin, glyph -> Component.text(symbol, NamedTextColor.WHITE));
         online = player(PLAYER_ID);
         service.start();
         List<PaperTagService.Response> replies = new ArrayList<>();
@@ -93,7 +95,7 @@ final class PaperTagServiceRegressionTest {
                 "another request replaced an outstanding selection");
         deliver(service, online, select, PLAYER_ID, 2, PUMPKIN.id());
         check(replies.size() == 2 && !service.isSelecting(PLAYER_ID)
-                        && "<white><glyph:pumpkin></white>".equals(service.cache().placeholder(PLAYER_ID)),
+                        && ("<white>" + symbol + "</white>").equals(service.cache().placeholder(PLAYER_ID)),
                 "committed selection was not published");
 
         service.select(online, null, 2, replies::add);

@@ -8,6 +8,29 @@ interface DiscordGuildMember {
   user?: { id?: string };
 }
 
+export async function getDiscordTagRoles() {
+  const token = process.env.DISCORD_BOT_TOKEN;
+  if (!token) return null;
+
+  try {
+    const response = await fetch(`https://discord.com/api/v10/guilds/${CRABCRAFT_GUILD_ID}/roles`, {
+      headers: { Authorization: `Bot ${token}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) throw new Error(`Discord roles request failed with ${response.status}`);
+
+    const roles = (await response.json()) as { id: string; name: string }[];
+    return roles
+      .filter((role) => role.id !== CRABCRAFT_GUILD_ID)
+      .map(({ id, name }) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  } catch (error) {
+    console.error("Unable to list Discord roles for tags", error);
+    return null;
+  }
+}
+
 async function fetchCurrentSeasonWhitelistedPlayerCount(): Promise<number> {
   const token = process.env.DISCORD_BOT_TOKEN;
   if (!token) throw new Error("DISCORD_BOT_TOKEN is not configured");

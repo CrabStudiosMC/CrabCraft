@@ -1,12 +1,16 @@
 package crabcraft.net.crabUtilities.velocity;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.velocitypowered.api.scheduler.ScheduledTask;
 import crabcraft.net.crabUtilities.velocity.db.PlayerSettingsRepository;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.JedisPool;
 import redis.clients.jedis.JedisPubSub;
 
+import java.time.Duration;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -39,6 +43,9 @@ public class PlayerSettingsService {
     private final VelocityConfig config;
 
     private final ConcurrentHashMap<UUID, JsonObject> cache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, String> pendingSaves = new ConcurrentHashMap<>();
+    private final Set<UUID> saving = ConcurrentHashMap.newKeySet();
+    private ScheduledTask saveTask;
 
     private volatile JedisPool jedisPool;
     private volatile JedisPubSub pubSub;
@@ -57,22 +64,27 @@ public class PlayerSettingsService {
         // for concurrent login seeds and change broadcasts.
         this.jedisPool = RedisPools.create(config, 4);
         startSubscriber();
+        saveTask = plugin.getServer().getScheduler().buildTask(plugin, this::flushChanges)
+                .repeat(Duration.ofMillis(500)).schedule();
         plugin.getLogger().info("Player settings service started (Postgres-backed; Redis cache/transport).");
     }
 
     /** Loads a player's settings from Postgres on login and seeds the cache + Redis. */
     public void onLogin(UUID uuid) {
         plugin.runDatabaseTask("settings-load", () -> {
-            JsonObject settings = parseOrEmpty(repository.load(uuid.toString()));
-            cache.put(uuid, settings);
+            // A quick reconnect can race the previous session's final write.
+            String pending = pendingSaves.get(uuid);
+            JsonObject settings = parseOrEmpty(pending != null ? pending : repository.load(uuid.toString()));
+            if (cache.putIfAbsent(uuid, settings) != null) return;
             // Seed the hash AND broadcast, so a backend whose join HGET races
             // ahead of this load still converges via the update subscription.
-            persistToRedis(uuid, settings, true);
+            persistToRedis(uuid, settings, null);
         });
     }
 
     public void onDisconnect(UUID uuid) {
         cache.remove(uuid);
+        flush(uuid);
     }
 
     /** Proxy-side read: does this player accept private messages? Defaults to true. */
@@ -83,6 +95,8 @@ public class PlayerSettingsService {
 
     public void shutdown() {
         stopped = true;
+        if (saveTask != null) saveTask.cancel();
+        flushChanges();
         if (pubSub != null) {
             try { pubSub.unsubscribe(); } catch (Exception ignored) {}
         }
@@ -120,23 +134,20 @@ public class PlayerSettingsService {
     }
 
     /**
-     * Writes the player's settings to the Redis hash (the join-time cache the
-     * backends HGET) and, when {@code broadcast} is set, publishes them on
-     * {@link #UPDATE_CHANNEL} so subscribed backends update live. The broadcast
-     * envelope is the settings object plus the player's UUID.
+     * Keep transport metadata out of the join-time cache, but echo the originating
+     * session so the backend can ignore its own earlier changes.
      */
-    private void persistToRedis(UUID uuid, JsonObject settings, boolean broadcast) {
+    private void persistToRedis(UUID uuid, JsonObject settings, JsonElement origin) {
         JedisPool pool = jedisPool;
         if (pool == null || pool.isClosed()) {
             return;
         }
         try (Jedis jedis = pool.getResource()) {
             jedis.hset(HASH_KEY, uuid.toString(), settings.toString());
-            if (broadcast) {
-                JsonObject envelope = settings.deepCopy();
-                envelope.addProperty("uuid", uuid.toString());
-                jedis.publish(UPDATE_CHANNEL, envelope.toString());
-            }
+            JsonObject envelope = settings.deepCopy();
+            envelope.addProperty("uuid", uuid.toString());
+            if (origin != null) envelope.add("origin", origin);
+            jedis.publish(UPDATE_CHANNEL, envelope.toString());
         } catch (Exception e) {
             plugin.getLogger().debug("Failed to write settings to Redis for {}: {}", uuid, e.getMessage());
         }
@@ -164,14 +175,37 @@ public class PlayerSettingsService {
             return;
         }
 
-        // The settings object is the envelope minus the transport-only uuid.
         JsonObject settings = envelope.deepCopy();
         settings.remove("uuid");
-        String settingsJson = settings.toString();
+        JsonElement origin = settings.remove("origin");
 
         cache.put(uuid, settings);
-        plugin.runDatabaseTask("settings-save", () -> repository.save(uuid.toString(), settingsJson));
-        persistToRedis(uuid, settings, true);
+        pendingSaves.put(uuid, settings.toString());
+        if (stopped) flush(uuid);
+        persistToRedis(uuid, settings, origin);
+    }
+
+    private void flushChanges() {
+        pendingSaves.keySet().forEach(this::flush);
+    }
+
+    /** Keep Redis live on each click, but batch PostgreSQL writes and never overlap saves for one player. */
+    private void flush(UUID uuid) {
+        if (!pendingSaves.containsKey(uuid) || !saving.add(uuid)) return;
+        boolean queued = plugin.runDatabaseTask("settings-save", () -> {
+            try {
+                do {
+                    String latest = pendingSaves.get(uuid);
+                    if (latest == null) return;
+                    repository.save(uuid.toString(), latest);
+                    if (pendingSaves.remove(uuid, latest)) return;
+                    // A disconnect or shutdown cannot rely on the next scheduled flush.
+                } while (stopped || !cache.containsKey(uuid));
+            } finally {
+                saving.remove(uuid);
+            }
+        });
+        if (!queued) saving.remove(uuid);
     }
 
     private void startSubscriber() {
