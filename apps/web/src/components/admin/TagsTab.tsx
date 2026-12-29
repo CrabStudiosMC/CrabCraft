@@ -1,32 +1,46 @@
 import Link from "next/link";
-import type { AdminTag, TagPlayerDetails, TagPlayerSummary } from "@crabcraft/db/queries/tag-admin";
+import type { AdminTag, getTagGlyphCatalogues, TagPlayerDetails, TagPlayerSummary } from "@crabcraft/db/queries/tag-admin";
 import { Button } from "@/components/ui/button";
 import { formatUnixDate } from "@/lib/formatUnixDate";
-import TagDefinitionForm from "./tags/TagDefinitionForm";
+import TagDefinitionForm, { GlyphAvailability } from "./tags/TagDefinitionForm";
 import TagOwnershipForm from "./tags/TagOwnershipForm";
 
-export default function TagsTab({ tags, players, player, search, error }: {
+export default function TagsTab({ tags, roles, glyphs, players, player, search, error }: {
   tags: AdminTag[];
+  roles: { id: string; name: string }[] | null;
+  glyphs: Awaited<ReturnType<typeof getTagGlyphCatalogues>>;
   players: TagPlayerSummary[];
   player: TagPlayerDetails | null;
   search?: string;
   error?: string;
 }) {
-  const ownedIds = new Set(player?.tags.map((tag) => tag.id));
-  const availableTags = tags.filter((tag) => tag.enabled && !ownedIds.has(tag.id));
+  const permanentIds = new Set(player?.tags.filter((tag) => tag.source !== "discord-role").map((tag) => tag.id));
+  const availableTags = tags.filter((tag) => tag.enabled && !permanentIds.has(tag.id));
   const selected = player?.tags.find((tag) => tag.id === player.selected_tag_id);
+  const roleOptions = roles?.map(({ name, id }) => ({ id, label: `${name} · ${id}` })) ?? null;
+  const glyphIds = [...new Set(glyphs.flatMap((server) => server.glyph_ids))].sort();
+  const catalogues = glyphs.map(({ backend, glyph_ids, updated_at }) => ({
+    backend, glyph_ids, stale: Date.now() / 1000 - updated_at > 300,
+  }));
 
   return (
     <div className="space-y-8">
       <section aria-labelledby="tag-catalogue-title" className="space-y-4">
         <div>
           <h2 id="tag-catalogue-title" className="text-xl font-bold">Tag catalogue ({tags.length})</h2>
-          <p className="mt-1 text-sm opacity-70">Create and maintain the tags players can earn. Unlocks belong to individual Minecraft accounts.</p>
-          <p className="mt-2 text-xs opacity-60">Nexo glyphs must already be deployed to the server resource pack. Icons are previewed in-game; this page stores their glyph IDs. Changes reach online players within 30 seconds.</p>
+          <p className="mt-1 text-sm opacity-70">Link a Discord role to a Nexo glyph. Crabby checks existing role holders and unlocks the tag on each player's primary Minecraft account.</p>
+          {!roles && <p className="mt-2 text-sm text-amber-700 dark:text-amber-400">Discord roles are unavailable. Refresh to retry. You can still edit tags without changing their roles.</p>}
+          {!catalogues.length && <p className="mt-2 text-sm text-amber-700 dark:text-amber-400">No servers have reported their glyphs yet. You can enter a Nexo glyph ID manually.</p>}
         </div>
+        <datalist id="tag-roles">
+          {roleOptions?.map(({ id, label }) => <option key={id} value={label} />)}
+        </datalist>
+        <datalist id="tag-glyphs">
+          {glyphIds.map((id) => <option key={id} value={id} />)}
+        </datalist>
         <details className="rounded-xl bg-[var(--paper-2)] p-4">
           <summary className="cursor-pointer text-sm font-semibold text-orange-500">Create tag</summary>
-          <div className="mt-4"><TagDefinitionForm /></div>
+          <div className="mt-4"><TagDefinitionForm roles={roleOptions} catalogues={catalogues} /></div>
         </details>
         <div className="space-y-3">
           {tags.map((tag) => (
@@ -37,14 +51,23 @@ export default function TagsTab({ tags, players, player, search, error }: {
                     <h3 className="font-semibold">{tag.name}</h3>
                     <span className={`rounded-full px-2 py-0.5 text-xs ${tag.enabled ? "bg-green-500/15 text-green-700 dark:text-green-400" : "bg-[var(--paper)] opacity-70"}`}>{tag.enabled ? "Enabled" : "Disabled"}</span>
                   </div>
-                  <p className="mt-1 break-all font-mono text-xs opacity-60">{tag.id} · glyph: {tag.glyph_id}</p>
+                  <p className="mt-1 break-all font-mono text-xs opacity-60">{tag.id}</p>
                 </div>
                 <p className="text-xs opacity-60">{tag.owner_count} owners · {tag.selected_count} selected · order {tag.sort_order}</p>
               </div>
-              <p className="mt-2 whitespace-pre-wrap text-sm opacity-70">{tag.description}</p>
+              <p className="mt-3 break-words text-sm">
+                {tag.discord_role_id
+                  ? <><strong>{roles?.find((role) => role.id === tag.discord_role_id)?.name ?? `${roles ? "Missing role" : "Role"} ${tag.discord_role_id}`}</strong> · {tag.role_permanent ? "Permanent unlock" : "While holding the role"}</>
+                  : "Manual grants and events"}
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <code className="break-all text-xs">{tag.glyph_id}</code>
+                <GlyphAvailability catalogues={catalogues} id={tag.glyph_id} />
+              </div>
+              {tag.description && <p className="mt-2 whitespace-pre-wrap text-sm opacity-70">{tag.description}</p>}
               <details className="mt-3 border-t border-[var(--line)] pt-3">
                 <summary className="cursor-pointer text-xs font-medium text-orange-500">Edit {tag.name}</summary>
-                <div className="mt-4"><TagDefinitionForm tag={tag} /></div>
+                <div className="mt-4"><TagDefinitionForm tag={tag} roles={roleOptions} catalogues={catalogues} /></div>
               </details>
             </article>
           ))}
@@ -99,17 +122,22 @@ export default function TagsTab({ tags, players, player, search, error }: {
                     {!tag.enabled && <span className="text-xs opacity-60">Disabled</span>}
                   </div>
                   <p className="mt-1 break-words text-xs opacity-60">Earned {formatUnixDate(tag.granted_at)} · {tag.source} · {tag.granted_by}</p>
-                  <details className="mt-2">
-                    <summary className="cursor-pointer text-xs font-medium text-red-500">Revoke {tag.name}</summary>
-                    <div className="mt-3"><TagOwnershipForm mode="revoke" minecraftUuid={player.minecraft_uuid} tag={{ id: tag.id, name: tag.name }} /></div>
-                  </details>
+                  {tag.source === "discord-role" ? (
+                    <p className="mt-2 text-xs opacity-70">Remove the role in Discord to revoke this tag.</p>
+                  ) : (
+                    <details className="mt-2">
+                      <summary className="cursor-pointer text-xs font-medium text-red-500">Revoke {tag.name}</summary>
+                      <div className="mt-3"><TagOwnershipForm mode="revoke" minecraftUuid={player.minecraft_uuid} tag={{ id: tag.id, name: tag.name }} /></div>
+                    </details>
+                  )}
                 </article>
               ))}
               {player.tags.length === 0 && <p className="text-sm opacity-60">This account has no unlocked tags.</p>}
             </div>
             <div className="space-y-3 border-t border-[var(--line)] pt-4">
-              <h4 className="font-semibold">Grant a tag</h4>
-              {availableTags.length > 0 ? <TagOwnershipForm mode="grant" minecraftUuid={player.minecraft_uuid} tags={availableTags.map(({ id, name }) => ({ id, name }))} /> : <p className="text-sm opacity-60">No enabled, unowned tags are available to grant.</p>}
+              <h4 className="font-semibold">Grant a tag manually</h4>
+              <p className="text-xs opacity-70">Manual grants stay unlocked even if the player loses the Discord role.</p>
+              {availableTags.length > 0 ? <TagOwnershipForm mode="grant" minecraftUuid={player.minecraft_uuid} tags={availableTags.map(({ id, name }) => ({ id, name }))} /> : <p className="text-sm opacity-60">No enabled tags are available to grant.</p>}
             </div>
             <div className="space-y-3 border-t border-[var(--line)] pt-4">
               <h4 className="font-semibold">Recent award history</h4>

@@ -6,7 +6,8 @@ import SeasonsTab from "@/components/admin/SeasonsTab";
 import PlayersTab from "@/components/admin/PlayersTab";
 import ApplicationsTab from "@/components/admin/ApplicationsTab";
 import TagsTab from "@/components/admin/TagsTab";
-import { getAdminTags, getTagPlayerDetails, searchTagPlayers, TagAdminError } from "@crabcraft/db/queries/tag-admin";
+import { getDiscordTagRoles } from "@/lib/discord";
+import { getAdminTags, getTagGlyphCatalogues, getTagPlayerDetails, searchTagPlayers, TagAdminError } from "@crabcraft/db/queries/tag-admin";
 
 const TABS = ["overview", "seasons", "players", "applications", "tags"] as const;
 type Tab = (typeof TABS)[number];
@@ -59,18 +60,18 @@ async function TagsContent({ search, player }: { search?: string; player?: strin
   const session = await auth();
   if (session?.user?.role !== "admin") return null;
 
-  const cataloguePromise = getAdminTags();
+  const cataloguePromise = Promise.all([getAdminTags(), getDiscordTagRoles(), getTagGlyphCatalogues()]);
   try {
-    const [tags, players, details] = await Promise.all([
+    const [[tags, roles, glyphs], players, details] = await Promise.all([
       cataloguePromise,
       searchTagPlayers(search ?? ""),
       player ? getTagPlayerDetails(player) : Promise.resolve(null),
     ]);
-    return <TagsTab tags={tags} players={players} player={details} search={search} />;
+    return <TagsTab tags={tags} roles={roles} glyphs={glyphs} players={players} player={details} search={search} />;
   } catch (error) {
     if (!(error instanceof TagAdminError) || error.code !== "INVALID_INPUT") throw error;
-    const tags = await cataloguePromise;
-    return <TagsTab tags={tags} players={[]} player={null} search={search} error={error.message} />;
+    const [tags, roles, glyphs] = await cataloguePromise;
+    return <TagsTab tags={tags} roles={roles} glyphs={glyphs} players={[]} player={null} search={search} error={error.message} />;
   }
 }
 

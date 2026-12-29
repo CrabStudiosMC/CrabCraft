@@ -56,6 +56,7 @@ public final class PaperTagService implements Listener, PluginMessageListener {
 
     public void shutdown() {
         running = false;
+        glyphs.close();
         HandlerList.unregisterAll(this);
         plugin.getServer().getMessenger().unregisterIncomingPluginChannel(plugin, TagBridgeProtocol.CHANNEL, this);
         plugin.getServer().getMessenger().unregisterOutgoingPluginChannel(plugin, TagBridgeProtocol.CHANNEL);

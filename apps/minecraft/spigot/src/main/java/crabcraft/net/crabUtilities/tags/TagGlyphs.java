@@ -1,20 +1,23 @@
 package crabcraft.net.crabUtilities.tags;
 
+import crabcraft.net.crabUtilities.CrabUtilities;
 import net.kyori.adventure.text.Component;
-import org.bukkit.plugin.java.JavaPlugin;
 
 /** Keeps the optional Nexo classes outside the service and placeholder class graph. */
 @FunctionalInterface
-interface TagGlyphs {
+interface TagGlyphs extends AutoCloseable {
     Component preview(String glyphId);
 
-    static TagGlyphs create(JavaPlugin plugin) {
+    @Override
+    default void close() {}
+
+    static TagGlyphs create(CrabUtilities plugin) {
         var nexo = plugin.getServer().getPluginManager().getPlugin("Nexo");
         if (nexo == null || !nexo.isEnabled()) return id -> null;
         try {
-            return NexoTagGlyphBridge.create();
+            return new NexoTagGlyphBridge(plugin);
         } catch (LinkageError exception) {
-            plugin.getLogger().warning("Nexo glyph previews are unavailable: " + exception.getMessage());
+            plugin.getLogger().warning("Nexo tag glyphs are unavailable: " + exception.getMessage());
             return id -> null;
         }
     }

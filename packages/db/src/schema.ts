@@ -336,14 +336,22 @@ export const playerSettings = pgTable("player_settings", {
   updated_at: integer("updated_at").notNull(),
 });
 
-// Permanent collectibles belong to Minecraft accounts, including unlinked alts.
+// Existing event and staff grants remain permanent, including on unlinked alts.
 export const cosmeticTags = pgTable("cosmetic_tags", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   description: text("description").notNull(),
   glyph_id: text("glyph_id").notNull(),
+  discord_role_id: text("discord_role_id"),
+  role_permanent: boolean("role_permanent").notNull().default(false),
   sort_order: integer("sort_order").notNull().default(0),
   enabled: boolean("enabled").notNull().default(true),
+});
+
+export const tagGlyphCatalogues = pgTable("tag_glyph_catalogues", {
+  backend: text("backend").primaryKey(),
+  glyph_ids: jsonb("glyph_ids").$type<string[]>().notNull(),
+  updated_at: integer("updated_at").notNull(),
 });
 
 export const playerTags = pgTable("player_tags", {

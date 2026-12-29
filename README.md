@@ -154,6 +154,56 @@ The command reports settings that still need a restart.
 </details>
 
 <details>
+<summary><strong>Discord roles and player tags</strong></summary>
+
+Deploy Velocity first so it adds the role fields and glyph catalogue to PostgreSQL.
+Then update Paper, Crabby and the website. Use the same Discord server and bot
+token (`DISCORD_BOT_TOKEN`) for Crabby and the website. Crabby needs the Server
+Members intent and read access to the existing DiscordSRV whitelist database.
+
+In **Admin Panel → Tags**, choose a Discord role and a Nexo glyph. Crabby
+checks the primary account against both account links. Role changes trigger a
+sync, link and catalogue edits are checked every 30 seconds, and Crabby refreshes
+the Discord roster at startup and every 15 minutes. An incomplete roster leaves
+the previous grants intact.
+
+- **While holding a role** unlocks the tag until the role, membership, link or
+  mapping is removed. This also clears the equipped icon.
+- **Permanent** grants once per Discord member and tag. The unlock stays on
+  the original Minecraft account. Changing the link cannot duplicate it.
+- Existing staff and event awards stay permanent. Disabling a tag hides it
+  and pauses new Discord grants.
+
+Deploy the glyph artwork with Nexo on each backend. Paper reports glyph IDs
+through Redis after pack generation and every minute. The admin page flags
+reports older than five minutes. A reported ID does not verify a client's pack.
+
+For proxy TAB, enable MiniMessage and install PlaceholderAPI and TAB-Bridge on
+the backends. Merge this entry into `plugins/tab/config.yml` under `conditions`.
+
+```yaml
+player_tag_prefix:
+  conditions:
+    - '%crabutilities_tag%='
+  true: ''
+  false: '%crabutilities_tag% '
+```
+
+Append `%condition:player_tag_prefix%` to the existing `tabprefix` in
+`plugins/tab/groups.yml`, after rank, AFK and voice indicators. Keep
+`customtabname` and the overhead name unchanged. Paper resolves the glyph
+and font before sending the placeholder to TAB.
+
+Equip one tag through `/settings` → **Tags** or `/tags`. Select **No tag**
+to hide the icon without losing any unlocks. **Back** returns to Settings
+and **Done** closes the menu. Changes apply immediately.
+
+Check `/papi parse me %crabutilities_tag%` and verify the icon from a second
+client on each backend. Selecting **No tag** should leave no extra space.
+
+</details>
+
+<details>
 <summary><strong>Crafting and processing on Paper</strong></summary>
 
 Paper adds **115 recipes** on both 26.4.1 and 26.3. Each feature defaults to

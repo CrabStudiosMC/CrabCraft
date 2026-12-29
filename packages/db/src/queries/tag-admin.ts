@@ -1,13 +1,15 @@
 import { and, asc, desc, eq, getTableColumns, ilike, isNotNull, sql } from "drizzle-orm";
 import { db, type Database } from "../client";
-import { cosmeticTags, playerAlts, players, playerTagAudit, playerTags, playerTagState } from "../schema";
-import { grantTagInTransaction } from "./tags";
+import { cosmeticTags, playerAlts, players, playerTagAudit, playerTags, playerTagState, tagGlyphCatalogues } from "../schema";
+import { grantTagInTransaction, revokeTagInTransaction } from "./tags";
 
 export interface TagDefinitionInput {
   id: string;
   name: string;
   description: string;
   glyph_id: string;
+  discord_role_id?: string | null;
+  role_permanent?: boolean;
   sort_order: number;
   enabled: boolean;
 }
@@ -97,9 +99,21 @@ export function validateTagDefinition(input: TagDefinitionInput): TagDefinitionI
     throw new TagAdminError("INVALID_INPUT", "Display order must be a whole number between -2147483648 and 2147483647.");
   }
   if (typeof input.enabled !== "boolean") throw new TagAdminError("INVALID_INPUT", "Enabled must be true or false.");
+  if (input.discord_role_id !== undefined || input.role_permanent !== undefined) {
+    if (input.discord_role_id !== null && (typeof input.discord_role_id !== "string"
+      || !/^[1-9][0-9]{16,19}$/.test(input.discord_role_id))) {
+      throw new TagAdminError("INVALID_INPUT", "Choose a valid Discord role.");
+    }
+    if (typeof input.role_permanent !== "boolean" || (input.role_permanent && !input.discord_role_id)) {
+      throw new TagAdminError("INVALID_INPUT", "Choose how the Discord role unlocks this tag.");
+    }
+  }
   return {
     id: input.id, name: input.name, description: input.description,
     glyph_id: input.glyph_id, sort_order: input.sort_order, enabled: input.enabled,
+    ...(input.discord_role_id !== undefined && {
+      discord_role_id: input.discord_role_id, role_permanent: input.role_permanent,
+    }),
   };
 }
 
@@ -115,6 +129,10 @@ export function validateTagPlayerUuid(uuid: string): string {
     throw new TagAdminError("INVALID_INPUT", "Enter a full Minecraft UUID, including hyphens.");
   }
   return uuid.toLowerCase();
+}
+
+export async function getTagGlyphCatalogues(database: Database = db) {
+  return database.select().from(tagGlyphCatalogues).orderBy(asc(tagGlyphCatalogues.backend));
 }
 
 export async function getAdminTags(database: Database = db): Promise<AdminTag[]> {
@@ -244,25 +262,12 @@ export async function grantPlayerTag(input: PlayerTagMutation, database: Databas
 export async function revokePlayerTag(input: PlayerTagMutation, database: Database = db): Promise<boolean> {
   const revoke = validateMutation(input);
   return database.transaction(async (tx) => {
-    const now = Math.floor(Date.now() / 1000);
-    await tx.insert(playerTagState).values({ minecraft_uuid: revoke.minecraftUuid, updated_at: now }).onConflictDoNothing();
-    await tx.select().from(playerTagState).where(eq(playerTagState.minecraft_uuid, revoke.minecraftUuid)).for("update");
     const [definition] = await tx.select({ id: cosmeticTags.id }).from(cosmeticTags).where(eq(cosmeticTags.id, revoke.tagId));
     if (!definition) throw new TagAdminError("TAG_NOT_FOUND", `Unknown tag: ${revoke.tagId}`);
-    // The ownership foreign key requires clearing the saved choice before deletion.
-    await tx.update(playerTagState).set({ selected_tag_id: null }).where(and(
-      eq(playerTagState.minecraft_uuid, revoke.minecraftUuid), eq(playerTagState.selected_tag_id, revoke.tagId),
-    ));
-    const removed = await tx.delete(playerTags).where(and(
-      eq(playerTags.minecraft_uuid, revoke.minecraftUuid), eq(playerTags.tag_id, revoke.tagId),
-    )).returning({ id: playerTags.tag_id });
-    if (!removed.length) return false;
-    await tx.insert(playerTagAudit).values({
-      id: crypto.randomUUID(), minecraft_uuid: revoke.minecraftUuid, tag_id: revoke.tagId,
-      action: "revoke", ownership_changed: true, actor: revoke.actor, source: "website-admin", reason: revoke.reason, created_at: now,
-    });
-    await tx.update(playerTagState).set({ revision: sql`${playerTagState.revision} + 1`, updated_at: now })
-      .where(eq(playerTagState.minecraft_uuid, revoke.minecraftUuid));
-    return true;
+    const result = await revokeTagInTransaction(tx, { ...revoke, source: "website-admin" });
+    if (result === "role-managed") {
+      throw new TagAdminError("INVALID_INPUT", "Remove the linked role in Discord to revoke this tag.");
+    }
+    return result;
   });
 }

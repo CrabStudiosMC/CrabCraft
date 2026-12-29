@@ -1,6 +1,7 @@
 package crabcraft.net.crabUtilities.tags;
 
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.MiniMessage;
 
 import java.util.Map;
 import java.util.UUID;
@@ -11,19 +12,17 @@ import java.util.regex.Pattern;
 public final class TagCache {
 
     private static final Pattern GLYPH_ID = Pattern.compile("[a-z0-9][a-z0-9_-]{0,127}");
+    // Close the font and colour before TAB appends the player's display name.
+    private static final MiniMessage TAB = MiniMessage.builder().strict(true).build();
     private final Map<UUID, Entry> entries = new ConcurrentHashMap<>();
 
-    public record Entry(TagSnapshot snapshot, Map<String, Component> icons) {
-        public Entry {
-            icons = Map.copyOf(icons);
-        }
+    public record Entry(TagSnapshot snapshot, Map<String, Component> icons, String placeholder) {}
 
-        public String placeholder() {
-            TagDefinition selected = snapshot.selectedTag();
-            if (selected == null || !selected.enabled() || !validGlyphId(selected.glyphId())
-                    || !icons.containsKey(selected.id())) return "";
-            return "<white><glyph:" + selected.glyphId() + "></white>";
-        }
+    private static String render(TagSnapshot snapshot, Map<String, Component> icons) {
+        TagDefinition selected = snapshot.selectedTag();
+        if (selected == null || !selected.enabled() || !validGlyphId(selected.glyphId())) return "";
+        Component icon = icons.get(selected.id());
+        return icon == null ? "" : TAB.serialize(icon);
     }
 
     public Entry get(UUID playerId) {
@@ -32,7 +31,7 @@ public final class TagCache {
 
     /** Equal revisions may contain refreshed catalogue metadata or reloaded glyphs. */
     public Entry accept(TagSnapshot snapshot, Map<String, Component> icons) {
-        Entry incoming = new Entry(snapshot, icons);
+        Entry incoming = new Entry(snapshot, Map.copyOf(icons), render(snapshot, icons));
         return entries.compute(snapshot.playerId(), (id, existing) ->
                 existing != null && existing.snapshot().revision() > snapshot.revision()
                         ? existing : incoming);

@@ -1,6 +1,8 @@
 package crabcraft.net.crabUtilities.tags;
 
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 
 import java.util.HashMap;
 import java.util.List;
@@ -21,11 +23,13 @@ final class TagCacheRegressionTest {
         cache.accept(new TagSnapshot(player, 1, PUMPKIN.id(), List.of(PUMPKIN)), Map.of());
         check(cache.placeholder(player).isEmpty(), "missing local glyph leaked a raw tag");
         Map<String, Component> icons = new HashMap<>();
-        icons.put(PUMPKIN.id(), Component.text("ꔌ"));
+        Key font = Key.key("test", UUID.randomUUID().toString());
+        String symbol = Character.toString(0xe000 + Math.floorMod(player.hashCode(), 0x1900));
+        icons.put(PUMPKIN.id(), Component.text(symbol, NamedTextColor.WHITE).font(font));
         cache.accept(new TagSnapshot(player, 1, PUMPKIN.id(), List.of(PUMPKIN)), icons);
         icons.clear();
-        check("<white><glyph:pumpkin></white>".equals(cache.placeholder(player)),
-                "selected placeholder changed, lost its glyph, or gained padding");
+        check(("<font:" + font + "><white>" + symbol + "</white></font>").equals(cache.placeholder(player)),
+                "selected placeholder lost its font, colour or glyph, or gained padding");
 
         cache.accept(new TagSnapshot(player, 0, null, List.of()), Map.of());
         check(cache.get(player).snapshot().revision() == 1, "late stale snapshot overwrote newer selection");

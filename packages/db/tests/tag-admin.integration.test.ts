@@ -5,16 +5,19 @@ import { generateDrizzleJson, generateMigration } from "drizzle-kit/api";
 import postgres from "postgres";
 import * as schema from "../src/schema";
 import {
-  createTag, getAdminTags, getTagPlayerDetails, grantPlayerTag, revokePlayerTag, searchTagPlayers,
+  createTag, getAdminTags, getTagGlyphCatalogues, getTagPlayerDetails, grantPlayerTag, revokePlayerTag, searchTagPlayers,
   TagAdminError, updateTag, validateTagDefinition, validateTagPlayerUuid, type TagDefinitionInput,
 } from "../src/queries/tag-admin";
-import { getHalloweenTagSourceKey, grantTagInTransaction, HALLOWEEN_2026_TAG_ID } from "../src/queries/tags";
+import {
+  getHalloweenTagSourceKey, grantTagInTransaction, HALLOWEEN_2026_TAG_ID, storeTagGlyphCatalogue, syncRoleTags,
+} from "../src/queries/tags";
 
 const url = process.env.CRABCRAFT_TEST_DATABASE_URL;
 const namespace = `tag_admin_test_${crypto.randomUUID().replaceAll("-", "")}`;
 const tag: TagDefinitionInput = {
   id: HALLOWEEN_2026_TAG_ID, name: "Halloween 2026", description: "Completed all three challenges",
   glyph_id: "pumpkin", sort_order: 10, enabled: true,
+  discord_role_id: null, role_permanent: false,
 };
 let admin: ReturnType<typeof postgres>;
 let client: ReturnType<typeof postgres>;
@@ -48,14 +51,14 @@ describe.skipIf(!url)("Website tag administration in disposable PostgreSQL schem
     database = drizzle(client, { schema });
     const tables = {
       playerRoleEnum: schema.playerRoleEnum, players: schema.players, playerAlts: schema.playerAlts,
-      cosmeticTags: schema.cosmeticTags, playerTags: schema.playerTags,
+      cosmeticTags: schema.cosmeticTags, playerTags: schema.playerTags, tagGlyphCatalogues: schema.tagGlyphCatalogues,
       playerTagState: schema.playerTagState, playerTagAudit: schema.playerTagAudit,
     };
     const ddl = await generateMigration(generateDrizzleJson({}), generateDrizzleJson(tables));
     for (const statement of ddl) await client.unsafe(statement.replaceAll('"public".', `"${namespace}".`));
   });
   beforeEach(async () => {
-    await client.unsafe("TRUNCATE cosmetic_tags, player_tags, player_tag_state, player_tag_audit, players, player_alts CASCADE");
+    await client.unsafe("TRUNCATE cosmetic_tags, player_tags, player_tag_state, player_tag_audit, tag_glyph_catalogues, players, player_alts CASCADE");
     await createTag(tag, database);
   });
   afterAll(async () => {
@@ -73,6 +76,102 @@ describe.skipIf(!url)("Website tag administration in disposable PostgreSQL schem
     expect(await updateTag({ ...tag, name: "New name", glyph_id: "new_pumpkin", enabled: false }, database))
       .toMatchObject({ id: tag.id, name: "New name", glyph_id: "new_pumpkin", enabled: false });
     expect(await database.select().from(schema.cosmeticTags)).toHaveLength(1);
+  });
+
+  async function roleFixture() {
+    const snowflake = () => (10n ** 18n + BigInt("0x" + crypto.randomUUID().slice(0, 8))).toString();
+    const [guild, discord, role] = [snowflake(), snowflake(), snowflake()];
+    const [uuid, id] = [crypto.randomUUID(), crypto.randomUUID()];
+    await database.insert(schema.players).values({ discord_id: discord, minecraft_uuid: uuid, discord_username: crypto.randomUUID() });
+    const definition = {
+      id, name: id, description: "", glyph_id: id, enabled: true, sort_order: 0,
+      discord_role_id: role, role_permanent: false,
+    };
+    await createTag(definition, database);
+    const sync = (roles: string[], minecraftUuid = uuid) => syncRoleTags(guild,
+      new Map([[discord, { minecraftUuid, roleIds: new Set(roles) }]]), database);
+    return { guild, role, uuid, definition, sync };
+  }
+
+  test("reconciliation verifies both links, clears equipped role-only tags and allows re-earning", async () => {
+    const { role, uuid, definition, sync } = await roleFixture();
+    expect((await sync([role], crypto.randomUUID())).changed).toEqual([]);
+    expect((await sync([role])).changed).toEqual([uuid]);
+    expect((await sync([role])).changed).toEqual([]);
+    await database.update(schema.playerTagState).set({ selected_tag_id: definition.id });
+    await expect(revokePlayerTag({
+      minecraftUuid: uuid, tagId: definition.id, actor: "discord:" + role, reason: crypto.randomUUID(),
+    }, database)).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    expect((await getTagPlayerDetails(uuid, database)).selected_tag_id).toBe(definition.id);
+    expect((await sync([])).changed).toEqual([uuid]);
+    expect(await getTagPlayerDetails(uuid, database)).toMatchObject({ selected_tag_id: null, revision: "2", tags: [] });
+    expect((await sync([role])).changed).toEqual([uuid]);
+    expect((await getTagPlayerDetails(uuid, database)).selected_tag_id).toBeNull();
+    await updateTag({ ...definition, discord_role_id: null }, database);
+    expect((await sync([role])).changed).toEqual([uuid]);
+    expect((await getTagPlayerDetails(uuid, database)).history).toHaveLength(4);
+  });
+
+  test("disabled tags pause new role grants and existing holders still lose access on departure", async () => {
+    const { guild, role, uuid, definition, sync } = await roleFixture();
+    await updateTag({ ...definition, enabled: false }, database);
+    expect((await sync([role])).changed).toEqual([]);
+    await updateTag(definition, database);
+    expect((await sync([role])).changed).toEqual([uuid]);
+    await updateTag({ ...definition, enabled: false }, database);
+    expect((await sync([role])).changed).toEqual([]);
+    expect((await syncRoleTags(guild, new Map(), database)).changed).toEqual([uuid]);
+  });
+
+  test("permanent promotion survives role loss and cannot be duplicated by relinking or replay", async () => {
+    const { role, uuid, definition, sync } = await roleFixture();
+    await sync([role]);
+    await updateTag({ ...definition, role_permanent: true }, database);
+    await sync([role]);
+    await sync([]);
+    expect((await getTagPlayerDetails(uuid, database)).tags).toMatchObject([{ source: "discord-award" }]);
+    const newUuid = crypto.randomUUID();
+    await database.update(schema.players).set({ minecraft_uuid: newUuid });
+    expect((await sync([role], newUuid)).changed).toEqual([]);
+    await database.update(schema.players).set({ minecraft_uuid: uuid });
+    await revokePlayerTag({ minecraftUuid: uuid, tagId: definition.id, actor: "discord:" + role, reason: crypto.randomUUID() }, database);
+    expect((await sync([role])).changed).toEqual([]);
+    expect((await getTagPlayerDetails(uuid, database)).tags).toHaveLength(0);
+  });
+
+  test("a staff grant makes an equipped role tag permanent exactly once", async () => {
+    const { role, uuid, definition, sync } = await roleFixture();
+    await sync([role]);
+    await database.update(schema.playerTagState).set({ selected_tag_id: definition.id });
+    const grant = { minecraftUuid: uuid, tagId: definition.id, actor: "discord:" + role, reason: crypto.randomUUID() };
+    expect(await grantPlayerTag(grant, database)).toBe(true);
+    expect(await grantPlayerTag(grant, database)).toBe(false);
+    expect((await sync([])).changed).toEqual([]);
+    const player = await getTagPlayerDetails(uuid, database);
+    expect(player.selected_tag_id).toBe(definition.id);
+    expect(player.tags).toMatchObject([{ source: "website-admin", granted_by: grant.actor }]);
+    expect(player.history).toHaveLength(2);
+  });
+
+  test("role loss preserves staff grants and event awards earned while holding a role", async () => {
+    const { role, uuid, definition, sync } = await roleFixture();
+    const manual = { ...definition, id: crypto.randomUUID() };
+    await createTag(manual, database);
+    await grantPlayerTag({ minecraftUuid: uuid, tagId: manual.id, actor: "discord:" + role, reason: crypto.randomUUID() }, database);
+    await sync([role]);
+    await database.transaction((tx) => grantTagInTransaction(tx, {
+      minecraftUuid: uuid, tagId: definition.id, source: "event", actor: crypto.randomUUID(),
+      grantedAt: Math.floor(Date.now() / 1000), sourceKey: crypto.randomUUID(), reason: crypto.randomUUID(),
+    }));
+    expect((await sync([])).changed).toEqual([]);
+    expect((await getTagPlayerDetails(uuid, database)).tags.map((row) => row.source).sort()).toEqual(["event", "website-admin"]);
+  });
+
+  test("a late server report cannot replace newer glyph availability", async () => {
+    const report = { backend: crypto.randomUUID(), glyph_ids: [crypto.randomUUID()], updated_at: Math.floor(Date.now() / 1000) };
+    await storeTagGlyphCatalogue(report, database);
+    await storeTagGlyphCatalogue({ ...report, glyph_ids: [], updated_at: report.updated_at - 1 }, database);
+    expect(await getTagGlyphCatalogues(database)).toEqual([report]);
   });
 
   test("catalogue counts remain independent and metadata edits preserve selections, revisions and unlocks", async () => {
