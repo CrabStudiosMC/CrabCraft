@@ -86,4 +86,6 @@ echo "[CrabCraft] Launching bot (project=${INFISICAL_PROJECT_ID}, env=${INFISICA
 exec infisical run \
     --projectId="${INFISICAL_PROJECT_ID}" \
     --env="${INFISICAL_ENV}" \
+    --path="/Shared" \
+    --path="/Bot" \
     -- bun run --cwd apps/bot start
