@@ -38,12 +38,20 @@ public final class MediaFeatureSecurityRegressionTest {
     check(config.discs().cache().equals(new MediaConfig.DiscCache(true, 2048L * 1024 * 1024, 14, 900)),
       "unexpected disc cache defaults");
     String channel = "test-" + java.util.UUID.randomUUID();
+    String id = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 22);
+    check(config.classify("https://open.spotify.com/track/" + id) == MediaSourceKind.SPOTIFY,
+      "Spotify track rejected");
+    check(config.classify("https://open.spotify.com/intl-gb/track/" + id + "?si=" + channel)
+      == MediaSourceKind.SPOTIFY, "regional Spotify share rejected");
+    yaml.set("media.creation.remote.spotify.filter", ".+");
     yaml.set("media.creation.remote.twitch.filter", ".+");
     yaml.set("media.creation.remote.bandcamp.filter", ".+");
     yaml.set("media.creation.remote.http.filter", ".+");
     yaml.set("media.creation.remote.youtube.filter", ".+");
     var legacy = MediaConfig.load(yaml);
     for (String other : Set.of("https://example.org/track.mp3", "https://www.twitch.tv.invalid/test",
+        "https://open.spotify.com/playlist/" + id, "https://open.spotify.com/album/" + id,
+        "https://open.spotify.com.invalid/track/" + id, "https://open.spotify.com/track/" + id + "/extra",
         "https://www.twitch.tv/" + channel, "https://" + channel + ".bandcamp.com/track/" + channel,
         "http://127.0.0.1/?next=https://www.youtube.com/watch?v=abc",
         "http://169.254.169.254/https://soundcloud.com/artist/track", "https://youtube.com.example.org/watch?v=abc")) {
@@ -76,6 +84,8 @@ public final class MediaFeatureSecurityRegressionTest {
       "YouTube creation must remain public by default");
     check(permissionDefault(pluginYml, "crabutilities.media.create.remote.soundcloud").equals("true"),
       "SoundCloud creation must remain public by default");
+    check(permissionDefault(pluginYml, "crabutilities.media.create.remote.spotify").equals("true"),
+      "Spotify creation must be public by default");
     check(!pluginYml.contains("crabutilities.media.create.remote.http")
         && !loadMedia().contains("media.creation.remote.http"), "generic HTTP creation is still advertised");
     check(!pluginYml.contains("customdiscs."),

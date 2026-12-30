@@ -3,7 +3,9 @@ package crabcraft.net.crabUtilities.media.audio;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import crabcraft.net.crabUtilities.media.audio.TrackResolver.ResolvedTrack;
+import crabcraft.net.crabUtilities.media.source.MediaSourceKind;
 
+import java.net.URI;
 import java.time.Clock;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -29,6 +31,11 @@ final class TrackCache {
       // Only discard sharing tags. Preserve timestamps, playlists and custom URL parameters.
       var match = YOUTUBE_LINK.matcher(source);
       if (match.matches()) source = "https://www.youtube.com/watch?v=" + match.group(1);
+      if (MediaSourceKind.forUrl(source) == MediaSourceKind.SPOTIFY) {
+        // Spotify appends sharing and playlist context to the same track.
+        String[] path = URI.create(source).getRawPath().split("/");
+        source = "https://open.spotify.com/track/" + path[path.length - 1];
+      }
     }
   }
 
