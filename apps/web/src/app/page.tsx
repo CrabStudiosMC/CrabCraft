@@ -15,6 +15,7 @@ import { playerDisplayName } from "@/lib/playerName";
 import styles from "./home.module.css";
 
 export const metadata: Metadata = {
+  title: { absolute: "CrabCraft – Whitelisted Minecraft Java SMP for Builders (17+)" },
   description:
     "CrabCraft is a whitelisted Minecraft survival server. Apply to join, explore the live map, and meet our community.",
   openGraph: {

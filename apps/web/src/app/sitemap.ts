@@ -10,6 +10,7 @@ const MAX_GALLERY_SITEMAP_ENTRIES = 39_000;
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticRoutes: MetadataRoute.Sitemap = [
     { url: BASE_URL, changeFrequency: "daily", priority: 1 },
+    { url: `${BASE_URL}/join`, changeFrequency: "weekly", priority: 0.9 },
     { url: `${BASE_URL}/leaderboard`, changeFrequency: "hourly", priority: 0.9 },
     { url: `${BASE_URL}/awards`, changeFrequency: "daily", priority: 0.8 },
     { url: `${BASE_URL}/gallery`, changeFrequency: "daily", priority: 0.8 },
