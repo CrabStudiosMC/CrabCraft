@@ -201,3 +201,6 @@ permissions:
   crabutilities.media.create.remote.soundcloud:
     description: Use SoundCloud URLs for media playback.
     default: true
+  crabutilities.media.create.remote.spotify:
+    description: Use Spotify track URLs for media playback.
+    default: true

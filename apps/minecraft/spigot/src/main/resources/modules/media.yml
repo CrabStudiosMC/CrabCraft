@@ -10,6 +10,9 @@ media:
       soundcloud:
         custom-model: 0
         filter: 'https?://(?:(?:www|m|on)\.)?soundcloud\.com/[^\s]+'
+      spotify:
+        custom-model: 0
+        filter: 'https?://open\.spotify\.com/[^\s]+'
 
   # Jukeboxes and chest playlists
   discs:

@@ -2,10 +2,14 @@ package crabcraft.net.crabUtilities.media.source;
 
 import java.net.URI;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /** Classifies links without resolving hostnames. */
 public enum MediaSourceKind {
-  YOUTUBE, SOUNDCLOUD;
+  YOUTUBE, SOUNDCLOUD, SPOTIFY;
+
+  private static final Pattern SPOTIFY_TRACK = Pattern.compile(
+    "/(?:intl-[a-zA-Z]{2}/)?track/[a-zA-Z0-9]{22}/?");
 
   public String permissionSuffix() {
     return name().toLowerCase(Locale.ROOT);
@@ -23,6 +27,7 @@ public enum MediaSourceKind {
       return switch (host) {
         case "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be" -> YOUTUBE;
         case "soundcloud.com", "www.soundcloud.com", "m.soundcloud.com", "on.soundcloud.com" -> SOUNDCLOUD;
+        case "open.spotify.com" -> SPOTIFY_TRACK.matcher(uri.getRawPath()).matches() ? SPOTIFY : null;
         default -> null;
       };
     } catch (IllegalArgumentException ignored) {

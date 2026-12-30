@@ -210,10 +210,71 @@ public final class MediaPlaybackRegressionTest {
     var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.start();
     try {
+      verifySpotify(ffmpeg, server);
       verifySoundyErrors(server);
       verifyLavalink(ffmpeg, server, "http://127.0.0.1:" + server.getAddress().getPort(), wav());
     } finally {
       server.stop(0);
+    }
+  }
+
+  private static void verifySpotify(String ffmpeg, HttpServer server) throws Exception {
+    String id = UUID.randomUUID().toString().replace("-", "").substring(0, 22);
+    String video = UUID.randomUUID().toString().substring(0, 11);
+    String isrc = id.substring(0, 12);
+    String title = UUID.randomUUID().toString();
+    String artist = UUID.randomUUID().toString();
+    var settings = new MediaConfig.Providers("", "http://127.0.0.1:" + server.getAddress().getPort(),
+      UUID.randomUUID().toString());
+    var search = new AtomicInteger();
+    var lookup = server.createContext("/v4/loadtracks", exchange -> {
+      try (exchange) {
+        String query = exchange.getRequestURI().getQuery();
+        String result;
+        if (query.equals("identifier=https://open.spotify.com/track/" + id)) {
+          result = """
+            {"loadType":"track","data":{"info":{"sourceName":"spotify","title":"%s","author":"%s",
+             "length":2000,"isrc":"%s"}}}
+            """.formatted(title, artist, isrc);
+        } else if (query.equals("identifier=ytsearch:\"" + isrc + "\"")) {
+          search.incrementAndGet();
+          result = "{\"loadType\":\"empty\",\"data\":{}}";
+        } else if (query.equals("identifier=ytsearch:" + artist + "+" + title)) {
+          search.incrementAndGet();
+          result = """
+            {"loadType":"search","data":[
+              {"info":{"sourceName":"http","isStream":false,"length":2000}},
+              {"info":{"sourceName":"youtube","isStream":true,"length":2000}},
+              {"info":{"sourceName":"youtube","isStream":false,"length":90000}},
+              {"info":{"sourceName":"youtube","isStream":false,"length":2200,"identifier":"%s"}}]}
+            """.formatted(video);
+        } else {
+          exchange.sendResponseHeaders(400, -1);
+          return;
+        }
+        byte[] body = result.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        exchange.sendResponseHeaders(200, body.length);
+        exchange.getResponseBody().write(body);
+      }
+    });
+    var stream = server.createContext("/crab/stream", exchange -> {
+      try (exchange) {
+        if (!exchange.getRequestURI().getQuery().equals("identifier=https://www.youtube.com/watch?v=" + video)) {
+          exchange.sendResponseHeaders(400, -1);
+          return;
+        }
+        byte[] body = wav();
+        exchange.sendResponseHeaders(200, body.length);
+        exchange.getResponseBody().write(body);
+      }
+    });
+    String source = "https://open.spotify.com/intl-gb/track/" + id + "?si=" + UUID.randomUUID();
+    try (var audio = new AudioPipeline(ffmpeg, settings).open(source, 1f, 1, false, () -> false)) {
+      check(search.get() == 2 && title.equals(audio.track().title()), "lost Spotify metadata or search fallback");
+      check(audio.pcm().readClip(50).size() == 50, "Spotify match did not reach FFmpeg");
+    } finally {
+      server.removeContext(lookup);
+      server.removeContext(stream);
     }
   }
 

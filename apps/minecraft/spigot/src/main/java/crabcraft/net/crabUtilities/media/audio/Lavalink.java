@@ -21,8 +21,8 @@ final class Lavalink {
   private final String password;
   private final String query;
 
-  private Lavalink(MediaConfig.Providers settings, String query) throws IOException {
-    this.query = query;
+  private Lavalink(MediaConfig.Providers settings, String source) throws IOException {
+    this.query = query(source);
     try {
       node = URI.create(settings.lavalinkUrl());
     } catch (IllegalArgumentException e) {
@@ -43,12 +43,9 @@ final class Lavalink {
   static ResolvedTrack resolve(MediaConfig.Providers settings, String source) throws IOException {
     var service = MediaSourceKind.forUrl(source);
     if (service == null) throw new IOException("unsupported media link");
-    String query = "?identifier=" + URLEncoder.encode(source, StandardCharsets.UTF_8);
-    var node = new Lavalink(settings, query);
-    try (var input = node.request("/v4/loadtracks" + query, "lookup")) {
-      byte[] bytes = input.readNBytes(MediaProcess.MAX_OUTPUT_BYTES + 1);
-      if (bytes.length > MediaProcess.MAX_OUTPUT_BYTES) throw new IOException("oversized Lavalink metadata");
-      var result = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonObject();
+    var node = new Lavalink(settings, source);
+    try {
+      var result = node.load(node.query);
       String type = result.get("loadType").getAsString();
       if (service == MediaSourceKind.SOUNDCLOUD && "error".equals(type)
           && soundyDrm(result.getAsJsonObject("data"))) {
@@ -61,18 +58,60 @@ final class Lavalink {
       if (!service.permissionSuffix().equals(info.get("sourceName").getAsString())) {
         throw new IOException("Lavalink returned a different service");
       }
+      String title = info.get("title").getAsString();
+      if (service == MediaSourceKind.SPOTIFY) info = node.spotifyMatch(info);
       String video = null;
-      if (service == MediaSourceKind.YOUTUBE) {
+      if (service == MediaSourceKind.YOUTUBE || service == MediaSourceKind.SPOTIFY) {
         video = info.get("identifier").getAsString();
         if (!video.matches("[a-zA-Z0-9_-]{11}")) throw new IOException("invalid YouTube video ID");
+        if (service == MediaSourceKind.SPOTIFY) {
+          node = new Lavalink(settings, "https://www.youtube.com/watch?v=" + video);
+        }
       }
       long seconds = info.get("length").getAsLong() / 1000;
       Integer duration = info.get("isStream").getAsBoolean() || seconds < 1 || seconds > Integer.MAX_VALUE
         ? null : (int) seconds;
-      return new ResolvedTrack(source, info.get("title").getAsString(), duration, node, video);
+      return new ResolvedTrack(source, title, duration, node, video);
     } catch (RuntimeException e) {
       throw new IOException("invalid Lavalink track metadata", e);
     }
+  }
+
+  private static String query(String identifier) {
+    return "?identifier=" + URLEncoder.encode(identifier, StandardCharsets.UTF_8);
+  }
+
+  private JsonObject load(String query) throws IOException {
+    try (var input = request("/v4/loadtracks" + query, "lookup")) {
+      byte[] bytes = input.readNBytes(MediaProcess.MAX_OUTPUT_BYTES + 1);
+      if (bytes.length > MediaProcess.MAX_OUTPUT_BYTES) throw new IOException("oversized Lavalink metadata");
+      return JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonObject();
+    }
+  }
+
+  // LavaSrc supplies the metadata. CrabStream only accepts direct YouTube and SoundCloud identifiers.
+  private JsonObject spotifyMatch(JsonObject spotify) throws IOException {
+    long length = spotify.get("length").getAsLong();
+    var isrc = spotify.get("isrc");
+    if (isrc != null && !isrc.isJsonNull() && isrc.getAsString().matches("[A-Za-z0-9]{12}")) {
+      var match = searchYoutube("\"" + isrc.getAsString() + "\"", length);
+      if (match != null) return match;
+    }
+    var match = searchYoutube(spotify.get("author").getAsString() + " " + spotify.get("title").getAsString(), length);
+    if (match == null) throw new IOException("No matching YouTube audio for Spotify track");
+    return match;
+  }
+
+  private JsonObject searchYoutube(String terms, long length) throws IOException {
+    var result = load(query("ytsearch:" + terms));
+    if (!"search".equals(result.get("loadType").getAsString())) return null;
+    for (var entry : result.getAsJsonArray("data")) {
+      var info = entry.getAsJsonObject().getAsJsonObject("info");
+      if (!"youtube".equals(info.get("sourceName").getAsString()) || info.get("isStream").getAsBoolean()) continue;
+      long duration = info.get("length").getAsLong();
+      if (duration > 0 && Math.abs(duration - length) <= 15_000) return info;
+    }
+    return null;
   }
 
   // Soundy appends JSON to its message. Lavalink may wrap it in a FriendlyException.

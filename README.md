@@ -274,7 +274,7 @@ playlist. Unavailable tracks are skipped. If the jukebox returns to a failed
 source without playing anything, it waits 30 seconds before trying again.
 On 26.3, use individual discs or hoppers.
 
-Discs and horns accept individual YouTube and SoundCloud links. This also
+Discs and horns accept individual YouTube, SoundCloud and Spotify track links. This also
 applies to playback of existing items. Creation filters in `modules/media.yml`
 can narrow the accepted links further. URLs are stored on items, so keep
 secrets out of them.
@@ -287,6 +287,11 @@ HTTP and local file sources disabled.
 Playback uses the node's `/crab/stream` endpoint. If that endpoint returns
 HTTP 404, YouTube playback can use the YouTube plugin's stream endpoint.
 SoundCloud requires `/crab/stream` and a compatible SoundCloud source manager.
+
+Spotify track links require LavaSrc with Spotify enabled and YouTube search
+on the same node. CrabUtilities searches for a YouTube match by recording
+ID, then by artist and title. The recording can differ from Spotify's version.
+Albums and playlists are unsupported.
 
 FFmpeg runs on the Paper server. With `media.providers.ffmpeg-path` set to
 `auto`, the plugin checks `PATH` first. On Linux x64 and arm64 it can also
