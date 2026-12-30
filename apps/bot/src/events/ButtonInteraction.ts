@@ -46,6 +46,7 @@ import {
   buildOpenTicketButton,
 } from "../utils/seasonAccess.js";
 import { buildApplicationModal } from "../utils/applicationForm.js";
+import { CLAIM_ROLE_PREFIX, isClaimableRole } from "../utils/claimRole.js";
 
 function intakeString(intake: unknown, key: string): string | null {
   if (typeof intake !== "object" || intake === null) return null;
@@ -744,10 +745,9 @@ export default class ButtonInteractionEvent extends Event {
       await interaction.showModal(applicationModal);
     }
 
-    // Season access panel: grant the season role to already-whitelisted members.
-    if (interaction.customId === SEASON_PLAY_BUTTON_ID) {
-      const member = interaction.member as GuildMember | null;
-      if (!interaction.guild || !member) {
+    const isRoleClaim = interaction.customId.startsWith(CLAIM_ROLE_PREFIX);
+    if (isRoleClaim || interaction.customId === SEASON_PLAY_BUTTON_ID) {
+      if (!interaction.inCachedGuild()) {
         await interaction.reply({
           components: [
             errorContainer("**Error!** This button can only be used in a server."),
@@ -758,6 +758,33 @@ export default class ButtonInteractionEvent extends Event {
       }
 
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const { member, guild } = interaction;
+
+      if (isRoleClaim) {
+        const roleId = interaction.customId.slice(CLAIM_ROLE_PREFIX.length);
+        const role = guild.roles.cache.get(roleId);
+        if (!role || !isClaimableRole(role)) {
+          await interaction.editReply("This role is no longer available to claim.");
+          return;
+        }
+        if (member.roles.cache.has(roleId)) {
+          await interaction.editReply("You already have this role.");
+          return;
+        }
+
+        // The current season role uses the same whitelist checks as the season panel.
+        if (roleId !== config.CURRENT_SEASON_ROLE_ID) {
+          try {
+            await member.roles.add(role, "Claimed via /claimrole");
+          } catch (error) {
+            logger.error(`Failed to grant claimed role ${roleId}:`, error);
+            await interaction.editReply("I couldn't assign this role. Please contact a moderator.");
+            return;
+          }
+          await interaction.editReply(`You now have the ${role} role.`);
+          return;
+        }
+      }
 
       // Whitelisted = linked in the DiscordSRV database AND in our own
       // players table.
