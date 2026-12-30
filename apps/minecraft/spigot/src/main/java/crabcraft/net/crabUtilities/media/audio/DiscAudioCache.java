@@ -322,7 +322,8 @@ final class DiscAudioCache {
       synchronized (DiscAudioCache.this) {
         writing.remove(target);
         try {
-          if (enabled() && frames >= FfmpegPcmStream.minimumFrames(seconds)
+          // Keep potentially incomplete recordings out of the cache without failing playback.
+          if (enabled() && frames >= seconds * FRAMES_PER_SECOND - 5
               && frames <= settings.maxSeconds() * FRAMES_PER_SECOND && makeRoom(0)) {
             long now = clock.millis();
             Files.setLastModifiedTime(temporary, FileTime.fromMillis(now));
