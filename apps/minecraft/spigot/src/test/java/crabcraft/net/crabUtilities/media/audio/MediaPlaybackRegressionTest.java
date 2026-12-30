@@ -212,7 +212,7 @@ public final class MediaPlaybackRegressionTest {
     try {
       verifySpotify(ffmpeg, server);
       verifySoundyErrors(server);
-      verifyLavalink(ffmpeg, server, "http://127.0.0.1:" + server.getAddress().getPort(), wav());
+      verifyLavalink(ffmpeg, server, "http://127.0.0.1:" + server.getAddress().getPort(), wav(2));
     } finally {
       server.stop(0);
     }
@@ -234,7 +234,7 @@ public final class MediaPlaybackRegressionTest {
         if (query.equals("identifier=https://open.spotify.com/track/" + id)) {
           result = """
             {"loadType":"track","data":{"info":{"sourceName":"spotify","title":"%s","author":"%s",
-             "length":2000,"isrc":"%s"}}}
+             "length":12000,"isrc":"%s"}}}
             """.formatted(title, artist, isrc);
         } else if (query.equals("identifier=ytsearch:\"" + isrc + "\"")) {
           search.incrementAndGet();
@@ -257,24 +257,58 @@ public final class MediaPlaybackRegressionTest {
         exchange.getResponseBody().write(body);
       }
     });
+    var attempts = new AtomicInteger();
     var stream = server.createContext("/crab/stream", exchange -> {
       try (exchange) {
         if (!exchange.getRequestURI().getQuery().equals("identifier=https://www.youtube.com/watch?v=" + video)) {
           exchange.sendResponseHeaders(400, -1);
           return;
         }
-        byte[] body = wav();
+        // A valid short response still makes FFmpeg exit successfully.
+        int attempt = attempts.incrementAndGet();
+        byte[] body = wav(attempt == 4 || attempt == 5 ? 1 : 2);
+        ByteBuffer.wrap(body).order(ByteOrder.LITTLE_ENDIAN).putShort(44, (short) 4321);
+        // Drop the response half a frame past one second. Padding this frame would leave a gap on retry.
+        if (attempt == 2) body = Arrays.copyOf(body, 44 + 96_000 + FfmpegPcmStream.FRAME_BYTES / 2);
+        if (attempt == 6) {
+          exchange.sendResponseHeaders(200, -1);
+          return;
+        }
         exchange.sendResponseHeaders(200, body.length);
         exchange.getResponseBody().write(body);
       }
     });
     String source = "https://open.spotify.com/intl-gb/track/" + id + "?si=" + UUID.randomUUID();
-    try (var audio = new AudioPipeline(ffmpeg, settings).open(source, 1f, 1, false, () -> false)) {
+    var pipeline = new AudioPipeline(ffmpeg, settings);
+    var dir = Files.createTempDirectory("disc-retry");
+    var cache = new DiscAudioCache(dir, new MediaConfig.DiscCache(true, 1 << 20, 1, 60), Clock.systemUTC());
+    try (var audio = pipeline.open(source, 1f, 1, false, () -> false)) {
       check(search.get() == 2 && title.equals(audio.track().title()), "lost Spotify metadata or search fallback");
       check(audio.pcm().readClip(50).size() == 50, "Spotify match did not reach FFmpeg");
+      check(attempts.get() == 1, "intentional horn limit triggered a retry");
+      try (var disc = pipeline.openDisc(source, 1f, cache, () -> false)) {
+        var frames = disc.pcm().readClip(100);
+        check(frames.size() == 100 && frames.getFirst()[0] == 4321 && frames.get(50)[0] == 1000
+            && frames.get(50)[959] == 1000,
+          "retry repeated or lost audio");
+        check(attempts.get() == 3 && search.get() == 2, "retry changed the selected recording");
+      }
+      try (var disc = pipeline.openDisc(source, 1f, cache, () -> false)) {
+        var frames = disc.pcm().frames();
+        while (frames.get() != null) {}
+        check(attempts.get() == 5 && !disc.pcm().endedCleanly(), "repeated early end counted as success");
+        String reason = disc.pcm().diagnostic();
+        check(reason.contains("early EOF") && reason.contains("played 1000 ms")
+            && !reason.contains(id) && !reason.contains(settings.lavalinkPassword()), "unsafe or missing failure detail");
+      }
+      try (var disc = pipeline.openDisc(source, 1f, cache, () -> false)) {
+        check(disc.pcm().readClip(100).size() == 100 && attempts.get() == 7,
+          "a connection lost before the first frame bypassed recovery");
+      }
     } finally {
       server.removeContext(lookup);
       server.removeContext(stream);
+      Files.delete(dir);
     }
   }
 
@@ -411,8 +445,8 @@ public final class MediaPlaybackRegressionTest {
     }
   }
 
-  private static byte[] wav() {
-    int bytes = 2 * 48_000 * 2;
+  private static byte[] wav(int seconds) {
+    int bytes = seconds * 48_000 * 2;
     var buffer = ByteBuffer.allocate(44 + bytes).order(ByteOrder.LITTLE_ENDIAN);
     buffer.put("RIFF".getBytes()).putInt(bytes + 36).put("WAVEfmt ".getBytes()).putInt(16)
       .putShort((short) 1).putShort((short) 1).putInt(48_000).putInt(96_000)

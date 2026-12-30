@@ -269,8 +269,10 @@ On [Minecraft 26.4](https://www.minecraft.net/en-us/article/minecraft-java-editi
 and [26.4.1](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-4-1),
 place a single chest, trapped chest or copper chest above the jukebox. Minecraft
 swaps discs in slot order, skips non-discs and loops. Eject to skip a track.
-An empty chest repeats the current disc. Custom and vanilla discs can share a
-playlist. Unavailable tracks are skipped. If the jukebox returns to a failed
+Custom and vanilla discs can share a playlist. When a custom disc finishes,
+it returns to the chest. If there are no other discs, it stays there until
+moved on Paper builds with the playlist advance event. Older builds can
+immediately replay it. Unavailable tracks are skipped. If the jukebox returns to a failed
 source without playing anything, it waits 30 seconds before trying again.
 On 26.3, use individual discs or hoppers.
 

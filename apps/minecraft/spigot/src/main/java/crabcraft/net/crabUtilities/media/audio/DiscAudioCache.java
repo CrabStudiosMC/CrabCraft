@@ -322,8 +322,7 @@ final class DiscAudioCache {
       synchronized (DiscAudioCache.this) {
         writing.remove(target);
         try {
-          // Duration metadata is rounded. Permit a little codec padding, not a partial song.
-          if (enabled() && frames >= seconds * FRAMES_PER_SECOND - 5
+          if (enabled() && frames >= FfmpegPcmStream.minimumFrames(seconds)
               && frames <= settings.maxSeconds() * FRAMES_PER_SECOND && makeRoom(0)) {
             long now = clock.millis();
             Files.setLastModifiedTime(temporary, FileTime.fromMillis(now));
