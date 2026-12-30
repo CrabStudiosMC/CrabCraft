@@ -230,8 +230,11 @@ public final class CrabUtilities extends JavaPlugin {
         afkManager.start();
         getCommand("afk").setExecutor(afkManager);
 
+        getCommand("list").setExecutor(new ListCommand(vanishManager, ListCommand.groups(getServer())));
+        getCommand("list").setTabCompleter((sender, command, alias, args) -> List.of());
+
         // Own the replacement labels during the EssentialsX and InvSee++ migrations.
-        for (String name : List.of("gamemode", "gmc", "gms", "gmsp", "gma", "invsee", "echest", "endersee", "afk")) {
+        for (String name : List.of("gamemode", "gmc", "gms", "gmsp", "gma", "invsee", "echest", "endersee", "afk", "list")) {
             var command = getCommand(name);
             Bukkit.getCommandMap().getKnownCommands().put(name, command);
         }

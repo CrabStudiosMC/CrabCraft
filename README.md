@@ -354,6 +354,12 @@ second. Public ping counts and hover previews, API/website player lists, public
 chat, mentions, advancement announcements and join/leave announcements exclude
 vanished players. Hidden players still earn advancements.
 
+`/list` shows visible players on the current Paper server, grouped by their
+primary LuckPerms group in descending weight order. Without LuckPerms on
+that server, all visible players appear under Players. Moderators who can
+see vanished players get a `[hidden]` marker before each vanished name.
+Everyone else's list excludes those players from both names and counts.
+
 While vanished, you can only send text through staff chat (`/sc` or `/staffchat`)
 with the usual staff chat permission. Public chat, private messages and replies
 are blocked. A leading `#` is ordinary chat text and does not select staff chat.
