@@ -11,7 +11,9 @@ The bot reads the current player role when accepting an application or granting 
 
 ## Head Hunters
 
-Within the current season’s dates, standings show the current UTC month and earlier months with saved entries for eligible players. Moderators and Game Masters can also prepare the following month in **Edit points**. Those entries stay private until that month begins. Hunter points start at zero each month. Bounties carry forward without creating extra months in the picker.
+Within the current season’s dates, standings show the current UTC month and earlier months with saved entries for eligible players. Moderators and Game Masters can also prepare the following month in **Edit points**. Those entries stay private until that month begins.
+
+Hunter points start at zero each month. A player’s bounty follows the last value set this season, even across gaps. Editing only hunter points leaves that link intact. Changing the bounty, including setting it to zero, sets a new value from that month onwards until the next bounty change.
 
 ## Change staff access
 
@@ -30,7 +32,7 @@ Use dedicated staff roles. Keep the bot's Council, live, punishment and Bingo ro
 ## Upgrade an existing installation
 
 1. Back up PostgreSQL. Set `DISCORD_ADMIN_ROLE_ID` in Infisical **/shared** to a Discord role held by a trusted administrator in `DISCORD_GUILD_ID`. This fixed role keeps access even if the panel mappings are empty. Keep the old settings available until the transition is complete.
-2. Upgrade Velocity and Paper together before the first switch. On an existing CrabCraft database, Velocity creates the season columns, gallery links, Discord access table and single-current-season index on startup. Check its startup log for schema errors. A fresh database needs the full [Drizzle schema](../packages/db/src/schema.ts). See [Minecraft upgrade notes](minecraft-26.4.1.md#publishing-seasonal-statistics) for the old Paper setting.
+2. Upgrade Velocity and Paper together before deploying the website. On an existing CrabCraft database, Velocity creates the season columns, gallery links, Discord access table and single-current-season index on startup. It also enables inherited Head Hunters bounties. Any previously stored bounty counts as an explicit value because earlier versions did not record which field changed. Check the startup log for schema errors. A fresh database needs the full [Drizzle schema](../packages/db/src/schema.ts). See [Minecraft upgrade notes](minecraft-26.4.1.md#publishing-seasonal-statistics) for the old Paper setting.
 3. Deploy the website with the same PostgreSQL database, Discord guild, bot token and fixed admin role as the bot. Sign in with the fixed admin role. In **Permissions**, select the roles previously configured by `DISCORD_MODERATOR_ROLE_ID` and `DISCORD_GAME_MASTER_ROLE_ID`. In **Seasons**, set the current player role from `DISCORD_CURRENT_SEASON_ROLE_ID` and select each existing season’s channels from the old `gallery.channels` list. This is a one-time setup. Existing scores, posts and season IDs stay in place.
 4. Start the updated bot. Verify the role selections, application flow and gallery sync. Remove those three old variables and the `gallery` section in the bot JSON. Redis and bot-only role and channel settings stay in the JSON.
 5. Repost the Season Access panel if used. For a previously pinned Discord leaderboard, use `/leaderboard set` with the existing message ID and omit the season to follow the current one. Explicit pins continue to show historical rankings.

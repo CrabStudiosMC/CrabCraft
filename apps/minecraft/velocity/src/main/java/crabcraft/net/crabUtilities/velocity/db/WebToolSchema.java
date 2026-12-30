@@ -44,14 +44,14 @@ public final class WebToolSchema {
             )
             """;
 
-    // Monthly snapshots (YYYY-MM) retain final hunter points and carry bounties forward.
+    // A null monthly bounty inherits the last explicit value, including zero.
     private static final String CREATE_HEADHUNTERS_SCORES_SQL = """
             CREATE TABLE IF NOT EXISTS headhunters_scores (
                 season TEXT NOT NULL,
                 minecraft_uuid TEXT NOT NULL,
                 month TEXT NOT NULL,
                 hunter_points INTEGER NOT NULL DEFAULT 0,
-                bounty_points INTEGER NOT NULL DEFAULT 0,
+                bounty_points INTEGER,
                 CONSTRAINT headhunters_scores_pkey PRIMARY KEY (season, minecraft_uuid, month),
                 CONSTRAINT headhunters_scores_hunter_points_check CHECK (hunter_points >= 0),
                 CONSTRAINT headhunters_scores_bounty_points_check CHECK (bounty_points >= 0)
@@ -81,6 +81,7 @@ public final class WebToolSchema {
             statement.execute(CREATE_DISCORD_ACCESS_SQL);
             statement.execute(CREATE_BLOCK_GRADIENT_SHARES_SQL);
             statement.execute(CREATE_HEADHUNTERS_SCORES_SQL);
+            statement.execute("ALTER TABLE headhunters_scores ALTER COLUMN bounty_points DROP NOT NULL, ALTER COLUMN bounty_points DROP DEFAULT");
         } catch (SQLException exception) {
             logger.error("Failed to ensure web-tool database schema", exception);
         }

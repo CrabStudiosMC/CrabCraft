@@ -48,7 +48,15 @@ export async function getHeadHunters(
   includeNewPlayers = false,
   database: Pick<Database, "selectDistinctOn"> = db,
 ): Promise<HeadHunter[]> {
-  // Keep the latest bounty even if a player hasn't scored for several months.
+  const throughMonth = and(eq(scores.season, season), lte(scores.month, month));
+  // A more recent hunter score must not hide the last explicit bounty.
+  const latestBounty = database
+    .selectDistinctOn([scores.minecraft_uuid], { uuid: scores.minecraft_uuid, points: scores.bounty_points })
+    .from(scores)
+    .where(and(throughMonth, isNotNull(scores.bounty_points)))
+    .orderBy(scores.minecraft_uuid, desc(scores.month))
+    .as("latest_bounty");
+
   const rows = await database
     .selectDistinctOn([players.minecraft_uuid], {
       uuid: players.minecraft_uuid,
@@ -56,14 +64,11 @@ export async function getHeadHunters(
       nickname: players.nickname,
       month: scores.month,
       hunter: scores.hunter_points,
-      bounty: scores.bounty_points,
+      bounty: latestBounty.points,
     })
     .from(players)
-    .leftJoin(scores, and(
-      eq(players.minecraft_uuid, scores.minecraft_uuid),
-      eq(scores.season, season),
-      lte(scores.month, month),
-    ))
+    .leftJoin(scores, and(eq(players.minecraft_uuid, scores.minecraft_uuid), throughMonth))
+    .leftJoin(latestBounty, eq(players.minecraft_uuid, latestBounty.uuid))
     .where(and(eligible, includeNewPlayers ? undefined : isNotNull(scores.month)))
     .orderBy(players.minecraft_uuid, desc(scores.month));
 
@@ -89,8 +94,9 @@ export async function saveHeadHunterScores(
   season: Pick<Season, "id" | "start_date" | "end_date">,
   month: string,
   changes: HeadHunterChange[],
+  database: Database = db,
 ): Promise<boolean> {
-  return db.transaction(async (tx) => {
+  return database.transaction(async (tx) => {
     // Serialise edits across months because an earlier edit can change a carried bounty.
     const [current] = await tx.select().from(seasons)
       .where(and(eq(seasons.id, season.id), eq(seasons.is_current, true)))
@@ -99,25 +105,28 @@ export async function saveHeadHunterScores(
 
     const roster = await getHeadHunters(season.id, month, true, tx);
     const byUuid = new Map(roster.map((player) => [player.uuid, player]));
-    const dirty: HeadHunterChange[] = [];
+    const dirty: (typeof scores.$inferInsert)[] = [];
     for (const change of changes) {
       const player = byUuid.get(change.uuid);
-      if (!player || player.hunter !== change.previousHunter || player.bounty !== change.previousBounty) return false;
-      if (!player.entered || player.hunter !== change.hunter || player.bounty !== change.bounty) dirty.push(change);
+      const bountyChanged = change.bounty !== change.previousBounty;
+      if (!player || player.hunter !== change.previousHunter) return false;
+      if (bountyChanged && player.bounty !== change.previousBounty) return false;
+      if (player.entered && player.hunter === change.hunter && !bountyChanged) continue;
+      dirty.push({
+        season: season.id,
+        minecraft_uuid: change.uuid,
+        month,
+        hunter_points: change.hunter,
+        bounty_points: bountyChanged ? change.bounty : null,
+      });
     }
     if (!dirty.length) return true;
 
-    await tx.insert(scores).values(dirty.map((change) => ({
-      season: season.id,
-      minecraft_uuid: change.uuid,
-      month,
-      hunter_points: change.hunter,
-      bounty_points: change.bounty,
-    }))).onConflictDoUpdate({
+    await tx.insert(scores).values(dirty).onConflictDoUpdate({
       target: [scores.season, scores.minecraft_uuid, scores.month],
       set: {
         hunter_points: sql`excluded.hunter_points`,
-        bounty_points: sql`excluded.bounty_points`,
+        bounty_points: sql`coalesce(excluded.bounty_points, ${scores.bounty_points})`,
       },
     });
     return true;

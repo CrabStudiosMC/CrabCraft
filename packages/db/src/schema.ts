@@ -287,7 +287,8 @@ export const headHuntersScores = pgTable("headhunters_scores", {
   minecraft_uuid: text("minecraft_uuid").notNull(),
   month: text("month").notNull(),
   hunter_points: integer("hunter_points").notNull().default(0),
-  bounty_points: integer("bounty_points").notNull().default(0),
+  // NULL inherits the last bounty set this season. Zero explicitly clears it.
+  bounty_points: integer("bounty_points"),
 }, (table) => [
   primaryKey({ name: "headhunters_scores_pkey", columns: [table.season, table.minecraft_uuid, table.month] }),
   check("headhunters_scores_hunter_points_check", sql`${table.hunter_points} >= 0`),
