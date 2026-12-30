@@ -379,9 +379,8 @@ usual permission. Public chat stays blocked, including messages starting with `#
 Deploy the Paper and Velocity jars together. The backend keeps new arrivals
 hidden until it has applied the proxy's state. The configured silent-join
 hostname (`mods.crabcraft.net` by default) automatically vanishes authorised
-staff. Vanish no longer requires EssentialsX. Other features still use it.
-Before rollout, clear any old EssentialsX vanish state and revoke its vanish
-and silent-join auto-vanish permissions so both plugins do not manage visibility.
+staff.
+
 If TAB supplies the cross-server tab list, grant moderators `tab.seevanished`
 on the server running TAB as well. A Velocity TAB installation also needs
 TAB-Bridge on the Paper servers to read CrabCraft's `vanished` metadata. Check

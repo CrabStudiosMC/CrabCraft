@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
  *
  * <p>Shared by chat formatting and death/advancement rewriting so they all
  * render colours identically. Redis supplies the authoritative raw nicknames,
- * including offline players, without requiring EssentialsX.
+ * including offline players.
  */
 public final class NicknameComponentResolver {
 

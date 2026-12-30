@@ -6,7 +6,6 @@ authors: [Max]
 website: https://www.crabcraft.net
 softdepend:
   - LuckPerms
-  - Essentials
   - InvSeePlusPlus
   - InteractiveChat
   - voicechat
