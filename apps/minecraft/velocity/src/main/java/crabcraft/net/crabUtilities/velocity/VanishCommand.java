@@ -32,11 +32,7 @@ public final class VanishCommand {
     }
 
     private static int update(CrabUtilitiesVelocity plugin, Player player, boolean vanished) {
-        if (!plugin.getVanishManager().setVanished(player, vanished)) {
-            player.sendMessage(Component.text("Could not save your vanish state. Please check the proxy logs.",
-                    NamedTextColor.RED));
-            return 0;
-        }
+        plugin.getVanishManager().setVanished(player, vanished);
         player.sendMessage(Component.text(vanished
                         ? "Vanish enabled. Staff can still see you."
                         : "Vanish disabled.",

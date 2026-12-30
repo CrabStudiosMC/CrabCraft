@@ -53,7 +53,7 @@ public class ConnectionListener {
     private final CrabUtilitiesVelocity plugin;
     private final LuckPermsAltGroups altGroups;
     private final Map<Player, Login> logins = new ConcurrentHashMap<>();
-    private final Set<UUID> silentJoinPlayers = ConcurrentHashMap.newKeySet();
+    private final Set<Player> silentJoinPlayers = ConcurrentHashMap.newKeySet();
     private final Set<UUID> nicknameSeeds = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<UUID, byte[]> jadeHandshakes = new ConcurrentHashMap<>();
 
@@ -107,9 +107,9 @@ public class ConnectionListener {
         Player player = event.getPlayer();
         String uuid = player.getUniqueId().toString();
         if (shouldJoinSilently(player, plugin.getConfig().getSilentJoinHosts())) {
-            silentJoinPlayers.add(player.getUniqueId());
+            silentJoinPlayers.add(player);
         } else {
-            silentJoinPlayers.remove(player.getUniqueId());
+            silentJoinPlayers.remove(player);
         }
 
         // Warm the player's settings (Postgres -> cache + Redis hash) so the
@@ -158,11 +158,8 @@ public class ConnectionListener {
         }
 
         String currentServerName = currentServer.getServerInfo().getName();
-        if (previousServer == null && silentJoinPlayers.contains(player.getUniqueId())) {
-            if (!plugin.getVanishManager().applyVanish(player, currentServer)) {
-                player.disconnect(Component.text("Could not save your automatic vanish state. Please contact an administrator."));
-                return;
-            }
+        if (previousServer == null && silentJoinPlayers.contains(player)) {
+            plugin.getVanishManager().applyVanish(player, currentServer);
         }
 
         // Publish cached nickname state immediately. Unknown state must not be
@@ -188,7 +185,7 @@ public class ConnectionListener {
 
         Login login = logins.get(player);
         plugin.getVanishManager().beginSession(player, currentServer, visible -> {
-            if (!visible || login == null || silentJoinPlayers.contains(player.getUniqueId())) return;
+            if (!visible || login == null || silentJoinPlayers.contains(player)) return;
             login.ready.thenAccept(first ->
                     announceConnection(login, player, currentConnection, previousServer, first));
         });
@@ -217,7 +214,7 @@ public class ConnectionListener {
     public void onDisconnect(DisconnectEvent event) {
         Player player = event.getPlayer();
         jadeHandshakes.remove(player.getUniqueId());
-        silentJoinPlayers.remove(player.getUniqueId());
+        silentJoinPlayers.remove(player);
 
         var settingsService = plugin.getPlayerSettingsService();
         if (settingsService != null) {
