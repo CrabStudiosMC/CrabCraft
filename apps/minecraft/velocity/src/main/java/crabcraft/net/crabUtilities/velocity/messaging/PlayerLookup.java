@@ -12,18 +12,22 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 public final class PlayerLookup {
 
     private PlayerLookup() {}
 
     public static Optional<Player> resolve(CrabUtilitiesVelocity plugin, String name) {
-        Optional<Player> byUsername = plugin.getServer().getPlayer(name)
-                .filter(plugin.getVanishManager()::isVisible);
+        return resolve(plugin, name, plugin.getVanishManager()::isVisible);
+    }
+
+    static Optional<Player> resolve(CrabUtilitiesVelocity plugin, String name, Predicate<Player> eligible) {
+        Optional<Player> byUsername = plugin.getServer().getPlayer(name).filter(eligible);
         if (byUsername.isPresent()) return byUsername;
 
         return uniqueNicknameMatch(
-                plugin.getVanishManager().visiblePlayers(),
+                plugin.getServer().getAllPlayers().stream().filter(eligible).toList(),
                 player -> plugin.getNicknameCache().getPlainNickname(player.getUniqueId()),
                 name);
     }

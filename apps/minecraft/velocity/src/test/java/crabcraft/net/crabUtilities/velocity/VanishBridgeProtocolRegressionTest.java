@@ -18,6 +18,7 @@ import com.velocitypowered.api.scheduler.ScheduledTask;
 import com.velocitypowered.api.scheduler.Scheduler;
 import crabcraft.net.crabUtilities.vanish.VanishBridgeProtocol;
 import crabcraft.net.crabUtilities.velocity.messaging.MessageManager;
+import crabcraft.net.crabUtilities.velocity.messaging.PlayerLookup;
 import net.kyori.adventure.text.Component;
 import org.slf4j.Logger;
 
@@ -43,7 +44,7 @@ final class VanishBridgeProtocolRegressionTest {
         keepsVanishOnlyAcrossBackendSwitches();
         filtersPingSamplesAndCounts();
         guardsAutomaticVanish();
-        blocksPrivateMessagesWhileVanished();
+        limitsPrivateRepliesToContactedPlayers();
         checksSilentJoinHosts();
         announcesFirstVisibleBackendAndLeave();
         keepsUnacknowledgedAndVanishedLoginsPrivate();
@@ -104,26 +105,71 @@ final class VanishBridgeProtocolRegressionTest {
         }
     }
 
-    private static void blocksPrivateMessagesWhileVanished() throws IOException {
-        try (Harness h = new Harness()) {
+    private static void limitsPrivateRepliesToContactedPlayers() throws IOException {
+        try (Harness h = new Harness(UUID.randomUUID().toString().substring(0, 12))) {
+            h.begin(h.first);
+            h.message(h.first, h.first.lastPayload());
+            var received = new ArrayList<Component>();
+            var hidden = h.addPlayer(received);
+            var other = h.addPlayer(new ArrayList<>());
+            var nicknames = new NicknameCache();
+            String nickname = UUID.randomUUID().toString().substring(0, 12);
+            nicknames.setNickname(hidden.getUniqueId(), nickname);
             var config = VelocityConfig.load(h.directory, h.plugin.getLogger());
-            var messages = new MessageManager(new CrabUtilitiesVelocity(
+            var declined = new HashSet<UUID>();
+            var settings = new PlayerSettingsService(h.plugin, null, config) {
+                @Override public boolean acceptsMessages(UUID id) { return !declined.contains(id); }
+            };
+            var plugin = new CrabUtilitiesVelocity(
                     h.plugin.getServer(), h.plugin.getLogger(), h.directory) {
                 @Override public VanishManager getVanishManager() { return h.manager; }
                 @Override public VelocityConfig getConfig() { return config; }
-            });
+                @Override public NicknameCache getNicknameCache() { return nicknames; }
+                @Override public PlayerSettingsService getPlayerSettingsService() { return settings; }
+            };
+            var muted = new HashSet<UUID>();
+            var messages = new MessageManager(plugin) {
+                @Override protected boolean denyMutedSender(Player player) { return muted.contains(player.getUniqueId()); }
+            };
             Component text = Component.text(UUID.randomUUID().toString());
-            Component warning = config.messages().render("vanish.chat-blocked");
-            h.manager.setVanished(h.player, true);
-            check(!messages.sendToName(h.player, UUID.randomUUID().toString(), text),
-                    "a direct private message succeeded in vanish");
+            String name = hidden.getUsername();
+            String recipient = h.player.getUsername();
+            h.manager.setVanished(hidden, true);
+            check(!messages.sendToName(h.player, name, text) && !messages.sendToName(h.player, nickname, text),
+                    "a hidden player could be contacted without an invitation");
+            check(h.notices.getLast().equals(config.messages().render("private-messages.player-not-found")),
+                    "unsolicited messages revealed a hidden player");
+            muted.add(hidden.getUniqueId());
+            check(!messages.sendToName(hidden, recipient, text), "vanish bypassed a mute");
+            muted.clear();
+            declined.add(h.playerId);
+            check(!messages.sendToName(hidden, recipient, text), "vanish bypassed message settings");
+            declined.clear();
+            check(!messages.sendToName(h.player, name, text), "failed sends allowed replies");
+
+            check(messages.sendToName(hidden, recipient, text), "hidden sender could not initiate a message");
+            check(PlayerLookup.resolve(plugin, name).isEmpty() && PlayerLookup.resolve(plugin, nickname).isEmpty(),
+                    "contact exposed the sender to public lookup");
+            check(!messages.sendToName(other, name, text), "a third party could message the hidden sender");
+            int before = received.size();
             messages.reply(h.player, text);
-            check(h.notices.equals(List.of(warning, warning)),
-                    "private messages or replies reached target lookup before the vanish check");
-            h.manager.setVanished(h.player, false);
+            check(received.size() == before + 1, "reply did not reach the hidden sender");
+            check(messages.sendToName(h.player, name, text) && messages.sendToName(h.player, nickname, text),
+                    "contact could not message back by username or nickname");
+
+            h.manager.setVanished(hidden, false);
+            h.manager.setVanished(hidden, true);
+            before = received.size();
             messages.reply(h.player, text);
-            check(h.notices.getLast().equals(config.messages().render("private-messages.no-reply-target")),
-                    "replies stayed blocked after leaving vanish");
+            check(received.size() == before && !messages.sendToName(h.player, name, text),
+                    "an old conversation granted access in a new vanish");
+            messages.reply(hidden, text);
+            check(messages.sendToName(h.player, name, text), "an outgoing reply did not allow a response");
+            h.begin(h.second);
+            h.message(h.second, h.second.lastPayload());
+            check(messages.sendToName(h.player, name, text), "a backend switch lost reply access");
+            h.manager.onDisconnect(new DisconnectEvent(h.player, DisconnectEvent.LoginStatus.SUCCESSFUL_LOGIN));
+            check(!h.manager.canReplyToVanished(h.player, hidden), "disconnect retained reply access");
         }
     }
 
@@ -354,6 +400,7 @@ final class VanishBridgeProtocolRegressionTest {
         private final List<String> discord = new ArrayList<>();
         private final List<Runnable> delayedTasks = new ArrayList<>();
         private final List<Component> notices = new ArrayList<>();
+        private final List<Player> players = new ArrayList<>();
         private final Player player;
         private final CrabUtilitiesVelocity plugin;
         private final VanishManager manager;
@@ -363,15 +410,21 @@ final class VanishBridgeProtocolRegressionTest {
         private boolean online = true;
 
         private Harness() throws IOException {
+            this("Moderator");
+        }
+
+        private Harness(String username) throws IOException {
             player = stub(Player.class, (proxy, method, args) -> switch (method.getName()) {
                 case "getUniqueId" -> playerId;
-                case "getUsername" -> "Moderator";
+                case "getUsername" -> username;
+                case "playSound" -> null;
                 case "isActive" -> online;
                 case "sendMessage" -> { notices.add((Component) args[0]); yield null; }
                 case "getCurrentServer" -> Optional.ofNullable(current).map(backend -> backend.connection);
                 case "hasPermission" -> permissions.contains(args[0]);
                 default -> throw new UnsupportedOperationException(method.getName());
             });
+            players.add(player);
             first = new Backend("survival");
             second = new Backend("creative");
             current = first;
@@ -396,13 +449,28 @@ final class VanishBridgeProtocolRegressionTest {
                 case "getScheduler" -> scheduler;
                 case "getPluginManager" -> stub(PluginManager.class, (p, m, a) -> false);
                 case "getChannelRegistrar" -> stub(ChannelRegistrar.class, (p, m, a) -> null);
-                case "getAllPlayers" -> online ? List.of(player) : List.of();
-                case "getPlayer" -> online && (playerId.equals(args[0]) || player.getUsername().equals(args[0]))
-                        ? Optional.of(player) : Optional.empty();
+                case "getAllPlayers" -> online ? players : List.of();
+                case "getPlayer" -> online ? players.stream().filter(p -> p.getUniqueId().equals(args[0])
+                        || p.getUsername().equals(args[0])).findFirst() : Optional.empty();
                 default -> throw new UnsupportedOperationException(method.getName());
             });
             plugin = new CrabUtilitiesVelocity(proxyServer, stub(Logger.class, (proxy, method, args) -> null), directory);
             manager = new VanishManager(plugin);
+        }
+
+        private Player addPlayer(List<Component> inbox) {
+            UUID id = UUID.randomUUID();
+            Player extra = stub(Player.class, (proxy, method, args) -> switch (method.getName()) {
+                case "getUniqueId" -> id;
+                case "getUsername" -> id.toString().substring(0, 12);
+                case "getCurrentServer" -> Optional.empty();
+                case "hasPermission" -> false;
+                case "sendMessage" -> { inbox.add((Component) args[0]); yield null; }
+                case "playSound" -> null;
+                default -> throw new UnsupportedOperationException(method.getName());
+            });
+            players.add(extra);
+            return extra;
         }
 
         private void runDelayedTasks() {

@@ -352,9 +352,11 @@ that server, all visible players appear under Players. Moderators who can
 see vanished players get a `[hidden]` marker before each vanished name.
 Everyone else's list excludes those players from both names and counts.
 
-While vanished, you can only send text through staff chat (`/sc` or `/staffchat`)
-with the usual staff chat permission. Public chat, private messages and replies
-are blocked. A leading `#` is ordinary chat text and does not select staff chat.
+While vanished, you can send private messages with `/msg` and `/r`. Only players
+you message while vanished can message you back. This lasts across server
+switches until you leave vanish or either of you disconnects. Mutes and private
+message settings still apply. Staff chat (`/sc` or `/staffchat`) requires the
+usual permission. Public chat stays blocked, including messages starting with `#`.
 
 Deploy the Paper and Velocity jars together. The backend keeps new arrivals
 hidden until it has applied the proxy's state. The configured silent-join

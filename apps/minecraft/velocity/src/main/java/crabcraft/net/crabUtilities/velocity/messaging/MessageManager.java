@@ -40,46 +40,37 @@ public class MessageManager {
     }
 
     public boolean sendToName(CommandSource source, String targetName, Component message) {
-        if (source instanceof Player player && denyVanishedSender(player)) return false;
-        Optional<Player> target = PlayerLookup.resolve(plugin, targetName);
-        if (target.isEmpty()) {
-            deliver(source, MINI_MESSAGE.deserialize(plugin.getConfig().getMsgPlayerNotFound()));
-            return false;
-        }
-        return send(source, target.get(), message);
+        return send(source, PlayerLookup.resolve(plugin, targetName, target -> canMessage(source, target)), message);
     }
 
     public void reply(Player source, Component message) {
-        if (denyVanishedSender(source)) return;
         UUID partner = replyTargets.get(source.getUniqueId());
         if (partner == null) {
             deliver(source, MINI_MESSAGE.deserialize(plugin.getConfig().getMsgNoReplyTarget()));
             return;
         }
 
-        Optional<Player> target = plugin.getServer().getPlayer(partner)
-                .filter(plugin.getVanishManager()::isVisible);
-        if (target.isEmpty()) {
-            deliver(source, MINI_MESSAGE.deserialize(plugin.getConfig().getMsgPlayerNotFound()));
-            return;
-        }
-        send(source, target.get(), message);
+        send(source, plugin.getServer().getPlayer(partner), message);
     }
 
-    private boolean denyVanishedSender(Player player) {
-        if (!plugin.getVanishManager().isVanished(player)) return false;
-        deliver(player, plugin.getConfig().messages().render("vanish.chat-blocked"));
-        return true;
+    private boolean canMessage(CommandSource source, Player target) {
+        var vanish = plugin.getVanishManager();
+        return vanish.isVisible(target) || source instanceof Player sender && vanish.canReplyToVanished(sender, target);
     }
 
-    boolean denyMutedSender(Player player) {
+    protected boolean denyMutedSender(Player player) {
         var mute = plugin.getModeration().mute(player.getUniqueId());
         if (mute == null) return false;
         deliver(player, ModerationMessages.muted(plugin.getConfig().messages(), mute.reason(), mute.expiresAt()));
         return true;
     }
 
-    private boolean send(CommandSource source, Player target, Component message) {
+    private boolean send(CommandSource source, Optional<Player> recipient, Component message) {
+        if (recipient.isEmpty() || !canMessage(source, recipient.get())) {
+            deliver(source, MINI_MESSAGE.deserialize(plugin.getConfig().getMsgPlayerNotFound()));
+            return false;
+        }
+        Player target = recipient.get();
         if (source instanceof Player player && denyMutedSender(player)) return false;
         UUID senderId = source instanceof Player p ? p.getUniqueId() : CONSOLE_UUID;
         if (senderId.equals(target.getUniqueId())) {
@@ -111,6 +102,7 @@ public class MessageManager {
 
         deliver(source, outgoing);
         deliver(target, incoming);
+        if (source instanceof Player sender) plugin.getVanishManager().recordPrivateMessage(sender, target);
         playIncomingSound(target);
 
         replyTargets.put(senderId, target.getUniqueId());
