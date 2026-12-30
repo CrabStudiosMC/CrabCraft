@@ -45,13 +45,10 @@ public final class FfmpegPcmStream implements AutoCloseable {
     reader = Thread.ofVirtual().name("CD-ffmpeg-reader").start(this::readLoop);
   }
 
-  static FfmpegPcmStream stream(String path, ResolvedTrack track, float volume, MediaDestinationPolicy policy,
-                                MediaPolicyProxy proxy, int maxSeconds, DiscAudioCache.Recording recording)
-      throws IOException {
-    policy.approve(track.streamUrl());
+  static FfmpegPcmStream stream(String path, ResolvedTrack track, float volume,
+                                int maxSeconds, DiscAudioCache.Recording recording) throws IOException {
     if (!Float.isFinite(volume)) throw new IOException("audio volume must be finite");
-    String proxyUrl = proxy.url();
-    var args = command(path, track, volume, proxyUrl, maxSeconds);
+    var args = pipeCommand(path, null, volume, maxSeconds);
     if (recording != null) {
       // FD 2 carries only compressed audio. Copy the input before the per-disc volume filter.
       args.set(args.indexOf("-loglevel") + 1, "quiet");
@@ -60,46 +57,62 @@ public final class FfmpegPcmStream implements AutoCloseable {
     }
     ProcessBuilder builder = MediaProcess.builder(args);
     if (recording == null) builder.redirectError(ProcessBuilder.Redirect.DISCARD);
-    builder.environment().put("http_proxy", proxyUrl);
-    builder.environment().put("https_proxy", proxyUrl);
-    return new FfmpegPcmStream(builder.start(), recording);
+    return pipe(builder, track.lavalink().audio(track.youtubeId()), recording);
   }
 
   static FfmpegPcmStream replay(String path, DiscAudioCache.Hit hit, float volume) throws IOException {
     if (!Float.isFinite(volume)) throw new IOException("audio volume must be finite");
-    // Cached audio can only read the already opened pipe. Never enable file URLs on a remote decoder.
-    var args = new ArrayList<>(List.of(path, "-nostdin", "-hide_banner", "-loglevel", "error",
-      "-protocol_whitelist", "pipe", "-f", hit.container().format, "-i", "pipe:0"));
-    pcmOutput(args, volume, 0);
-    var decoder = MediaProcess.builder(args).redirectError(ProcessBuilder.Redirect.DISCARD).start();
-    Thread.ofVirtual().name("CD-disc-replay").start(() -> {
-      try (var audio = hit.audio(); var input = decoder.getOutputStream()) {
-        audio.transferTo(input);
-      } catch (IOException ignored) {
-        // Ejecting a disc closes the input pipe.
-      }
-    });
-    return new FfmpegPcmStream(decoder);
+    var args = pipeCommand(path, hit.container().format, volume, 0);
+    return pipe(MediaProcess.builder(args).redirectError(ProcessBuilder.Redirect.DISCARD), hit.audio(), null);
   }
 
-  static List<String> command(String ffmpegPath, ResolvedTrack track, float volume,
-                              String policyProxyUrl, int maxSeconds) {
-    List<String> command = new ArrayList<>(List.of(
-      ffmpegPath, "-nostdin", "-hide_banner", "-loglevel", "error",
-      "-protocol_whitelist", "http,https,tls,tcp,crypto,httpproxy,data",
-      "-rw_timeout", "15000000", "-http_proxy", policyProxyUrl,
-      "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"));
-    if (track.userAgent() != null) command.addAll(List.of("-user_agent", track.userAgent()));
-    command.addAll(List.of("-i", track.streamUrl()));
-    pcmOutput(command, volume, maxSeconds);
-    return command;
+  private static List<String> pipeCommand(String path, String format, float volume, int maxSeconds) {
+    var args = new ArrayList<>(List.of(path, "-nostdin", "-hide_banner", "-loglevel", "error",
+      "-protocol_whitelist", "pipe"));
+    if (format != null) args.addAll(List.of("-f", format));
+    args.addAll(List.of("-i", "pipe:0"));
+    pcmOutput(args, volume, maxSeconds);
+    return args;
+  }
+
+  private static FfmpegPcmStream pipe(ProcessBuilder builder, InputStream audio,
+                                      DiscAudioCache.Recording recording) throws IOException {
+    Process decoder;
+    try {
+      decoder = builder.start();
+    } catch (IOException | RuntimeException e) {
+      audio.close();
+      throw e;
+    }
+    Thread.ofVirtual().name("CD-ffmpeg-input").start(() -> {
+      try (audio; var input = decoder.getOutputStream()) {
+        byte[] buffer = new byte[16 * 1024];
+        while (decoder.isAlive()) {
+          int count;
+          try {
+            count = audio.read(buffer);
+          } catch (IOException e) {
+            // A dropped source must not look like a complete clip when FFmpeg sees EOF.
+            decoder.destroyForcibly();
+            return;
+          }
+          if (count < 0) break;
+          input.write(buffer, 0, count);
+        }
+      } catch (IOException ignored) {
+        // Ejecting a disc or reaching the horn limit closes the input pipe.
+      }
+    });
+    return new FfmpegPcmStream(decoder, recording);
   }
 
   private static void pcmOutput(List<String> command, float volume, int maxSeconds) {
     command.addAll(List.of("-map", "0:a:0", "-vn", "-sn", "-dn"));
     if (volume != 1f) {
-      command.add("-af");
-      command.add("volume=" + Math.clamp(volume, 0f, 2f));
+      String gain = "volume=" + Math.clamp(volume, 0f, 2f);
+      // Keep boosted peaks in floating point until the limiter has brought them below clipping.
+      if (volume > 1f) gain += ":precision=double,alimiter=limit=0.97:level=0:latency=1";
+      command.addAll(List.of("-af", gain));
     }
     if (maxSeconds > 0) {
       command.add("-t");

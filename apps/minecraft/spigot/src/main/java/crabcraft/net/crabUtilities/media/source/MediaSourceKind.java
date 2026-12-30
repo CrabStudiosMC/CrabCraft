@@ -1,41 +1,31 @@
 package crabcraft.net.crabUtilities.media.source;
 
-import crabcraft.net.crabUtilities.media.file.MediaConfig;
-
 import java.net.URI;
-import java.net.URISyntaxException;
 import java.util.Locale;
 
-/** Creation and editing only. Configured filters can narrow the two providers. */
+/** Classifies links without resolving hostnames. */
 public enum MediaSourceKind {
-  YOUTUBE("youtube"),
-  SOUNDCLOUD("soundcloud");
-
-  private final String permissionSuffix;
-
-  MediaSourceKind(String permissionSuffix) {
-    this.permissionSuffix = permissionSuffix;
-  }
+  YOUTUBE, SOUNDCLOUD;
 
   public String permissionSuffix() {
-    return permissionSuffix;
+    return name().toLowerCase(Locale.ROOT);
   }
 
-  public static MediaSourceKind classify(String source, MediaConfig config) {
-    if (source == null || source.isBlank()) return null;
+  public static MediaSourceKind forUrl(String url) {
+    if (url == null || url.length() > 4096) return null;
     try {
-      URI uri = new URI(source);
-      if (uri.getHost() == null || uri.getUserInfo() != null
-          || !("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))) return null;
-      var kind = switch (uri.getHost().toLowerCase(Locale.ROOT)) {
+      URI uri = URI.create(url);
+      if (uri.getHost() == null || uri.getRawUserInfo() != null || uri.getPort() != -1
+          || !uri.getRawAuthority().equalsIgnoreCase(uri.getHost())
+          || !("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
+          || uri.getRawPath().length() < 2 || uri.getRawPath().startsWith("//")) return null;
+      String host = uri.getHost().toLowerCase(Locale.ROOT);
+      return switch (host) {
         case "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be" -> YOUTUBE;
         case "soundcloud.com", "www.soundcloud.com", "m.soundcloud.com", "on.soundcloud.com" -> SOUNDCLOUD;
         default -> null;
       };
-      if (kind == null) return null;
-      var rule = config.rules().get(kind);
-      return rule != null && rule.filter().matcher(source).matches() ? kind : null;
-    } catch (URISyntaxException ignored) {
+    } catch (IllegalArgumentException ignored) {
       return null;
     }
   }

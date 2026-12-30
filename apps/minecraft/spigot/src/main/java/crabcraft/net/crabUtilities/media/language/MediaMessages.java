@@ -20,6 +20,7 @@ public final class MediaMessages {
     Map.entry("error.command.invalid-settings",
       "<#f77069>The volume or range is outside the allowed limits."),
     Map.entry("error.play.no-matches", "<#f77069>Couldn't find that track."),
+    Map.entry("error.play.drm", "<#f77069>This track is DRM protected and cannot be played on CrabCraft."),
     Map.entry("error.play.audio-load", "<#f77069>Something went wrong loading that track."),
     Map.entry("error.play.busy",
       "<#f77069>Too many media tracks are playing. Try again shortly."),

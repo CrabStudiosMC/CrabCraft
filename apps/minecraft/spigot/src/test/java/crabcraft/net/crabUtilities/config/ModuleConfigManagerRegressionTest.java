@@ -112,7 +112,7 @@ public final class ModuleConfigManagerRegressionTest {
                 "integration configuration disappeared from the merged view");
         check(!merged.getBoolean("mod-protocols.accurate-block-placement.enabled"),
                 "accurate block placement is not opt-in in the merged view");
-        check(merged.getString("media.providers.yt-dlp-path", "").equals("auto"),
+        check(merged.getString("media.providers.ffmpeg-path", "").equals("auto"),
                 "media configuration disappeared from the merged view");
         check(!merged.getBoolean("tweaks.view-distance.enabled"),
                 "view-distance tweak is not opt-in in the merged view");
@@ -129,25 +129,25 @@ public final class ModuleConfigManagerRegressionTest {
         check(changed, "missing media defaults were not added");
         check(custom.getDouble("media.discs.volume") == 0.35D,
                 "custom media value was overwritten by a default");
-        check(custom.getString("media.providers.yt-dlp-path", "").equals("auto"),
+        check(custom.getString("media.providers.ffmpeg-path", "").equals("auto"),
                 "missing media provider default was not added");
-        check("auto".equals(custom.getString("media.providers.yt-dlp-js-runtime")),
-                "existing installs without a runtime setting did not enable automatic Deno");
-        custom.set("media.providers.yt-dlp-js-runtime", "node");
+        check("http://127.0.0.1:2333".equals(custom.getString("media.providers.lavalink.url")),
+                "missing Lavalink default");
+        custom.set("media.providers.lavalink.url", "node");
         check(!ModuleConfigManager.mergeDefaults(custom, load("modules/media.yml"))
-                        && "node".equals(custom.getString("media.providers.yt-dlp-js-runtime")),
-                "operator runtime was replaced");
+                        && "node".equals(custom.getString("media.providers.lavalink.url")),
+                "operator URL was replaced");
     }
 
     private static void verifyCustomCommentsArePreserved() throws Exception {
         YamlConfiguration defaults = load("modules/media.yml");
         YamlConfiguration custom = load("modules/media.yml");
-        String path = "media.providers.yt-dlp-js-runtime";
+        String path = "media.providers.lavalink.url";
         custom.setInlineComments(path, List.of());
-        custom.setComments("media.providers.yt-dlp-path", List.of(" Our local binary"));
+        custom.setComments("media.providers.ffmpeg-path", List.of(" Our local binary"));
         check(!ModuleConfigManager.mergeDefaults(custom, defaults), "reload rewrote existing settings");
         check(custom.getInlineComments(path).isEmpty(), "reload restored stripped comments");
-        check(custom.getComments("media.providers.yt-dlp-path").equals(List.of(" Our local binary")),
+        check(custom.getComments("media.providers.ffmpeg-path").equals(List.of(" Our local binary")),
                 "operator comment overwritten");
         custom.set(path, null);
         check(ModuleConfigManager.mergeDefaults(custom, defaults), "missing key ignored");

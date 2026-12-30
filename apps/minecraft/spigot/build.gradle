@@ -41,6 +41,7 @@ dependencies {
     paperweight.paperDevBundle(rootProject.paperBundleVersion)
     compileOnly("de.maxhenkel.voicechat:voicechat-api:2.6.27")
     testImplementation("de.maxhenkel.voicechat:voicechat-api:2.6.27")
+    implementation("org.concentus:Concentus:1.0.1")
     compileOnly("me.clip:placeholderapi:2.11.6")
     testCompileOnly("me.clip:placeholderapi:2.11.6")
     compileOnly("de.bluecolored:bluemap-api:2.7.7")
@@ -54,6 +55,7 @@ dependencies {
 }
 
 shadowJar {
+    relocate 'org.concentus', 'crabcraft.net.libs.concentus'
     configurations = [project.configurations.runtimeClasspath]
     archiveClassifier.set('')
     archiveVersion.set('')
@@ -190,7 +192,8 @@ tasks.register('pluginJarContentsRegressionTest') {
 
     doLast {
         Set<String> expected = new TreeSet<>()
-        expected.addAll(['META-INF/LICENSE', 'META-INF/THIRD_PARTY_NOTICES.md', 'jade/NOTICE'])
+        expected.addAll(['META-INF/LICENSE', 'META-INF/THIRD_PARTY_NOTICES.md', 'jade/NOTICE',
+                         'CONCENTUS_LICENSE', 'crabcraft/net/libs/concentus/OpusEncoder.class'])
         sourceSets.main.output.classesDirs.files.each { root ->
             if (!root.isDirectory()) return
             fileTree(root).matching { include '**/*.class' }.visit { details ->

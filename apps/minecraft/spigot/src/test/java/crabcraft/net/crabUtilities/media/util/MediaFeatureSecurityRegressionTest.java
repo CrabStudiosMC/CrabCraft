@@ -25,25 +25,29 @@ public final class MediaFeatureSecurityRegressionTest {
   private static void verifyProviderMatchesWholeUrl() throws Exception {
     YamlConfiguration yaml = loadMedia();
     MediaConfig config = MediaConfig.load(yaml);
-    check(MediaSourceKind.classify("https://www.youtube.com/watch?v=abc", config) == MediaSourceKind.YOUTUBE,
+    check(config.classify("https://www.youtube.com/watch?v=abc") == MediaSourceKind.YOUTUBE,
       "valid YouTube URLs must remain publicly classifiable");
-    check(MediaSourceKind.classify("https://youtu.be/abc", config) == MediaSourceKind.YOUTUBE,
+    check(config.classify("https://youtu.be/abc") == MediaSourceKind.YOUTUBE,
       "short YouTube links must remain publicly classifiable");
-    check(MediaSourceKind.classify("https://soundcloud.com/artist/track", config) == MediaSourceKind.SOUNDCLOUD,
+    check(config.classify("https://soundcloud.com/artist/track") == MediaSourceKind.SOUNDCLOUD,
       "valid SoundCloud URLs must remain publicly classifiable");
-    check(MediaSourceKind.classify("https://on.soundcloud.com/shared", config) == MediaSourceKind.SOUNDCLOUD,
+    check(config.classify("https://on.soundcloud.com/shared") == MediaSourceKind.SOUNDCLOUD,
       "SoundCloud share links were rejected");
-    check(MediaSourceKind.classify("https://music.youtube.com/watch?v=abc", config) == MediaSourceKind.YOUTUBE,
+    check(config.classify("https://music.youtube.com/watch?v=abc") == MediaSourceKind.YOUTUBE,
       "YouTube Music links were rejected");
     check(config.discs().cache().equals(new MediaConfig.DiscCache(true, 2048L * 1024 * 1024, 14, 900)),
       "unexpected disc cache defaults");
+    String channel = "test-" + java.util.UUID.randomUUID();
+    yaml.set("media.creation.remote.twitch.filter", ".+");
+    yaml.set("media.creation.remote.bandcamp.filter", ".+");
     yaml.set("media.creation.remote.http.filter", ".+");
     yaml.set("media.creation.remote.youtube.filter", ".+");
     var legacy = MediaConfig.load(yaml);
-    for (String other : Set.of("https://example.org/track.mp3", "https://www.twitch.tv/someone",
+    for (String other : Set.of("https://example.org/track.mp3", "https://www.twitch.tv.invalid/test",
+        "https://www.twitch.tv/" + channel, "https://" + channel + ".bandcamp.com/track/" + channel,
         "http://127.0.0.1/?next=https://www.youtube.com/watch?v=abc",
         "http://169.254.169.254/https://soundcloud.com/artist/track", "https://youtube.com.example.org/watch?v=abc")) {
-      check(MediaSourceKind.classify(other, legacy) == null, "old filters allowed another provider");
+      check(legacy.classify(other) == null, "old filters allowed another provider");
     }
     yaml.set("media.creation.remote.youtube.filter", "[");
     yaml.set("media.horns.cache.enabled", false);
@@ -52,7 +56,7 @@ public final class MediaFeatureSecurityRegressionTest {
     yaml.set("media.discs.cache.expire-after-days", 3);
     yaml.set("media.discs.cache.max-track-duration-minutes", 5);
     MediaConfig reloaded = MediaConfig.load(yaml);
-    check(MediaSourceKind.classify("https://youtu.be/abc", reloaded) == null,
+    check(reloaded.classify("https://youtu.be/abc") == null,
       "invalid provider regex granted public creation");
     check(reloaded.discs().cache().equals(new MediaConfig.DiscCache(false, 64L * 1024 * 1024, 3, 300)),
       "disc cache settings did not reload");

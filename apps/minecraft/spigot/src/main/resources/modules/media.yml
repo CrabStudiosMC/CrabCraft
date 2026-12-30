@@ -39,8 +39,7 @@ media:
 
   # "auto" checks PATH first, then downloads verified tools when supported.
   providers:
-    yt-dlp-path: "auto"
     ffmpeg-path: "auto"
-    yt-dlp-js-runtime: "auto"  # Uses Deno for YouTube. Set "node" to use Node.js.
-    yt-dlp-cookies: ""
-    yt-dlp-proxy: ""
+    lavalink:
+      url: "http://127.0.0.1:2333"  # Use HTTPS for a separate host.
+      password: ""

@@ -16,6 +16,7 @@ Copyright (c) 2021 jmattingley23. Licensed under the MIT Licence. The required l
 
 ## Other bundled Minecraft components
 
+- The Spigot JAR includes Concentus 1.0.1 for music disc encoding. Its copyright and licence terms are included in `CONCENTUS_LICENSE` in the JAR.
 - GreenChunk licence notices are preserved under `apps/minecraft/spigot/src/main/resources/greenchunk`.
 - View Distance Tweaks' MIT notice is preserved under `apps/minecraft/spigot/src/main/resources/view-distance-tweaks/LICENSE`.
 - The Unbounded font used by the Discord bot is licensed under the SIL Open Font Licence 1.1; its licence is preserved beside the font at `apps/bot/assets/player-card/OFL.txt`.

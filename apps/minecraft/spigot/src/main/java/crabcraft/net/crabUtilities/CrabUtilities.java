@@ -113,7 +113,7 @@ public final class CrabUtilities extends JavaPlugin {
         this.moderationToolsManager = new ModerationToolsManager(this);
         moderationToolsManager.register();
 
-        // Discs, horns and the shared yt-dlp/FFmpeg media pipeline.
+        // Discs, horns and the shared Lavalink/FFmpeg media pipeline.
         MediaFeature.enable(this);
 
         // SVC plugin-message channels — required to inject fake PlayerStatePackets
@@ -398,10 +398,8 @@ public final class CrabUtilities extends JavaPlugin {
     }
 
     private void reloadMediaRuntime(List<String> messages) {
-        boolean mediaPolicyReloaded = MediaFeature.get().refreshConfiguration();
-        messages.add(mediaPolicyReloaded
-                ? "Media settings and destination policy reloaded."
-                : "Media settings reloaded, but the destination policy could not be restarted.");
+        MediaFeature.get().refreshConfiguration();
+        messages.add("Media settings reloaded.");
     }
 
     private void reloadCoreRuntime(List<String> messages) {

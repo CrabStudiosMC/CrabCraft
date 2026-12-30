@@ -15,8 +15,13 @@ public record MediaConfig(boolean debug, Disc discs, Horn horns, Providers provi
                      DiscCache cache) {}
   public record DiscCache(boolean enabled, long maxBytes, int expireDays, int maxSeconds) {}
   public record Horn(float volume, int range, int maxSeconds, int cooldownTicks, int cacheSize) {}
-  public record Providers(String ytDlpPath, String ffmpegPath, String cookies, String proxy,
-                          String jsRuntime) {}
+  public record Providers(String ffmpegPath, String lavalinkUrl, String lavalinkPassword) {}
+  public MediaSourceKind classify(String source) {
+    var kind = MediaSourceKind.forUrl(source);
+    var rule = kind == null ? null : rules.get(kind);
+    return rule != null && rule.filter().matcher(source).matches() ? kind : null;
+  }
+
   public record Rule(Pattern filter, int model) {}
 
   public static MediaConfig load(ConfigurationSection config) {
@@ -48,11 +53,9 @@ public record MediaConfig(boolean debug, Disc discs, Horn horns, Providers provi
         Math.max(0, config.getInt("media.horns.cooldown-ticks", 140)),
         config.getBoolean("media.horns.cache.enabled", true)
           ? Math.max(0, config.getInt("media.horns.cache.size", 50)) : 0),
-      new Providers(config.getString("media.providers.yt-dlp-path", "auto"),
-        config.getString("media.providers.ffmpeg-path", "auto"),
-        config.getString("media.providers.yt-dlp-cookies", ""),
-        config.getString("media.providers.yt-dlp-proxy", ""),
-        config.getString("media.providers.yt-dlp-js-runtime", "auto").strip()),
+      new Providers(config.getString("media.providers.ffmpeg-path", "auto"),
+        config.getString("media.providers.lavalink.url", "").strip(),
+        config.getString("media.providers.lavalink.password", "")),
       Map.copyOf(rules));
   }
 }
