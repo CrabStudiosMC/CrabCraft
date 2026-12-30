@@ -58,6 +58,7 @@ public final class CoordinateHudManager implements Listener {
 
     private void refresh() {
         viewers.forEach((player, display) -> {
+            if (plugin.isVanished(player)) return;
             Component message = display.update(Location.locToBlock(player.getX()), Location.locToBlock(player.getY()),
                     Location.locToBlock(player.getZ()), player.getYaw());
             if (message != null) player.sendActionBar(message);

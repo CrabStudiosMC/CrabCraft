@@ -2,6 +2,8 @@ package crabcraft.net.crabUtilities;
 
 import com.destroystokyo.paper.event.server.PaperServerListPingEvent;
 import crabcraft.net.crabUtilities.vanish.VanishBridgeProtocol;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -25,6 +27,8 @@ public final class PaperVanishManager implements Listener, PluginMessageListener
 
     public static final String SEE_PERMISSION = "crabutilities.vanish.see";
     private static final String STAFF_PERMISSION = "crabutilities.staffchat";
+    private static final Component VANISH_REMINDER = Component.text("You are ", NamedTextColor.YELLOW)
+            .append(Component.text("vanished", NamedTextColor.GOLD));
 
     private final Plugin plugin;
     private final Consumer<Player> onStatusChanged;
@@ -54,6 +58,7 @@ public final class PaperVanishManager implements Listener, PluginMessageListener
                 plugin, VanishBridgeProtocol.CHANNEL, this);
         plugin.getServer().getMessenger().unregisterOutgoingPluginChannel(plugin, VanishBridgeProtocol.CHANNEL);
         for (Player target : plugin.getServer().getOnlinePlayers()) {
+            if (!isPending(target) && isVanished(target)) target.sendActionBar(Component.empty());
             target.removeMetadata("vanished", plugin);
             for (Player viewer : plugin.getServer().getOnlinePlayers()) {
                 if (!viewer.equals(target)) viewer.showPlayer(plugin, target);
@@ -123,6 +128,8 @@ public final class PaperVanishManager implements Listener, PluginMessageListener
 
         states.put(carrier.getUniqueId(), message);
         updateMetadata(carrier, message.vanished());
+        if (message.vanished()) carrier.sendActionBar(VANISH_REMINDER);
+        else if (previous != null && previous.vanished()) carrier.sendActionBar(Component.empty());
         refreshVisibility(carrier);
         onStatusChanged.accept(carrier);
         // An acknowledgement means the visibility rules have already been applied.
@@ -140,8 +147,11 @@ public final class PaperVanishManager implements Listener, PluginMessageListener
 
     void refresh() {
         for (Player target : plugin.getServer().getOnlinePlayers()) {
-            if (!states.containsKey(target.getUniqueId())) {
+            var state = states.get(target.getUniqueId());
+            if (state == null) {
                 target.sendPluginMessage(plugin, VanishBridgeProtocol.CHANNEL, VanishBridgeProtocol.ready());
+            } else if (state.vanished()) {
+                target.sendActionBar(VANISH_REMINDER);
             }
             if (isVanished(target) && refreshVisibility(target)) onStatusChanged.accept(target);
         }

@@ -1,5 +1,6 @@
 package crabcraft.net.crabUtilities.media.audio;
 
+import crabcraft.net.crabUtilities.media.MediaFeature;
 import crabcraft.net.crabUtilities.media.item.MediaItemCodec;
 import de.maxhenkel.voicechat.api.ServerPlayer;
 import net.kyori.adventure.text.Component;
@@ -64,7 +65,8 @@ final class JukeboxDisplay {
       UUID id = listener.getUuid();
       present.add(id);
       if (seconds < showUntil.computeIfAbsent(id, ignored -> seconds + 5)
-          && listener.getPlayer() instanceof Player player) player.sendActionBar(title);
+          && listener.getPlayer() instanceof Player player
+          && !MediaFeature.get().getJavaPlugin().isVanished(player)) player.sendActionBar(title);
     }
     showUntil.keySet().retainAll(present);
     return true;
