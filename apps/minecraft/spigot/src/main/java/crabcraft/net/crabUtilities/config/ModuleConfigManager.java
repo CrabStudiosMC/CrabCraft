@@ -34,7 +34,7 @@ public final class ModuleConfigManager {
             new ModuleSpec(
                     "gameplay",
                     "gameplay.yml",
-                    List.of("phantoms", "restricted-area")),
+                    List.of("phantoms", "restricted-area", "builder-stick")),
             new ModuleSpec("tweaks", "tweaks.yml", List.of("tweaks")));
 
     private static final String CORE = "core";

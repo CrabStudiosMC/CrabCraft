@@ -1,6 +1,7 @@
 package crabcraft.net.crabUtilities.model;
 
 import crabcraft.net.crabUtilities.CrabMessages;
+import crabcraft.net.crabUtilities.builderstick.BuilderStickListener;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.command.Command;
@@ -265,6 +266,9 @@ public final class ModelCommand implements CommandExecutor, TabCompleter, Listen
         ItemStack cosmetic = mainIsNexo ? mainHand : offHand;
         ItemStack target = mainIsNexo ? offHand : mainHand;
         String cosmeticId = mainIsNexo ? mainId : offId;
+        if (BuilderStickListener.ITEM_ID.equals(cosmeticId)) {
+            throw new MergeInputException("The Builder's Stick cannot be merged into a helmet.");
+        }
         if (target.isEmpty()) {
             throw new MergeInputException("Hold a helmet in your other hand.");
         }

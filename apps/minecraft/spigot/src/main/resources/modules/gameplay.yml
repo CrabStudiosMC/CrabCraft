@@ -6,3 +6,11 @@ phantoms:
 restricted-area:
   enabled: false
   bypass-permission: "crabutilities.restricted-area.bypass"
+
+# Requires Nexo's builders_stick item and CoreProtect with API logging enabled.
+# Apply changes with /crabutilities reload gameplay.
+builder-stick:
+  enabled: false
+  # Chance per fresh natural suspicious sand or gravel block, from 0 to 100.
+  # 100 guarantees a stick for testing. Already revealed loot stays fixed.
+  archaeology-chance-percent: 2.0
