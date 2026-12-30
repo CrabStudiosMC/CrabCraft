@@ -37,6 +37,7 @@ import crabcraft.net.crabUtilities.spectator.SpectatorBackCommand;
 import crabcraft.net.crabUtilities.tags.PaperTagService;
 import crabcraft.net.crabUtilities.tags.TagsCommand;
 import crabcraft.net.crabUtilities.tags.TagsDialog;
+import crabcraft.net.crabUtilities.teleport.TeleportRequestCommand;
 import crabcraft.net.crabUtilities.xaero.XaeroBootstrap;
 import crabcraft.net.crabUtilities.xpclumps.ExperienceClumpListener;
 import crabcraft.net.crabUtilities.update.UpdateCommand;
@@ -94,6 +95,7 @@ public final class CrabUtilities extends JavaPlugin {
     private PaperVanishManager vanishManager;
     private ModerationToolsManager moderationToolsManager;
     private AfkManager afkManager;
+    private TeleportRequestCommand teleportRequests;
     private InventoryInspectionManager inventoryInspectionManager;
 
     @Override
@@ -217,6 +219,13 @@ public final class CrabUtilities extends JavaPlugin {
         for (String name : List.of("gamemode", "gmc", "gms", "gmsp", "gma")) {
             getCommand(name).setExecutor(gameModeCommand);
             getCommand(name).setTabCompleter(gameModeCommand);
+        }
+
+        teleportRequests = new TeleportRequestCommand();
+        Bukkit.getPluginManager().registerEvents(teleportRequests, this);
+        for (String name : List.of("tpa", "tpahere", "tpaccept", "tpdeny", "tpauto")) {
+            getCommand(name).setExecutor(teleportRequests);
+            getCommand(name).setTabCompleter(teleportRequests);
         }
 
         this.inventoryInspectionManager = new InventoryInspectionManager(this);
@@ -806,6 +815,7 @@ public final class CrabUtilities extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (teleportRequests != null) teleportRequests.shutdown();
         if (unlockAllRecipesManager != null) unlockAllRecipesManager.shutdown();
         if (backendIdentity != null) backendIdentity.close();
         if (metrics != null) metrics.close();

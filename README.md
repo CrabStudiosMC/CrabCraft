@@ -321,6 +321,24 @@ reopens the source on the next join.
 </details>
 
 <details>
+<summary><strong>Teleport requests</strong></summary>
+
+Grant `crabutilities.tpa` on the Creative server to let players send requests.
+Only operators have it by default. Both players must be on the same Paper server
+and visible to each other.
+
+- `/tpa <player>` asks to teleport to that player.
+- `/tpahere <player>` asks that player to teleport to you.
+- Click **Accept** or **Deny** within 60 seconds, or use `/tpaccept` or `/tpdeny`.
+  If several requests are pending, add the sender's name to the command.
+- `/tpauto` toggles automatic acceptance of new `/tpa` requests until you leave
+  the server. You always have to approve `/tpahere` yourself.
+
+Recipients can respond and use `/tpauto` without permission to send requests.
+
+</details>
+
+<details>
 <summary><strong>Staff voice chat and network vanish</strong></summary>
 
 Staff with `crabutilities.staffvc` (operators by default) can use `/staffvc` to
