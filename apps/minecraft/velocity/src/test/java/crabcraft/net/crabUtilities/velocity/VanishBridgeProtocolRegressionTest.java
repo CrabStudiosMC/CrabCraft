@@ -40,9 +40,9 @@ final class VanishBridgeProtocolRegressionTest {
         validatesProtocol();
         waitsForMatchingAcknowledgementAndReplaysReady();
         ignoresStaleAcknowledgementsAfterToggleAndTransfer();
-        preservesStateAcrossReconnectAndRestart();
+        keepsVanishOnlyAcrossBackendSwitches();
         filtersPingSamplesAndCounts();
-        guardsAutomaticVanishAndFailedSaves();
+        guardsAutomaticVanish();
         blocksPrivateMessagesWhileVanished();
         checksSilentJoinHosts();
         announcesFirstVisibleBackendAndLeave();
@@ -95,7 +95,7 @@ final class VanishBridgeProtocolRegressionTest {
         for (boolean vanished : new boolean[]{false, true}) {
             try (Harness h = new Harness()) {
                 ConnectionListener listener = h.listener();
-                if (vanished) check(h.manager.setVanished(h.player, true), "vanish failed");
+                if (vanished) h.manager.setVanished(h.player, true);
                 listener.onServerPostConnect(new ServerPostConnectEvent(h.player, null));
                 if (vanished) h.message(h.first, h.first.lastPayload());
                 listener.onDisconnect(new DisconnectEvent(h.player, DisconnectEvent.LoginStatus.SUCCESSFUL_LOGIN));
@@ -228,14 +228,14 @@ final class VanishBridgeProtocolRegressionTest {
             h.begin(h.first);
             byte[] visible = h.first.lastPayload();
             h.message(h.first, visible);
-            check(h.manager.setVanished(h.player, true), "vanish did not save");
+            h.manager.setVanished(h.player, true);
             byte[] hidden = h.first.lastPayload();
             check(!h.manager.isVisible(h.player), "vanish toggle waited for ACK before hiding public surfaces");
             h.message(h.first, visible);
             check(h.manager.isVanished(h.player) && !h.manager.isVisible(h.player), "stale ACK cleared vanish");
             h.message(h.first, VanishBridgeProtocol.status(revision(hidden), false));
             check(!h.manager.isVisible(h.player), "wrong-state ACK was accepted");
-            check(h.manager.setVanished(h.player, false), "unvanish did not save");
+            h.manager.setVanished(h.player, false);
             byte[] unhidden = h.first.lastPayload();
             check(!h.manager.isVisible(h.player), "unvanish exposed player before Paper applied state");
             h.message(h.first, hidden);
@@ -260,19 +260,25 @@ final class VanishBridgeProtocolRegressionTest {
         }
     }
 
-    private static void preservesStateAcrossReconnectAndRestart() throws IOException {
+    private static void keepsVanishOnlyAcrossBackendSwitches() throws IOException {
         try (Harness h = new Harness()) {
             h.begin(h.first);
-            check(h.manager.setVanished(h.player, true), "vanish state did not save");
-            h.manager.onDisconnect(new com.velocitypowered.api.event.connection.DisconnectEvent(
-                    h.player, com.velocitypowered.api.event.connection.DisconnectEvent.LoginStatus.SUCCESSFUL_LOGIN));
-            check(h.manager.isVanished(h.player), "disconnect forgot authoritative vanish state");
+            h.manager.setVanished(h.player, true);
             h.begin(h.second);
             check(VanishBridgeProtocol.decode(h.second.lastPayload()).vanished(), "backend swap lost vanish");
+
+            h.manager.onDisconnect(new DisconnectEvent(h.player, DisconnectEvent.LoginStatus.SUCCESSFUL_LOGIN));
+            check(!h.manager.isVanished(h.player), "disconnect retained vanish");
+            h.begin(h.first);
+            check(!VanishBridgeProtocol.decode(h.first.lastPayload()).vanished(), "reconnect restored vanish");
+            h.message(h.first, h.first.lastPayload());
+            check(h.manager.isVisible(h.player), "normal rejoin stayed hidden after acknowledgement");
+
+            Path stateFile = h.directory.resolve("vanished-players.txt");
+            check(Files.notExists(stateFile), "vanish was saved to disk");
+            Files.writeString(stateFile, h.playerId.toString());
             VanishManager restarted = new VanishManager(h.plugin);
-            check(restarted.isVanished(h.player), "proxy restart lost saved vanish");
-            restarted.beginSession(h.player, h.second.server, ignored -> { });
-            check(VanishBridgeProtocol.decode(h.second.lastPayload()).vanished(), "reconnect did not restore vanish");
+            check(!restarted.isVanished(h.player), "proxy restart restored legacy vanish state");
         }
     }
 
@@ -295,11 +301,11 @@ final class VanishBridgeProtocolRegressionTest {
             ServerPing.Players players = h.ping(h.playerId, decorativeId);
             check(players.getOnline() == 0, "vanished player leaked into ping count");
             check(players.getSample().size() == 1 && players.getSample().getFirst().getId().equals(decorativeId),
-                    "saved vanished player leaked from stale ping samples or decorative sample was removed");
+                    "vanished player leaked from stale ping samples or decorative sample was removed");
         }
     }
 
-    private static void guardsAutomaticVanishAndFailedSaves() throws IOException {
+    private static void guardsAutomaticVanish() throws IOException {
         try (Harness h = new Harness()) {
             h.begin(h.first);
             h.manager.applyVanish(h.player, h.first.server);
@@ -310,22 +316,6 @@ final class VanishBridgeProtocolRegressionTest {
             h.permissions.clear();
             h.permissions.add("crabutilities.vanish");
             check(VanishManager.canVanish(h.player), "explicit vanish permission was ignored");
-            Path stateFile = h.directory.resolve("vanished-players.txt");
-            Files.delete(stateFile);
-            Files.createDirectory(stateFile);
-            Files.writeString(stateFile.resolve("block-replacement"), "test");
-            check(!h.manager.setVanished(h.player, false), "failed save was reported as successful");
-            check(h.manager.isVanished(h.player), "failed save changed authoritative state");
-        }
-        try (Harness h = new Harness()) {
-            h.permissions.add("crabutilities.staffchat");
-            Path stateFile = h.directory.resolve("vanished-players.txt");
-            Files.createDirectory(stateFile);
-            Files.writeString(stateFile.resolve("block-replacement"), "test");
-            check(!h.manager.applyVanish(h.player, h.first.server),
-                    "automatic vanish save failure did not tell the connection listener to disconnect");
-            check(h.first.payloads.isEmpty() && !h.manager.isVisible(h.player),
-                    "failed automatic vanish sent a visible state before disconnect");
         }
     }
 

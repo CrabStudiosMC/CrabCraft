@@ -325,8 +325,8 @@ requires a client-side mod.
 `/vanish` (or `/v`) toggles your own vanish across the network. `/vanish on`
 and `/vanish off` set it explicitly. The command runs on Velocity and requires
 `crabutilities.vanish` or the existing `crabutilities.staffchat` permission.
-Vanish state survives server switches, reconnects and proxy restarts, with UUIDs
-saved in the proxy's `plugins/crabutilities/vanished-players.txt` file.
+Vanish follows you between servers until you disconnect. You rejoin visibly
+unless you use a configured silent-join hostname with the required permission.
 
 Paper's native visibility API removes vanished players from entity tracking and
 tab for ordinary players. Moderators with `crabutilities.staffchat` or

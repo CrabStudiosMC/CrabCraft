@@ -13,16 +13,9 @@ import com.velocitypowered.api.proxy.server.ServerPing;
 import com.velocitypowered.api.scheduler.ScheduledTask;
 import crabcraft.net.crabUtilities.vanish.VanishBridgeProtocol;
 
-import java.io.IOException;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -36,17 +29,15 @@ public final class VanishManager {
             MinecraftChannelIdentifier.from(VanishBridgeProtocol.CHANNEL);
 
     private final CrabUtilitiesVelocity plugin;
-    private final Set<UUID> vanishedPlayers = ConcurrentHashMap.newKeySet();
-    private final ConcurrentHashMap<UUID, Session> sessions = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<UUID, PendingSession> pendingSessions = new ConcurrentHashMap<>();
+    // Ping samples use UUIDs, but only the current proxy login owns its vanish state.
+    private final ConcurrentHashMap<UUID, Player> vanishedPlayers = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Player, Session> sessions = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Player, PendingSession> pendingSessions = new ConcurrentHashMap<>();
     private final AtomicLong revision = new AtomicLong();
-    private final Path stateFile;
     private ScheduledTask retryTask;
 
     public VanishManager(CrabUtilitiesVelocity plugin) {
         this.plugin = plugin;
-        this.stateFile = plugin.getDataDirectory().resolve("vanished-players.txt");
-        loadState();
     }
 
     public void start() {
@@ -61,6 +52,7 @@ public final class VanishManager {
         if (retryTask != null) retryTask.cancel();
         plugin.getServer().getEventManager().unregisterListener(plugin, this);
         plugin.getServer().getChannelRegistrar().unregister(CHANNEL);
+        vanishedPlayers.clear();
         sessions.clear();
         pendingSessions.clear();
     }
@@ -70,39 +62,26 @@ public final class VanishManager {
     }
 
     public boolean isVanished(Player player) {
-        return vanishedPlayers.contains(player.getUniqueId());
+        return vanishedPlayers.get(player.getUniqueId()) == player;
     }
 
-    /** Returns false if the state could not be saved; in that case no change is applied. */
-    public synchronized boolean setVanished(Player player, boolean vanished) {
-        UUID playerId = player.getUniqueId();
-        if (vanishedPlayers.contains(playerId) == vanished) return true;
-        Set<UUID> updated = new HashSet<>(vanishedPlayers);
-        if (vanished) updated.add(playerId);
-        else updated.remove(playerId);
-        try {
-            saveState(updated);
-        } catch (IOException e) {
-            plugin.getLogger().error("Could not save vanish state for {}", player.getUsername(), e);
-            return false;
-        }
-        if (vanished) vanishedPlayers.add(playerId);
-        else vanishedPlayers.remove(playerId);
+    public synchronized void setVanished(Player player, boolean vanished) {
+        if (isVanished(player) == vanished) return;
+        if (vanished) vanishedPlayers.put(player.getUniqueId(), player);
+        else vanishedPlayers.remove(player.getUniqueId(), player);
         player.getCurrentServer().ifPresent(connection -> {
             Session session = new Session(connection, revision.incrementAndGet(), vanished, false);
-            sessions.put(playerId, session);
+            sessions.put(player, session);
             sendState(session);
         });
-        return true;
     }
 
     /** Applies automatic vanish only for staff authorised to use the command. */
-    public boolean applyVanish(Player player, RegisteredServer server) {
+    public void applyVanish(Player player, RegisteredServer server) {
         if (canVanish(player)
                 && player.getCurrentServer().filter(current -> current.getServer().equals(server)).isPresent()) {
-            return setVanished(player, true);
+            setVanished(player, true);
         }
-        return true;
     }
 
     /** Starts a fresh revision on every hop, including a return to the same backend. */
@@ -110,16 +89,15 @@ public final class VanishManager {
         ServerConnection connection = player.getCurrentServer()
                 .filter(current -> current.getServer().equals(server)).orElse(null);
         if (connection == null) return;
-        UUID playerId = player.getUniqueId();
         Session session = new Session(connection, revision.incrementAndGet(), isVanished(player), false);
-        sessions.put(playerId, session);
+        sessions.put(player, session);
         // Login bookkeeping runs independently. Keep the callback until ACK, transfer or disconnect.
-        pendingSessions.put(playerId, new PendingSession(connection, completion));
+        pendingSessions.put(player, new PendingSession(connection, completion));
         sendState(session);
     }
 
     public boolean isVisible(Player player) {
-        Session session = sessions.get(player.getUniqueId());
+        Session session = sessions.get(player);
         ServerConnection connection = player.getCurrentServer().orElse(null);
         return !isVanished(player) && session != null && session.acknowledged
                 && !session.vanished && session.connection == connection;
@@ -150,8 +128,7 @@ public final class VanishManager {
             return;
         }
 
-        UUID playerId = player.getUniqueId();
-        Session session = sessions.get(playerId);
+        Session session = sessions.get(player);
         if (message.ready()) {
             // Post-connect first applies automatic vanish and starts the session.
             // Its initial send also handles READY arriving before that event.
@@ -163,9 +140,9 @@ public final class VanishManager {
             return;
         }
         Session acknowledged = new Session(source, session.revision, session.vanished, true);
-        sessions.put(playerId, acknowledged);
-        PendingSession pending = pendingSessions.get(playerId);
-        if (pending != null && pending.connection == source && pendingSessions.remove(playerId, pending)) {
+        sessions.put(player, acknowledged);
+        PendingSession pending = pendingSessions.get(player);
+        if (pending != null && pending.connection == source && pendingSessions.remove(player, pending)) {
             plugin.getServer().getScheduler().buildTask(plugin, () -> {
                 if (isCurrent(player, source)) pending.completion.accept(isVisible(player));
             }).schedule();
@@ -191,9 +168,10 @@ public final class VanishManager {
 
     @Subscribe(order = PostOrder.LAST)
     public synchronized void onDisconnect(DisconnectEvent event) {
-        UUID playerId = event.getPlayer().getUniqueId();
-        sessions.remove(playerId);
-        pendingSessions.remove(playerId);
+        Player player = event.getPlayer();
+        vanishedPlayers.remove(player.getUniqueId(), player);
+        sessions.remove(player);
+        pendingSessions.remove(player);
     }
 
     @Subscribe(priority = Short.MIN_VALUE)
@@ -205,35 +183,13 @@ public final class VanishManager {
         Collection<ServerPing.SamplePlayer> sample = ping.getPlayers()
                 .map(ServerPing.Players::getSample).orElse(List.of());
         List<ServerPing.SamplePlayer> filteredSample = sample.stream()
-                .filter(entry -> !vanishedPlayers.contains(entry.getId()))
+                .filter(entry -> !vanishedPlayers.containsKey(entry.getId()))
                 // Velocity's {players} hover lines have generated UUIDs.
                 .filter(entry -> plugin.getServer().getPlayer(entry.getId())
                         .or(() -> plugin.getServer().getPlayer(entry.getName()))
                         .map(this::isVisible).orElse(true))
                 .toList();
         event.setPing(builder.clearSamplePlayers().samplePlayers(filteredSample).build());
-    }
-
-    private void loadState() {
-        try {
-            if (Files.notExists(stateFile)) return;
-            for (String line : Files.readAllLines(stateFile)) {
-                if (!line.isBlank()) vanishedPlayers.add(UUID.fromString(line.trim()));
-            }
-        } catch (IOException | IllegalArgumentException e) {
-            throw new IllegalStateException("Could not load saved vanish state from " + stateFile, e);
-        }
-    }
-
-    private void saveState(Set<UUID> players) throws IOException {
-        Files.createDirectories(stateFile.getParent());
-        Path temporary = stateFile.resolveSibling(stateFile.getFileName() + ".tmp");
-        Files.write(temporary, players.stream().map(UUID::toString).sorted().toList());
-        try {
-            Files.move(temporary, stateFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(temporary, stateFile, StandardCopyOption.REPLACE_EXISTING);
-        }
     }
 
     private record Session(ServerConnection connection, long revision, boolean vanished, boolean acknowledged) {
