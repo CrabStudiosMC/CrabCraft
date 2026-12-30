@@ -22,6 +22,7 @@ import redis.clients.jedis.JedisPool;
 import java.net.URI;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -39,6 +40,7 @@ public class GlobalChatService {
     private static final Pattern URL_PATTERN = Pattern.compile(
             "(?i)\\bhttps?://(?:[^\\s<>()\"']*[^\\s<>()\"'.,!?;:])");
     private final CrabUtilities plugin;
+    private final Supplier<String> backendName;
 
     private final boolean enabled;
     private final MentionProcessor mentionProcessor;
@@ -54,6 +56,7 @@ public class GlobalChatService {
 
     public GlobalChatService(CrabUtilities plugin) {
         this.plugin = plugin;
+        this.backendName = plugin.backendName("backend-name");
 
         this.enabled = plugin.getConfig().getBoolean("global-chat.enabled", false);
 
@@ -155,8 +158,9 @@ public class GlobalChatService {
             }
             RenderedLine rendered = renderLine(displayName, username, rawMessage, senderUuid);
 
-            deliverLocally(rendered.line(), rendered.mentioned());
-            publish(senderUuid, username, displayName, rawMessage);
+            String sourceServer = backendName.get();
+            deliverLocally(rendered.line(), rendered.mentioned(), sourceServer);
+            publish(senderUuid, username, displayName, rawMessage, sourceServer);
         });
     }
 
@@ -164,12 +168,13 @@ public class GlobalChatService {
      * Sends {@code line} to the console and every online local player on the main thread,
      * playing the ping sound to anyone in {@code mentioned}.
      */
-    public void deliverLocally(Component line, Set<UUID> mentioned) {
+    public void deliverLocally(Component line, Set<UUID> mentioned, String sourceServer) {
         runOnMain(() -> {
             if (stopped) {
                 return;
             }
-            Bukkit.getConsoleSender().sendMessage(line);
+            String label = sourceServer.isBlank() ? "unknown" : sourceServer;
+            Bukkit.getConsoleSender().sendMessage(Component.text("[" + label + "] ").append(line));
             for (Player player : Bukkit.getOnlinePlayers()) {
                 player.sendMessage(line);
                 if (soundEnabled && mentioned.contains(player.getUniqueId())
@@ -185,12 +190,13 @@ public class GlobalChatService {
      * with the gson Component serializer; {@code origin} is this process's
      * serverId so receivers can drop their own echoes.
      */
-    public void publish(UUID senderUuid, String username, Component displayName, String rawMessage) {
+    public void publish(UUID senderUuid, String username, Component displayName, String rawMessage, String sourceServer) {
         if (stopped) return;
         JedisPool pool = jedisPool;
         if (pool == null || pool.isClosed()) return;
         JsonObject envelope = new JsonObject();
         envelope.addProperty("origin", serverId.toString());
+        envelope.addProperty("server", sourceServer);
         envelope.addProperty("uuid", senderUuid.toString());
         envelope.addProperty("username", username);
         envelope.addProperty("displayName", GsonComponentSerializer.gson().serialize(displayName));
@@ -215,6 +221,7 @@ public class GlobalChatService {
             return;
         }
         if (!envelope.has("username") || !envelope.has("message")) return;
+        String sourceServer = envelope.has("server") ? envelope.get("server").getAsString() : "";
         String username = envelope.get("username").getAsString();
         String message = envelope.get("message").getAsString();
         String uuidStr = envelope.has("uuid") ? envelope.get("uuid").getAsString() : null;
@@ -243,7 +250,7 @@ public class GlobalChatService {
             }
 
             RenderedLine rendered = renderLine(displayName, username, message, senderUuid);
-            deliverLocally(rendered.line(), rendered.mentioned());
+            deliverLocally(rendered.line(), rendered.mentioned(), sourceServer);
         });
     }
 
