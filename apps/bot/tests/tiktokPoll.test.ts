@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomInt } from "node:crypto";
 import type { StreamChannelPollCandidate } from "../src/utils/appDb.js";
 import {
   checkTikTokPollTargets,
@@ -21,6 +22,8 @@ function candidate(
     discord_user_id: discordUserId,
     display_name: null,
     player_role: playerRole,
+    twitch_user_id: null,
+    twitch_missing_since: null,
   };
 }
 
@@ -33,7 +36,7 @@ describe("TikTok poll admission", () => {
       candidate(4, "malformed", "verified", "https://example.test/live"),
     ];
     const checked: string[] = [];
-    const admitted = selectTikTokPollTargets(
+    const { page: admitted } = selectTikTokPollTargets(
       channels,
       new Set(["verified-member", "oauth-only", "malformed"]),
     );
@@ -54,9 +57,11 @@ describe("TikTok poll admission", () => {
     );
     const memberIds = new Set(channels.map((channel) => channel.discord_user_id));
 
-    expect(selectTikTokPollTargets(channels, memberIds)).toHaveLength(
-      MAX_TIKTOK_POLL_TARGETS,
-    );
+    const first = selectTikTokPollTargets(channels, memberIds);
+    const second = selectTikTokPollTargets(channels, memberIds, 1);
+    expect(first.page).toHaveLength(MAX_TIKTOK_POLL_TARGETS);
+    expect([...first.page, ...second.page]).toEqual(channels);
+    expect(second.eligible).toEqual(channels);
   });
 });
 
@@ -78,6 +83,17 @@ test("TikTok checks never exceed the connector concurrency limit", async () => {
 
   expect(results).toHaveLength(MAX_TIKTOK_POLL_TARGETS);
   expect(peak).toBe(TIKTOK_POLL_CONCURRENCY);
+});
+
+test("a failed TikTok lookup cannot mark a stream offline or cancel other checks", async () => {
+  const channels = Array.from({ length: 3 }, () =>
+    candidate(randomInt(1_000_000), crypto.randomUUID(), "verified"),
+  );
+  const results = await checkTikTokPollTargets(channels, async (username) => {
+    if (username === channels[0].channel_id) throw new Error("Timed out");
+    return username === channels[1].channel_id;
+  });
+  expect(results.map((result) => result.isLive)).toEqual([null, true, false]);
 });
 
 test("single-flight rejects overlap and permits the next poll", async () => {
