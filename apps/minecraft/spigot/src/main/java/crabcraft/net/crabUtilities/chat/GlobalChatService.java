@@ -182,7 +182,7 @@ public class GlobalChatService {
     }
 
     /**
-     * Sends {@code line} to every online local player on the main thread,
+     * Sends {@code line} to the console and every online local player on the main thread,
      * playing the ping sound to anyone in {@code mentioned}.
      */
     public void deliverLocally(Component line, Set<UUID> mentioned) {
@@ -190,6 +190,7 @@ public class GlobalChatService {
             if (stopped) {
                 return;
             }
+            Bukkit.getConsoleSender().sendMessage(line);
             for (Player player : Bukkit.getOnlinePlayers()) {
                 player.sendMessage(line);
                 if (soundEnabled && mentioned.contains(player.getUniqueId())
