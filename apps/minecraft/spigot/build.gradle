@@ -11,6 +11,10 @@ base {
 sourceSets.main.java.srcDir("${rootDir}/shared/src/main/java")
 
 repositories {
+    exclusiveContent {
+        forRepository { maven { url = uri("https://maven.playpro.com/") } }
+        filter { includeModule("net.coreprotect", "coreprotect") }
+    }
     maven {
         name = "papermc"
         url = uri("https://repo.papermc.io/repository/maven-public/")
@@ -50,6 +54,7 @@ dependencies {
     compileOnly(packetEvents)
     testCompileOnly(packetEvents)
     compileOnly("com.nexomc:nexo:1.31.0")
+    compileOnly("net.coreprotect:coreprotect:25.0") { transitive = false }
     compileOnly("org.projectlombok:lombok:1.18.46")
     annotationProcessor("org.projectlombok:lombok:1.18.46")
     implementation("redis.clients:jedis:5.1.0")
@@ -77,6 +82,9 @@ tasks {
 }
 
 def regressionTests = [
+    builderPropertiesRegressionTest: 'crabcraft.net.crabUtilities.builderstick.BuilderPropertiesRegressionTest',
+    builderArchaeologyRegressionTest: 'crabcraft.net.crabUtilities.builderstick.BuilderArchaeologyRegressionTest',
+    builderSessionRegressionTest: 'crabcraft.net.crabUtilities.builderstick.BuilderSessionRegressionTest',
     backendIdentityRegressionTest: 'crabcraft.net.crabUtilities.BackendIdentityRegressionTest',
     customRecipesRegressionTest: 'crabcraft.net.crabUtilities.recipes.CustomRecipesRegressionTest',
     blockItemsRegressionTest: 'crabcraft.net.crabUtilities.stats.BlockItemsRegressionTest',

@@ -1,0 +1,9 @@
+builders_stick:
+  itemname: "<#FCD05C>Builder's Stick"
+  material: RECOVERY_COMPASS
+  Components:
+    max_stack_size: 1
+    enchantment_glint_override: false
+  Pack:
+    parent_model: item/handheld
+    texture: crabcraft:item/builders_stick

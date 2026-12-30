@@ -10,6 +10,9 @@ import crabcraft.net.crabUtilities.awards.HarvestAwardTracker;
 import crabcraft.net.crabUtilities.awards.SuspiciousBrushTracker;
 import crabcraft.net.crabUtilities.bluemap.SignMarkerService;
 import crabcraft.net.crabUtilities.bingo.BingoManager;
+import crabcraft.net.crabUtilities.builderstick.BuilderArchaeology;
+import crabcraft.net.crabUtilities.builderstick.BuilderItem;
+import crabcraft.net.crabUtilities.builderstick.BuilderStickListener;
 import crabcraft.net.crabUtilities.cauldron.CauldronRecipeListener;
 import crabcraft.net.crabUtilities.chat.*;
 import crabcraft.net.crabUtilities.chat.bridge.PaperChatBridge;
@@ -90,6 +93,7 @@ public final class CrabUtilities extends JavaPlugin {
     private ModuleConfigManager moduleConfigManager;
     private BingoManager bingoManager;
     private RestrictedAreaListener restrictedAreaListener;
+    private BuilderStickListener builderStick;
     private PaperVanishManager vanishManager;
     private ModerationToolsManager moderationToolsManager;
     private AfkManager afkManager;
@@ -145,6 +149,11 @@ public final class CrabUtilities extends JavaPlugin {
 
         this.restrictedAreaListener = new RestrictedAreaListener(this);
         Bukkit.getPluginManager().registerEvents(restrictedAreaListener, this);
+        this.builderStick = new BuilderStickListener(this);
+        builderStick.refresh();
+        Bukkit.getPluginManager().registerEvents(builderStick, this);
+        Bukkit.getPluginManager().registerEvents(new BuilderItem(), this);
+        Bukkit.getPluginManager().registerEvents(new BuilderArchaeology(this, builderStick), this);
 
         // Sleep broadcast: announce who slept when the night is skipped. Opt-in
         // and disabled by default; the listener reads config live, so
@@ -446,12 +455,13 @@ public final class CrabUtilities extends JavaPlugin {
     }
 
     private void reloadGameplayRuntime(List<String> messages) {
+        builderStick.refresh();
         if (restrictedAreaListener != null) {
             restrictedAreaListener.refresh();
         }
         stopPlayerSettings();
         startPlayerSettings();
-        messages.add("Player settings and unverified-player protection reloaded.");
+        messages.add("Player settings, Builder's Stick and unverified-player protection reloaded.");
     }
 
     private void reloadEventsRuntime(List<String> messages) {

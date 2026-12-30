@@ -13,6 +13,7 @@ softdepend:
   - PlaceholderAPI
   - BlueMap
   - Nexo
+  - CoreProtect
 commands:
   list:
     description: List visible players on this server by group.

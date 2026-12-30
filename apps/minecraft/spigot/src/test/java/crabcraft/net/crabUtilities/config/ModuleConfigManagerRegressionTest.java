@@ -114,6 +114,10 @@ public final class ModuleConfigManagerRegressionTest {
                 "accurate block placement is not opt-in in the merged view");
         check(merged.getString("media.providers.ffmpeg-path", "").equals("auto"),
                 "media configuration disappeared from the merged view");
+        check(!merged.getBoolean("builder-stick.enabled", true),
+                "builder stick must be off by default");
+        check(merged.getDouble("builder-stick.archaeology-chance-percent") == 2.0,
+                "archaeology must default to two percent");
         check(!merged.getBoolean("tweaks.view-distance.enabled"),
                 "view-distance tweak is not opt-in in the merged view");
     }
@@ -166,6 +170,8 @@ public final class ModuleConfigManagerRegressionTest {
                 "BlueMap path was routed to the wrong module");
         check(moduleName("global-chat.enabled").equals("chat"),
                 "global chat path was routed to the wrong module");
+        check(moduleName("builder-stick.enabled").equals("gameplay"),
+                "builder stick path was routed to the wrong module");
         check(moduleName("restricted-area.enabled").equals("gameplay"),
                 "restricted area path was routed to the wrong module");
         check(moduleName("tweaks.view-distance.enabled").equals("tweaks"),
