@@ -196,15 +196,20 @@ public final class VanishManager {
         pendingSessions.remove(playerId);
     }
 
-    @Subscribe(order = PostOrder.LAST)
+    @Subscribe(priority = Short.MIN_VALUE)
     public void onProxyPing(ProxyPingEvent event) {
         ServerPing ping = event.getPing();
-        ServerPing.Builder builder = ping.asBuilder().onlinePlayers(visiblePlayers().size());
+        // Apply MiniMOTD's extra slot to the public count after other ping handlers run.
+        int online = visiblePlayers().size();
+        ServerPing.Builder builder = ping.asBuilder().onlinePlayers(online).maximumPlayers(online + 1);
         Collection<ServerPing.SamplePlayer> sample = ping.getPlayers()
                 .map(ServerPing.Players::getSample).orElse(List.of());
         List<ServerPing.SamplePlayer> filteredSample = sample.stream()
                 .filter(entry -> !vanishedPlayers.contains(entry.getId()))
-                .filter(entry -> plugin.getServer().getPlayer(entry.getId()).map(this::isVisible).orElse(true))
+                // Velocity's {players} hover lines have generated UUIDs.
+                .filter(entry -> plugin.getServer().getPlayer(entry.getId())
+                        .or(() -> plugin.getServer().getPlayer(entry.getName()))
+                        .map(this::isVisible).orElse(true))
                 .toList();
         event.setPing(builder.clearSamplePlayers().samplePlayers(filteredSample).build());
     }
