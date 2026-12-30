@@ -58,10 +58,11 @@ Keep tokens, production configs and `.infisical.json` out of Git.
 
 ### Shared settings
 
-The shared section in both `.env.example` files uses the same values. In
-Infisical, supply `/shared` alongside `/web` or `/bot`.
-The Pterodactyl launcher reads the project root by default. If using folders,
-import `/shared` and `/bot` into that root. Web Compose reads `apps/web/.env`.
+The shared section in both `.env.example` files uses the same values.
+The Pterodactyl launcher reads `/Shared` and `/Bot` directly from the Infisical
+environment selected by `INFISICAL_ENV`. Give the bot's machine identity read
+access to both folders. For Web Compose, populate `apps/web/.env` with the
+values from `/Shared` and `/Web`.
 
 Set `DISCORD_GUILD_ID` and the fixed `DISCORD_ADMIN_ROLE_ID` in both apps.
 Use **Admin → Permissions** for staff roles and **Admin → Seasons** for the
