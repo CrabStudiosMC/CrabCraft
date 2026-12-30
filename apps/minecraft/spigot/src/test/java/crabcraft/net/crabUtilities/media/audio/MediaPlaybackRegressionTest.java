@@ -264,18 +264,20 @@ public final class MediaPlaybackRegressionTest {
           exchange.sendResponseHeaders(400, -1);
           return;
         }
-        // A valid short response still makes FFmpeg exit successfully.
         int attempt = attempts.incrementAndGet();
-        byte[] body = wav(attempt == 4 || attempt == 5 ? 1 : 2);
+        // Only the fourth response is a complete, shorter recording.
+        byte[] body = wav(attempt == 4 ? 1 : 2);
         ByteBuffer.wrap(body).order(ByteOrder.LITTLE_ENDIAN).putShort(44, (short) 4321);
-        // Drop the response half a frame past one second. Padding this frame would leave a gap on retry.
-        if (attempt == 2) body = Arrays.copyOf(body, 44 + 96_000 + FfmpegPcmStream.FRAME_BYTES / 2);
-        if (attempt == 6) {
+        if (attempt == 7) {
           exchange.sendResponseHeaders(200, -1);
           return;
         }
+        // Break the HTTP transfer halfway through a frame, independently of Lavalink's metadata.
+        boolean disconnect = attempt == 2 || attempt == 5 || attempt == 6;
+        if (disconnect) exchange.getResponseHeaders().set("Connection", "close");
         exchange.sendResponseHeaders(200, body.length);
-        exchange.getResponseBody().write(body);
+        int bytes = disconnect ? 44 + 96_000 + FfmpegPcmStream.FRAME_BYTES / 2 : body.length;
+        exchange.getResponseBody().write(body, 0, bytes);
       }
     });
     String source = "https://open.spotify.com/intl-gb/track/" + id + "?si=" + UUID.randomUUID();
@@ -296,13 +298,18 @@ public final class MediaPlaybackRegressionTest {
       try (var disc = pipeline.openDisc(source, 1f, cache, () -> false)) {
         var frames = disc.pcm().frames();
         while (frames.get() != null) {}
-        check(attempts.get() == 5 && !disc.pcm().endedCleanly(), "repeated early end counted as success");
+        check(attempts.get() == 4 && disc.pcm().endedCleanly(), "clean shorter track was retried or rejected");
+      }
+      try (var disc = pipeline.openDisc(source, 1f, cache, () -> false)) {
+        var frames = disc.pcm().frames();
+        while (frames.get() != null) {}
+        check(attempts.get() == 6 && !disc.pcm().endedCleanly(), "repeated disconnect counted as success");
         String reason = disc.pcm().diagnostic();
-        check(reason.contains("early EOF") && reason.contains("played 1000 ms")
+        check(reason.contains("input") && reason.contains("played 1000 ms")
             && !reason.contains(id) && !reason.contains(settings.lavalinkPassword()), "unsafe or missing failure detail");
       }
       try (var disc = pipeline.openDisc(source, 1f, cache, () -> false)) {
-        check(disc.pcm().readClip(100).size() == 100 && attempts.get() == 7,
+        check(disc.pcm().readClip(100).size() == 100 && attempts.get() == 8,
           "a connection lost before the first frame bypassed recovery");
       }
     } finally {

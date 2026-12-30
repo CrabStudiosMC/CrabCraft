@@ -41,7 +41,6 @@ public final class FfmpegPcmStream implements AutoCloseable {
   }
 
   private volatile Decoder decoder;
-  private final long stallLimit;
   private volatile int playedFrames;
   private volatile String retryReason;
   private volatile String failure;
@@ -54,29 +53,21 @@ public final class FfmpegPcmStream implements AutoCloseable {
   private long stalledSince;
 
   FfmpegPcmStream(Process process) {
-    this(new Decoder(process), null, 0, null);
+    this(new Decoder(process), null, null);
   }
 
-  // Lavalink durations are rounded down to seconds. Allow another 100 ms for codec padding.
-  static long minimumFrames(int seconds) {
-    return (long) seconds * FRAMES_PER_SECOND - 5;
-  }
-
-  private FfmpegPcmStream(Decoder decoder, DiscAudioCache.Recording recording, long minimum, Retry retry) {
+  private FfmpegPcmStream(Decoder decoder, DiscAudioCache.Recording recording, Retry retry) {
     this.decoder = decoder;
     queue = new ArrayBlockingQueue<>(FRAMES_PER_SECOND * (retry == null ? 1 : DISC_BUFFER_SECONDS));
-    // Allow the 15 s HTTP read timeout to fire and leave time for a reconnect and catch-up.
-    stallLimit = retry == null ? STALL_NANOS : TimeUnit.SECONDS.toNanos(45);
     if (recording != null) recording.start(decoder.process.getErrorStream());
-    reader = Thread.ofVirtual().name("CD-ffmpeg-reader").start(() -> readLoop(recording, minimum, retry));
+    reader = Thread.ofVirtual().name("CD-ffmpeg-reader").start(() -> readLoop(recording, retry));
   }
 
   static FfmpegPcmStream stream(String path, ResolvedTrack track, float volume,
                                 int maxSeconds, DiscAudioCache.Recording recording, boolean disc) throws IOException {
-    Integer seconds = disc ? track.durationSeconds() : null;
+    boolean canResume = disc && track.durationSeconds() != null;
     var decoder = decode(path, track, volume, maxSeconds, recording);
-    return new FfmpegPcmStream(decoder, recording, seconds == null ? 0 : minimumFrames(seconds),
-      seconds == null ? null : () -> decode(path, track, volume, 0, null));
+    return new FfmpegPcmStream(decoder, recording, canResume ? () -> decode(path, track, volume, 0, null) : null);
   }
 
   private static Decoder decode(String path, ResolvedTrack track, float volume,
@@ -108,7 +99,7 @@ public final class FfmpegPcmStream implements AutoCloseable {
     if (!Float.isFinite(volume)) throw new IOException("audio volume must be finite");
     var args = pipeCommand(path, hit.container().format, volume, 0);
     var decoder = pipe(MediaProcess.builder(args).redirectError(ProcessBuilder.Redirect.DISCARD), hit.audio());
-    return new FfmpegPcmStream(decoder, null, minimumFrames(hit.track().durationSeconds()), null);
+    return new FfmpegPcmStream(decoder, null, null);
   }
 
   private static List<String> pipeCommand(String path, String format, float volume, int maxSeconds) {
@@ -167,7 +158,7 @@ public final class FfmpegPcmStream implements AutoCloseable {
 
   /** Wait off the server and voice threads for 100 ms of audio, or a shorter complete clip. */
   boolean awaitReady(BooleanSupplier cancelled) throws InterruptedException {
-    long deadline = System.nanoTime() + stallLimit;
+    long deadline = System.nanoTime() + STALL_NANOS;
     while (!cancelled.getAsBoolean() && !closed && System.nanoTime() < deadline) {
       if (ready.await(100, TimeUnit.MILLISECONDS)) {
         short[] first = queue.peek();
@@ -234,8 +225,8 @@ public final class FfmpegPcmStream implements AutoCloseable {
       if (frame == null) {
         long now = System.nanoTime();
         if (stalledSince == 0) stalledSince = now;
-        if (now - stalledSince < stallLimit) return new short[FRAME_SAMPLES];
-        failure = "no decoded audio for " + TimeUnit.NANOSECONDS.toSeconds(stallLimit) + " s";
+        if (now - stalledSince < STALL_NANOS) return new short[FRAME_SAMPLES];
+        failure = "no decoded audio for " + TimeUnit.NANOSECONDS.toSeconds(STALL_NANOS) + " s";
         return null;
       }
       stalledSince = 0;
@@ -248,10 +239,11 @@ public final class FfmpegPcmStream implements AutoCloseable {
     }
   }
 
-  private int readFrames(int alreadyQueued, long minimum) throws InterruptedException {
+  private int readFrames(int alreadyQueued) throws InterruptedException {
     byte[] buffer = new byte[FRAME_BYTES];
     var samples = ByteBuffer.wrap(buffer).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
     int count = 0;
+    int tailSamples = 0;
     var process = decoder.process;
     try (InputStream input = process.getInputStream()) {
       while (!closed) {
@@ -262,11 +254,13 @@ public final class FfmpegPcmStream implements AutoCloseable {
           decoder.failure = "incomplete PCM sample";
           break;
         }
-        // On a short stream, let the retry supply this whole frame rather than padding the gap.
-        if (bytes < FRAME_BYTES && count + 1 < minimum) break;
+        if (bytes < FRAME_BYTES) {
+          tailSamples = bytes / Short.BYTES;
+          break;
+        }
         if (++count <= alreadyQueued) continue;
         short[] frame = new short[FRAME_SAMPLES];
-        samples.get(0, frame, 0, bytes / Short.BYTES);
+        samples.get(0, frame);
         queue.put(frame);
         if (count == START_FRAMES) ready.countDown();
       }
@@ -277,19 +271,27 @@ public final class FfmpegPcmStream implements AutoCloseable {
     if (!process.waitFor(1, TimeUnit.SECONDS)) {
       process.destroyForcibly();
       decoder.failure = "FFmpeg exit timed out";
-    } else if (decoder.failure == null) {
-      if (process.exitValue() != 0) decoder.failure = "FFmpeg exit " + process.exitValue();
-      else if (count == 0) decoder.failure = "FFmpeg produced no audio";
-      else if (count < minimum) decoder.failure = "early EOF at " + count * 20L + " ms";
+    } else if (decoder.failure == null && process.exitValue() != 0) {
+      decoder.failure = "FFmpeg exit " + process.exitValue();
+    }
+    // Pad a clean ending only. On a failed transfer, the retry supplies the entire last frame.
+    if (decoder.failure == null && tailSamples > 0 && count >= alreadyQueued) {
+      short[] frame = new short[FRAME_SAMPLES];
+      samples.get(0, frame, 0, tailSamples);
+      queue.put(frame);
+      count++;
+    }
+    if (decoder.failure == null && count <= alreadyQueued) {
+      decoder.failure = alreadyQueued == 0 ? "FFmpeg produced no audio" : "retry produced no new audio";
     }
     return count;
   }
 
-  private void readLoop(DiscAudioCache.Recording recording, long minimum, Retry retry) {
+  private void readLoop(DiscAudioCache.Recording recording, Retry retry) {
     int count = 0;
     try {
-      count = readFrames(0, minimum);
-      if (!closed && count < minimum && retry != null) {
+      count = readFrames(0);
+      if (!closed && decoder.failure != null && retry != null) {
         // The node cannot seek. Reopen the same recording once and discard the prefix already queued.
         retryReason = decoder.failure + " (resume frame " + count + ")";
         System.getLogger(FfmpegPcmStream.class.getName()).log(System.Logger.Level.WARNING,
@@ -304,7 +306,7 @@ public final class FfmpegPcmStream implements AutoCloseable {
           decoder.process.destroyForcibly();
           return;
         }
-        count = readFrames(count, minimum);
+        count = readFrames(count);
       }
       failure = decoder.failure;
       successful = !closed && failure == null;
