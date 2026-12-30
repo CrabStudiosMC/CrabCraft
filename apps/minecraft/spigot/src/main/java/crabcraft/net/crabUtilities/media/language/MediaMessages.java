@@ -25,6 +25,7 @@ public final class MediaMessages {
     Map.entry("error.play.busy",
       "<#f77069>Too many media tracks are playing. Try again shortly."),
     Map.entry("error.play.while-playing", "<#f77069>Something went wrong playing that track."),
+    Map.entry("error.play.interrupted", "<#f77069>The audio stopped early and couldn't be resumed."),
     Map.entry("command.create.syntax", "<#f77069>/cd create"),
     Map.entry("command.create.description", "<#F4F1EA>Create a playable disc."),
     Map.entry("command.create.dialog.title", "<#FCD05C>Create a Music Disc"),

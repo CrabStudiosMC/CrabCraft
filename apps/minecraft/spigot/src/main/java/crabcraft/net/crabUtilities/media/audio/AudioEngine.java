@@ -344,8 +344,14 @@ public final class AudioEngine {
       player.setOnStopped(() -> {
         if (display == null) stop();
         else if (active()) onMain(() -> {
+          if (!active()) return;
           if (opened.pcm().endedCleanly()) finish(null, true);
-          else finish("error.play.while-playing");
+          else {
+            MediaFeature.warn("Disc playback failed ({} via {}, expected {} s): {}",
+              MediaSourceKind.forUrl(source), opened.track().lavalink() == null ? "cache" : "Lavalink",
+              opened.track().durationSeconds(), opened.pcm().diagnostic());
+            finish("error.play.interrupted");
+          }
         });
       });
       player.startPlaying();

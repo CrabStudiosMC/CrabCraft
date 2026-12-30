@@ -73,7 +73,7 @@ final class AudioPipeline {
     var opened = ready(track, pcm, cancelled);
     if (opened != null || cancelled.getAsBoolean()) return opened;
     current.backoff(key, track);
-    throw new IOException("FFmpeg produced no audio");
+    throw new IOException("FFmpeg produced no audio: " + pcm.diagnostic());
   }
 
   private static AudioEngine.OpenedStream ready(TrackResolver.ResolvedTrack track, FfmpegPcmStream pcm,
