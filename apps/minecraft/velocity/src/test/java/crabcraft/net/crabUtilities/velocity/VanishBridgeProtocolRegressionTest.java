@@ -47,6 +47,7 @@ final class VanishBridgeProtocolRegressionTest {
         limitsPrivateRepliesToContactedPlayers();
         checksSilentJoinHosts();
         announcesFirstVisibleBackendAndLeave();
+        preservesLoginAcrossKickFallback();
         keepsUnacknowledgedAndVanishedLoginsPrivate();
     }
 
@@ -89,6 +90,48 @@ final class VanishBridgeProtocolRegressionTest {
                                 && h.discord.getLast().equals("Moderator left the game"),
                         "missing or duplicate leave after Limbo");
             }
+        }
+    }
+
+    private static void preservesLoginAcrossKickFallback() throws IOException {
+        try (Harness h = new Harness()) {
+            ConnectionListener listener = h.listener();
+            var limbo = h.new Backend("limbo");
+            h.current = limbo;
+            listener.onServerPostConnect(new ServerPostConnectEvent(h.player, null));
+            h.current = h.second;
+            listener.onServerPostConnect(new ServerPostConnectEvent(h.player, limbo.server));
+            h.message(h.second, h.second.lastPayload());
+
+            // Creative kicks the player. SMP rejects the fallback before post-connect,
+            // so Velocity reports no previous server when Limbo accepts the player.
+            h.current = h.new Backend("limbo");
+            listener.onServerPostConnect(new ServerPostConnectEvent(h.player, null));
+            var fallback = h.current;
+            h.current = h.new Backend("creative");
+            listener.onServerPostConnect(new ServerPostConnectEvent(h.player, fallback.server));
+            h.message(h.second, h.second.lastPayload()); // stale pre-kick ACK
+            h.message(h.current, h.current.lastPayload());
+            check(h.notices.size() == 1 && h.discord.equals(List.of("Moderator joined the game")),
+                    "return to Creative produced a second join or a spurious swap");
+            check(h.loginHistoryTasks == 1, "fallback repeated login bookkeeping");
+
+            var creative = h.current;
+            h.current = h.first;
+            listener.onServerPostConnect(new ServerPostConnectEvent(h.player, creative.server));
+            h.message(h.first, h.first.lastPayload());
+            var disconnect = new DisconnectEvent(h.player, DisconnectEvent.LoginStatus.SUCCESSFUL_LOGIN);
+            listener.onDisconnect(disconnect);
+            h.manager.onDisconnect(disconnect);
+            check(h.notices.size() == 3 && h.discord.equals(List.of("Moderator joined the game",
+                    "Moderator swapped to the survival server", "Moderator left the game")),
+                    "fallback broke subsequent swaps or the final leave");
+
+            listener.onServerPostConnect(new ServerPostConnectEvent(h.player, null));
+            h.message(h.first, h.first.lastPayload());
+            check(h.loginHistoryTasks == 2 && h.notices.size() == 4
+                            && h.discord.getLast().equals("Moderator joined the game"),
+                    "a real disconnect did not end the previous login");
         }
     }
 
@@ -408,6 +451,7 @@ final class VanishBridgeProtocolRegressionTest {
         private final Backend second;
         private Backend current;
         private boolean online = true;
+        private int loginHistoryTasks;
 
         private Harness() throws IOException {
             this("Moderator");
@@ -491,7 +535,10 @@ final class VanishBridgeProtocolRegressionTest {
                 @Override public VelocityConfig getConfig() { return config; }
                 @Override public NicknameCache getNicknameCache() { return nicknames; }
                 @Override public DiscordWebhook getDiscordWebhook() { return webhook; }
-                @Override public boolean runDatabaseTask(String name, Runnable task) { return false; }
+                @Override public boolean runDatabaseTask(String name, Runnable task) {
+                    if ("login-history".equals(name)) loginHistoryTasks++;
+                    return false;
+                }
             });
         }
 
