@@ -272,6 +272,8 @@ export const streamChannels = pgTable(
     channel_id: text("channel_id").notNull(),
     discord_user_id: text("discord_user_id").notNull(),
     display_name: text("display_name"),
+    twitch_user_id: text("twitch_user_id"),
+    twitch_missing_since: bigint("twitch_missing_since", { mode: "number" }), // Unix milliseconds
   },
   (table) => [
     uniqueIndex("sc_platform_channel_unique").on(

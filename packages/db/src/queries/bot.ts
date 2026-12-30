@@ -1,6 +1,7 @@
 import {
   eq,
   and,
+  or,
   asc,
   desc,
   sql,
@@ -1354,6 +1355,8 @@ export interface StreamChannel {
 
 export interface StreamChannelPollCandidate extends StreamChannel {
   player_role: "unverified" | "verified" | "moderator" | "admin";
+  twitch_user_id: string | null;
+  twitch_missing_since: number | null;
 }
 
 export async function addStreamChannel(
@@ -1375,13 +1378,37 @@ export async function addStreamChannel(
       set: {
         discord_user_id: sql`excluded.discord_user_id`,
         display_name: sql`COALESCE(excluded.display_name, ${streamChannels.display_name})`,
+        twitch_user_id: null,
+        twitch_missing_since: null,
       },
     });
+}
+
+// Discard stale lookups after a moderator relinks a channel or another poll updates it.
+function unchangedStreamLink(row: StreamChannelPollCandidate) {
+  return and(
+    eq(streamChannels.id, row.id),
+    eq(streamChannels.discord_user_id, row.discord_user_id),
+    sql`${streamChannels.twitch_user_id} IS NOT DISTINCT FROM ${row.twitch_user_id}`,
+    sql`${streamChannels.twitch_missing_since} IS NOT DISTINCT FROM ${row.twitch_missing_since}`,
+  );
+}
+
+export async function updateTwitchAccount(
+  channel: StreamChannelPollCandidate,
+  state: Pick<StreamChannelPollCandidate, "twitch_user_id" | "twitch_missing_since">,
+): Promise<void> {
+  await db.update(streamChannels).set(state).where(and(
+    eq(streamChannels.platform, "twitch"),
+    eq(streamChannels.channel_id, channel.channel_id),
+    unchangedStreamLink(channel),
+  ));
 }
 
 export async function removeStreamChannel(
   platform: Platform,
   channelId: string,
+  expected?: StreamChannelPollCandidate,
 ): Promise<boolean> {
   const result = await db
     .delete(streamChannels)
@@ -1389,9 +1416,11 @@ export async function removeStreamChannel(
       and(
         eq(streamChannels.platform, platform),
         eq(streamChannels.channel_id, channelId),
+        expected ? unchangedStreamLink(expected) : undefined,
       ),
-    );
-  return (result as any).rowCount > 0;
+    )
+    .returning({ id: streamChannels.id });
+  return result.length > 0;
 }
 
 export async function getAllStreamChannels(): Promise<StreamChannel[]> {
@@ -1405,25 +1434,7 @@ export async function getAllStreamChannels(): Promise<StreamChannel[]> {
   }));
 }
 
-export async function getStreamChannelsByPlatform(
-  platform: Platform,
-): Promise<StreamChannel[]> {
-  const rows = await db
-    .select()
-    .from(streamChannels)
-    .where(eq(streamChannels.platform, platform));
-  return rows.map((r) => ({
-    id: r.id,
-    platform: r.platform as Platform,
-    channel_id: r.channel_id,
-    discord_user_id: r.discord_user_id,
-    display_name: r.display_name,
-  }));
-}
-
-export async function getVerifiedStreamChannelsByPlatform(
-  platform: Platform,
-): Promise<StreamChannelPollCandidate[]> {
+export async function getStreamChannelPollCandidates(): Promise<StreamChannelPollCandidate[]> {
   const rows = await db
     .select({
       id: streamChannels.id,
@@ -1432,20 +1443,19 @@ export async function getVerifiedStreamChannelsByPlatform(
       discord_user_id: streamChannels.discord_user_id,
       display_name: streamChannels.display_name,
       player_role: players.role,
+      twitch_user_id: streamChannels.twitch_user_id,
+      twitch_missing_since: streamChannels.twitch_missing_since,
     })
     .from(streamChannels)
-    .innerJoin(players, eq(streamChannels.discord_user_id, players.discord_id))
-    .where(
-      and(
-        eq(streamChannels.platform, platform),
-        ne(players.role, "unverified"),
-      ),
-    )
+    .leftJoin(players, eq(streamChannels.discord_user_id, players.discord_id))
+    // Moderator-linked YouTube channels do not require a verified player.
+    .where(or(eq(streamChannels.platform, "youtube"), ne(players.role, "unverified")))
     .orderBy(asc(streamChannels.id));
 
   return rows.map((row) => ({
     ...row,
     platform: row.platform as Platform,
+    player_role: row.player_role ?? "unverified",
   }));
 }
 
