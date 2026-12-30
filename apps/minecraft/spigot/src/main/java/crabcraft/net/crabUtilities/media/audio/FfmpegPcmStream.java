@@ -2,6 +2,7 @@ package crabcraft.net.crabUtilities.media.audio;
 
 import crabcraft.net.crabUtilities.media.audio.TrackResolver.ResolvedTrack;
 
+import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -49,15 +50,25 @@ public final class FfmpegPcmStream implements AutoCloseable {
                                 int maxSeconds, DiscAudioCache.Recording recording) throws IOException {
     if (!Float.isFinite(volume)) throw new IOException("audio volume must be finite");
     var args = pipeCommand(path, null, volume, maxSeconds);
+    InputStream audio = track.lavalink().audio(track.youtubeId());
     if (recording != null) {
+      var buffered = new BufferedInputStream(audio);
+      String format;
+      try {
+        format = recording.selectFormat(buffered);
+      } catch (IOException e) {
+        buffered.close();
+        throw e;
+      }
+      audio = buffered;
       // FD 2 carries only compressed audio. Copy the input before the per-disc volume filter.
       args.set(args.indexOf("-loglevel") + 1, "quiet");
       args.addAll(List.of("-map", "0:a:0", "-map_metadata", "-1", "-map_metadata:s:a", "-1",
-        "-map_chapters", "-1", "-c:a", "copy", "-f", recording.container.format, "pipe:2"));
+        "-map_chapters", "-1", "-c:a", "copy", "-f", format, "pipe:2"));
     }
     ProcessBuilder builder = MediaProcess.builder(args);
     if (recording == null) builder.redirectError(ProcessBuilder.Redirect.DISCARD);
-    return pipe(builder, track.lavalink().audio(track.youtubeId()), recording);
+    return pipe(builder, audio, recording);
   }
 
   static FfmpegPcmStream replay(String path, DiscAudioCache.Hit hit, float volume) throws IOException {

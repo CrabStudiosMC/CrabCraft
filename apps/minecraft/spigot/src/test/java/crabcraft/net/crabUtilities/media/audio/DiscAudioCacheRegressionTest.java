@@ -151,6 +151,7 @@ public final class DiscAudioCacheRegressionTest {
     String ffmpeg = System.getenv("CRABCRAFT_TEST_FFMPEG");
     if (ffmpeg == null || !root.getFileSystem().supportedFileAttributeViews().contains("posix")) return;
     verifyCodec(root, ffmpeg, "libopus", "opus", "ogg");
+    verifyCodec(root, ffmpeg, "aac", "mp4a.40.2", "adts");
     verifyCodec(root, ffmpeg, "aac", "mp4a.40.2", "nut");
     verifyCodec(root, ffmpeg, "libmp3lame", "mp3", "mp3");
   }
@@ -217,7 +218,7 @@ public final class DiscAudioCacheRegressionTest {
       }
       check(peak > 100, "fixture was silent");
     }
-    System.out.println("Verified single fetch, offline replay and independent volume for " + codec);
+    System.out.println("Verified single fetch, offline replay and independent volume for " + codec + " in " + format);
   }
 
   private static List<short[]> play(AudioPipeline pipeline, String source, float volume, DiscAudioCache cache)
