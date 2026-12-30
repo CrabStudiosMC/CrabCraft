@@ -1,9 +1,9 @@
 package crabcraft.net.crabUtilities.chat;
 
 import crabcraft.net.crabUtilities.NicknameComponentResolver;
+import crabcraft.net.crabUtilities.chatbridge.MessageLink;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
-import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -60,7 +60,7 @@ public class MentionProcessor {
 
     record MentionIdentity(UUID uuid, String username, String nickname) {}
 
-    record MentionTarget(UUID uuid, String username) {}
+    record MentionTarget(UUID uuid) {}
 
     record AliasIndex(Map<String, MentionTarget> targets, List<String> aliases,
                       Map<UUID, String> completionNames) {
@@ -100,7 +100,7 @@ public class MentionProcessor {
                             mentioned.add(target.uuid());
                         }
                         return highlight.apply(token)
-                                .clickEvent(ClickEvent.suggestCommand(messageCommand(target.username())));
+                                .clickEvent(MessageLink.suggest(aliases.completionNames().get(target.uuid())));
                     }
                     return builder;
                 }));
@@ -134,7 +134,7 @@ public class MentionProcessor {
         Map<String, String> aliasSpellings = new LinkedHashMap<>();
         for (MentionIdentity identity : identities) {
             String key = normalize(identity.username());
-            canonicalTargets.put(key, new MentionTarget(identity.uuid(), identity.username()));
+            canonicalTargets.put(key, new MentionTarget(identity.uuid()));
             aliasSpellings.putIfAbsent(key, identity.username());
         }
 
@@ -150,7 +150,7 @@ public class MentionProcessor {
 
             MentionTarget existing = targets.get(key);
             if (existing == null) {
-                targets.put(key, new MentionTarget(identity.uuid(), identity.username()));
+                targets.put(key, new MentionTarget(identity.uuid()));
             } else if (!existing.uuid().equals(identity.uuid())) {
                 targets.remove(key);
                 ambiguous.add(key);
@@ -190,9 +190,5 @@ public class MentionProcessor {
 
     private static String normalize(String alias) {
         return alias.toLowerCase(Locale.ROOT);
-    }
-
-    private static String messageCommand(String username) {
-        return "/msg " + username + " ";
     }
 }

@@ -2,6 +2,7 @@ package crabcraft.net.crabUtilities.velocity.messaging;
 
 import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.proxy.Player;
+import crabcraft.net.crabUtilities.chatbridge.MessageLink;
 import crabcraft.net.crabUtilities.moderation.ModerationMessages;
 import crabcraft.net.crabUtilities.velocity.CrabUtilitiesVelocity;
 import crabcraft.net.crabUtilities.velocity.NicknameComponentParser;
@@ -9,7 +10,6 @@ import crabcraft.net.crabUtilities.velocity.PlayerSettingsService;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -186,16 +186,11 @@ public class MessageManager {
     private Component nameComponentFor(CommandSource source) {
         if (source instanceof Player player) {
             String raw = plugin.getNicknameCache().getRawNickname(player.getUniqueId());
-            ClickEvent click = ClickEvent.suggestCommand(messageCommand(player.getUsername()));
-            if (raw != null) {
-                return NicknameComponentParser.parse(raw).clickEvent(click);
-            }
-            return Component.text(player.getUsername()).clickEvent(click);
+            Component displayName = raw == null
+                    ? Component.text(player.getUsername()) : NicknameComponentParser.parse(raw);
+            return MessageLink.playerName(displayName, player.getUsername(), name ->
+                    plugin.getServer().getPlayer(name).filter(plugin.getVanishManager()::isVisible).isPresent());
         }
         return Component.text(CONSOLE_NAME);
-    }
-
-    private static String messageCommand(String username) {
-        return "/msg " + username + " ";
     }
 }

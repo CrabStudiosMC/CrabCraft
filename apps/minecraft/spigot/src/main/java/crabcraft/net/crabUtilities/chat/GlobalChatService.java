@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import crabcraft.net.crabUtilities.CrabUtilities;
 import crabcraft.net.crabUtilities.NicknameComponentResolver;
+import crabcraft.net.crabUtilities.chatbridge.MessageLink;
 import crabcraft.net.crabUtilities.redis.RedisPools;
 import crabcraft.net.crabUtilities.redis.RedisSubscription;
 import crabcraft.net.crabUtilities.settings.PlayerSettingsService;
@@ -105,7 +106,10 @@ public class GlobalChatService {
     public RenderedLine renderLine(Component displayName, String username, String rawMessage, UUID senderUuid) {
         Component styledMessage = SafeChatMiniMessage.deserialize(rawMessage);
         MentionProcessor.Result mention = mentionProcessor.process(styledMessage, senderUuid);
-        Component clickableDisplayName = displayName.clickEvent(ClickEvent.suggestCommand(messageCommand(username)));
+        Component clickableDisplayName = MessageLink.playerName(displayName, username, name -> {
+            Player player = Bukkit.getPlayerExact(name);
+            return player != null && !plugin.isVanished(player);
+        });
         Component line = plugin.messages().render("global-chat.format",
                 Placeholder.component("display_name", clickableDisplayName),
                 Placeholder.unparsed("username", username),
@@ -127,10 +131,6 @@ public class GlobalChatService {
                     }
                     return builder.clickEvent(ClickEvent.openUrl(url));
                 }));
-    }
-
-    private static String messageCommand(String username) {
-        return "/msg " + username + " ";
     }
 
     public void handleLocalChat(UUID senderUuid, String rawMessage) {
