@@ -40,10 +40,10 @@ public class ConnectionListener {
     private static final MinecraftChannelIdentifier CLIENT_PROTOCOL =
             MinecraftChannelIdentifier.from("crabcraft:client_protocol");
 
-    // A proxy login can span multiple backend sessions before the first visible ACK.
+    // A proxy login spans all backend connections until DisconnectEvent.
     private static final class Login {
         final CompletableFuture<Boolean> ready;
-        boolean announced;
+        String lastAnnouncedServer;
 
         Login(CompletableFuture<Boolean> ready) {
             this.ready = ready;
@@ -143,7 +143,7 @@ public class ConnectionListener {
         RegisteredServer previousServer = event.getPreviousServer();
 
         ServerConnection currentConnection = player.getCurrentServer().orElse(null);
-        if (currentConnection == null) return;
+        if (currentConnection == null || !player.isActive()) return;
         RegisteredServer currentServer = currentConnection.getServer();
 
         if (previousServer != null) {
@@ -157,11 +157,6 @@ public class ConnectionListener {
             }
         }
 
-        String currentServerName = currentServer.getServerInfo().getName();
-        if (previousServer == null && silentJoinPlayers.contains(player)) {
-            plugin.getVanishManager().applyVanish(player, currentServer);
-        }
-
         // Publish cached nickname state immediately. Unknown state must not be
         // sent as a clear while its Redis/database seed is still in flight.
         if (plugin.getNicknameCache().isLoaded(player.getUniqueId())) {
@@ -170,25 +165,30 @@ public class ConnectionListener {
             ensureNicknameSeed(player);
         }
 
-        if (previousServer == null) {
-            var firstJoin = new CompletableFuture<Boolean>();
-            logins.put(player, new Login(firstJoin.thenCombine(nicknameReady(player), (first, ignored) -> first)));
-            boolean recordPlayer = !isIgnored(currentServerName);
-            if (!plugin.runDatabaseTask("login-history", () -> {
-                firstJoin.complete(plugin.getPgWriter().recordMcLogin(player.getUniqueId().toString(),
-                        player.getUsername(), player.getRemoteAddress().getAddress().getHostAddress()));
-                plugin.getModeration().deliverWarnings(player);
-                // Limbo may never ACK, or its callback may be replaced by a fast transfer.
-                if (recordPlayer && player.isActive()) recordJoin(player);
-            })) firstJoin.complete(false);
-        }
-
-        Login login = logins.get(player);
+        // A failed fallback (e.g. an SMP whitelist rejection) can leave previousServer
+        // null even though the player is still on the same proxy connection.
+        Login login = logins.computeIfAbsent(player, p -> startLogin(p, currentServer));
         plugin.getVanishManager().beginSession(player, currentServer, visible -> {
-            if (!visible || login == null || silentJoinPlayers.contains(player)) return;
+            if (!visible || silentJoinPlayers.contains(player)) return;
             login.ready.thenAccept(first ->
                     announceConnection(login, player, currentConnection, previousServer, first));
         });
+    }
+
+    private Login startLogin(Player player, RegisteredServer server) {
+        if (silentJoinPlayers.contains(player)) {
+            plugin.getVanishManager().applyVanish(player, server);
+        }
+        var firstJoin = new CompletableFuture<Boolean>();
+        var ready = firstJoin.thenCombine(nicknameReady(player), (first, ignored) -> first);
+        boolean recordPlayer = !isIgnored(server.getServerInfo().getName());
+        if (!plugin.runDatabaseTask("login-history", () -> {
+            firstJoin.complete(plugin.getPgWriter().recordMcLogin(player.getUniqueId().toString(),
+                    player.getUsername(), player.getRemoteAddress().getAddress().getHostAddress()));
+            plugin.getModeration().deliverWarnings(player);
+            if (recordPlayer && player.isActive()) recordJoin(player);
+        })) firstJoin.complete(false);
+        return new Login(ready);
     }
 
     private void announceConnection(Login login, Player player, ServerConnection connection,
@@ -201,12 +201,14 @@ public class ConnectionListener {
                     || !plugin.getVanishManager().isVisible(player) || isIgnored(current)) return;
             if (previousServer != null && isIgnored(previousServer.getServerInfo().getName())) return;
 
-            if (!login.announced) {
+            // A round trip through an unacknowledged backend is invisible to chat.
+            if (current.equalsIgnoreCase(login.lastAnnouncedServer)) return;
+            if (login.lastAnnouncedServer == null) {
                 broadcastJoin(player, firstJoin);
-                login.announced = true;
-            } else if (previousServer != null) {
+            } else {
                 broadcastSwap(player, current);
             }
+            login.lastAnnouncedServer = current;
         }
     }
 
@@ -224,7 +226,7 @@ public class ConnectionListener {
         Login login = logins.remove(player);
         if (login == null) return;
         synchronized (login) {
-            if (!login.announced || !plugin.getVanishManager().isVisible(player)) return;
+            if (login.lastAnnouncedServer == null || !plugin.getVanishManager().isVisible(player)) return;
         }
 
         RegisteredServer lastServer = player.getCurrentServer()
