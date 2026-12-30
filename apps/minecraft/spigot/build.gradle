@@ -39,6 +39,7 @@ repositories {
 
 dependencies {
     paperweight.paperDevBundle(rootProject.paperBundleVersion)
+    compileOnly("net.luckperms:api:5.5")
     compileOnly("de.maxhenkel.voicechat:voicechat-api:2.6.27")
     testImplementation("de.maxhenkel.voicechat:voicechat-api:2.6.27")
     implementation("org.concentus:Concentus:1.0.1")
