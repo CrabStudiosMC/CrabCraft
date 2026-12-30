@@ -4,6 +4,7 @@ import crabcraft.net.crabUtilities.media.MediaFeature;
 import crabcraft.net.crabUtilities.media.VoiceMediaRegistry;
 import crabcraft.net.crabUtilities.media.item.MediaItemCodec;
 import crabcraft.net.crabUtilities.media.util.RemoteMediaSecurity;
+import crabcraft.net.crabUtilities.media.source.MediaSourceKind;
 import de.maxhenkel.voicechat.api.VoicechatServerApi;
 import de.maxhenkel.voicechat.api.audiochannel.AudioChannel;
 import de.maxhenkel.voicechat.api.audiochannel.AudioPlayer;
@@ -15,6 +16,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.Jukebox;
 import org.bukkit.craftbukkit.block.CraftJukebox;
 import org.bukkit.entity.Player;
+import org.concentus.OpusException;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
@@ -47,7 +49,6 @@ public final class AudioEngine {
   private final SessionLimiter sessionLimiter = new SessionLimiter(MAX_ACTIVE_AUDIO_SESSIONS);
   private final CountDownLatch provisioned = new CountDownLatch(1);
   private volatile AudioPipeline media;
-  private volatile AudioPipeline lofi;
   private HornAudioCache hornCache;
   private DiscAudioCache discCache;
 
@@ -87,66 +88,42 @@ public final class AudioEngine {
       try {
         binaries = new BinaryProvisioner();
         if (binaries.getFfmpegPath() != null) provision(binaries);
-      } catch (IOException | RuntimeException e) {
+      } catch (RuntimeException e) {
         MediaFeature.error("Could not initialise audio: {}", e.getMessage());
         return;
       } finally {
         provisioned.countDown();
       }
       if (isReady()) onReady.run();
-      if (isReady() && binaries.extractor() != null) {
-        // Direct files can already play while the optional runtime is being installed.
-        binaries.extractor().runtime(plugin.getMediaConfig().providers().jsRuntime());
-        if (isReady()) binaries.refreshCachedExtractor();
-      }
     });
   }
 
-  private synchronized void provision(BinaryProvisioner binaries) throws IOException {
+  private synchronized void provision(BinaryProvisioner binaries) {
     if (executor.isShutdown()) return;
     var config = plugin.getMediaConfig();
     hornCache = new HornAudioCache(new File(plugin.getDataFolder(), "horn-cache"), config.horns().cacheSize());
     discCache = new DiscAudioCache(plugin.getDataFolder().toPath().resolve("disc-cache"),
       config.discs().cache(), Clock.systemUTC());
-    var playerMedia = new AudioPipeline(binaries.getFfmpegPath(), binaries.extractor(),
-      new MediaDestinationPolicy(), config.providers());
-    try {
-      lofi = new AudioPipeline(binaries.getFfmpegPath(), binaries.extractor(),
-        MediaDestinationPolicy.forTrustedLofiConfiguration(), config.providers());
-      media = playerMedia;
-    } catch (IOException e) {
-      playerMedia.close();
-      throw e;
-    }
+    media = new AudioPipeline(binaries.getFfmpegPath(), config.providers());
   }
 
-  public synchronized boolean reloadMediaPolicy() {
-    if (media == null) return true;
+  public synchronized void reloadSettings() {
+    if (media == null) return;
     var config = plugin.getMediaConfig();
     hornCache.setMaxFiles(config.horns().cacheSize());
     discCache.configure(config.discs().cache());
     executeIfCapacity(executor, discCache::maintain);
-    try {
-      // Resolve the operator's proxy once before changing either live route.
-      var upstream = MediaPolicyProxy.parseUpstream(new MediaDestinationPolicy(), config.providers().proxy());
-      media.reload(config.providers(), upstream);
-      lofi.reload(config.providers(), upstream);
-      return true;
-    } catch (IOException e) {
-      MediaFeature.error("Could not reload media network settings: {}", e.getMessage());
-      return false;
-    }
+    media.reload(config.providers());
   }
 
   public boolean isReady() {
     return media != null && !executor.isShutdown();
   }
 
-  /** Only the administrator-configured CrabFM source may use the private-network policy. */
   public OpenedStream openLofiStream(String identifier, float volume, boolean refresh)
       throws IOException, InterruptedException {
     provisioned.await();
-    AudioPipeline pipeline = lofi;
+    AudioPipeline pipeline = media;
     return pipeline == null ? null : pipeline.open(identifier, volume, 0, refresh, executor::isShutdown);
   }
 
@@ -160,8 +137,7 @@ public final class AudioEngine {
     provisioned.countDown();
     discs.values().forEach(Session::stop);
     horns.values().forEach(Session::stop);
-    if (media != null) media.close();
-    if (lofi != null) lofi.close();
+    media = null;
   }
 
   public boolean hasActiveDiscs() {
@@ -248,7 +224,7 @@ public final class AudioEngine {
 
   /** Warm complete clips off-thread. Player-facing callbacks always run on the server thread. */
   public void prewarmHornAsync(String source, float volume, Consumer<TrackResolver.ResolvedTrack> consumer) {
-    if (!isReady()) return;
+    if (!isReady() || MediaSourceKind.forUrl(source) == null) return;
     int seconds = plugin.getMediaConfig().horns().maxSeconds();
     var key = new HornAudioCache.Key(source, volume, seconds);
     if (!warming.add(key)) return;
@@ -325,6 +301,10 @@ public final class AudioEngine {
     void start() {
       if (!active()) return;
       try {
+        if (MediaSourceKind.forUrl(source) == null) {
+          finish("error.command.unsupported-source");
+          return;
+        }
         var key = hornCache.enabled(maxSeconds) ? new HornAudioCache.Key(source, volume, maxSeconds) : null;
         var cached = key == null ? null : hornCache.read(key);
         if (cached != null) {
@@ -341,6 +321,8 @@ public final class AudioEngine {
         var frames = key == null ? opened.pcm().frames() : opened.pcm().recording(key.maxFrames(),
           clip -> executeIfCapacity(executor, () -> hornCache.write(key, clip)));
         begin(opened, frames);
+      } catch (TrackResolver.DrmException e) {
+        finish("error.play.drm");
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
         stop();
@@ -350,13 +332,14 @@ public final class AudioEngine {
       }
     }
 
-    private synchronized void begin(OpenedStream opened, Supplier<short[]> frames) {
+    private synchronized void begin(OpenedStream opened, Supplier<short[]> frames) throws OpusException {
       if (!active()) {
         if (opened != null) opened.close();
         return;
       }
       stream = opened;
-      encoder = api.createEncoder(OpusEncoderMode.AUDIO);
+      encoder = display == null ? api.createEncoder(OpusEncoderMode.AUDIO)
+        : new DiscOpusEncoder(api.getServerConfig().getInt("mtu_size", 1275));
       player = api.createAudioPlayer(channel, encoder, frames);
       player.setOnStopped(() -> {
         if (display == null) stop();

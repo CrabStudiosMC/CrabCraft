@@ -147,7 +147,7 @@ public final class PlayableItemWriter {
       return null;
     }
     MediaFeature feature = MediaFeature.get();
-    MediaSourceKind kind = MediaSourceKind.classify(source, feature.getMediaConfig());
+    MediaSourceKind kind = feature.getMediaConfig().classify(source);
     if (kind == null) {
       reject(player, "error.command.unsupported-source");
       return null;

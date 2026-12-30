@@ -34,10 +34,7 @@ public final class LegacyMediaMigration {
     Map.entry("horn.cooldown-ticks", "media.horns.cooldown-ticks"),
     Map.entry("horn.cache.enabled", "media.horns.cache.enabled"),
     Map.entry("horn.cache.size", "media.horns.cache.size"),
-    Map.entry("providers.yt-dlp-path", "media.providers.yt-dlp-path"),
-    Map.entry("providers.ffmpeg-path", "media.providers.ffmpeg-path"),
-    Map.entry("providers.yt-dlp-cookies", "media.providers.yt-dlp-cookies"),
-    Map.entry("providers.yt-dlp-proxy", "media.providers.yt-dlp-proxy")
+    Map.entry("providers.ffmpeg-path", "media.providers.ffmpeg-path")
   );
 
   private LegacyMediaMigration() {}

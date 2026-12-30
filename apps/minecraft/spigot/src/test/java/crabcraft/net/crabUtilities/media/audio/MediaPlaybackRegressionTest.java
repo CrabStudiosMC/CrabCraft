@@ -2,9 +2,9 @@ package crabcraft.net.crabUtilities.media.audio;
 
 import crabcraft.net.crabUtilities.media.audio.TrackResolver.ResolvedTrack;
 import crabcraft.net.crabUtilities.media.file.MediaConfig;
+import org.concentus.OpusDecoder;
 
 import java.io.IOException;
-import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -15,6 +15,8 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -22,7 +24,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 
+import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
+import com.google.gson.JsonObject;
 
 public final class MediaPlaybackRegressionTest {
   public static void main(String[] args) throws Exception {
@@ -30,19 +34,40 @@ public final class MediaPlaybackRegressionTest {
     verifyConcurrentLookup();
     verifyBoundedProcesses();
     verifyFrames();
+    verifyDiscEncoding();
     verifyCacheFiles();
     verifyLocalPlayback();
   }
 
+  // A whole mono packet must fit the voice MTU and decode to exactly one 20 ms tick.
+  private static void verifyDiscEncoding() throws Exception {
+    for (int mtu : new int[]{512, 1275}) {
+      var encoder = new DiscOpusEncoder(mtu);
+      var decoder = new OpusDecoder(48_000, 1);
+      var random = new Random(760311L);
+      short[] pcm = new short[960];
+      short[] decoded = new short[960];
+      int bytes = 0;
+      for (int i = 0; i < 50; i++) {
+        for (int j = 0; j < pcm.length; j++) pcm[j] = (short) random.nextInt(-12000, 12001);
+        byte[] packet = encoder.encode(pcm);
+        check(packet.length > 0 && packet.length <= mtu, "disc packet outside the voice chat MTU");
+        check(decoder.decode(packet, 0, packet.length, decoded, 0, decoded.length, false) == 960,
+          "decoded disc frame has the wrong duration");
+        bytes += packet.length;
+      }
+      check(bytes * 8 > 150_000, "disc encoder fell back to speech bitrate on broadband input");
+      encoder.close();
+      check(encoder.isClosed(), "disc encoder stayed open");
+    }
+  }
+
   private static void verifyCache() {
-    var key = new TrackCache.Key("https://youtu.be/abcdefghijk?si=test", "");
-    check(key.equals(new TrackCache.Key("https://www.youtube.com/watch?v=abcdefghijk", "")),
+    var key = new TrackCache.Key("https://youtu.be/abcdefghijk?si=test");
+    check(key.equals(new TrackCache.Key("https://www.youtube.com/watch?v=abcdefghijk")),
       "share links do not reuse the same video resolution");
-    check(TrackResolver.providerHost("youtu.be").equals(TrackResolver.providerHost("www.youtube.com"))
-        && !TrackResolver.providerHost("notyoutube.com").equals("youtube.com"), "provider cooldown scope");
-    check(!key.equals(new TrackCache.Key(key.source(), "other-account")), "cookie scopes mixed");
-    check(!key.equals(new TrackCache.Key(key.source() + "&t=60", "")), "timestamp discarded");
-    check(!key.equals(new TrackCache.Key("https://example.org/?next=" + key.source(), "")),
+    check(!key.equals(new TrackCache.Key(key.source() + "&t=60")), "timestamp discarded");
+    check(!key.equals(new TrackCache.Key("https://example.org/?next=" + key.source())),
       "unrelated host shared a YouTube resolution");
 
     long now = 1_900_000_000L;
@@ -50,7 +75,7 @@ public final class MediaPlaybackRegressionTest {
     var stale = new ResolvedTrack("https://example.org/track?expire=" + (now + 10), "old", null);
     var current = new ResolvedTrack("https://example.org/track?expire=" + (now + 600), "new", null);
     check(!cache.lookup(key, false, () -> stale).cached(), "cold resolution reported a hit");
-    check(cache.lookup(key, false, () -> current).track() == current, "nearly expired URL reused");
+    check(cache.lookup(key, true, () -> current).track() == current, "explicit refresh ignored");
     cache.invalidate(key, stale);
     cache.backoff(key, stale);
     check(cache.lookup(key, false, () -> null).track() == current, "old failure removed newer resolution");
@@ -66,7 +91,7 @@ public final class MediaPlaybackRegressionTest {
 
   private static void verifyConcurrentLookup() throws Exception {
     var cache = new TrackCache(Clock.systemUTC());
-    var key = new TrackCache.Key("https://example.org/track", "");
+    var key = new TrackCache.Key("https://example.org/track");
     var resolved = new ResolvedTrack(key.source(), "track", 3);
     var count = new AtomicInteger();
     var start = new CountDownLatch(1);
@@ -89,8 +114,6 @@ public final class MediaPlaybackRegressionTest {
     var result = MediaProcess.run(fixture("pipes"), 10);
     check(result.exitCode() == 0 && result.output().length == MediaProcess.MAX_OUTPUT_BYTES + 1
         && result.error().length() == 4096, "large subprocess pipes were blocked or unbounded");
-    check(!TrackResolver.failureMessage(new MediaProcess.Result(1, new byte[0],
-        "HTTP 403 https://host/?secret=token")).contains("secret"), "provider URL leaked in logs");
     try {
       MediaProcess.run(fixture("stall"), 1);
       throw new AssertionError("stalled process escaped the deadline");
@@ -184,102 +207,146 @@ public final class MediaPlaybackRegressionTest {
   private static void verifyLocalPlayback() throws Exception {
     String ffmpeg = System.getenv("CRABCRAFT_TEST_FFMPEG");
     if (ffmpeg == null) return;
-    String ytDlpPath = System.getenv("CRABCRAFT_TEST_YTDLP");
-    var runtimeChecks = new AtomicInteger();
-    Path temp = Files.createTempDirectory(Path.of("."), "crab-extraction");
-    var extractor = ytDlpPath == null ? null : new BinaryProvisioner.Extractor(ytDlpPath, temp, () -> {
-      runtimeChecks.incrementAndGet();
-      return "";
-    });
-    var server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
-    byte[] wav = wav();
-    var requests = new AtomicInteger();
-    var decoderAgent = new AtomicReference<String>();
-    var extractorAgent = new AtomicReference<String>();
-    server.createContext("/", exchange -> {
-      try (exchange) {
-        requests.incrementAndGet();
-        decoderAgent.set(exchange.getRequestHeaders().getFirst("User-Agent"));
-        exchange.getResponseHeaders().set("Content-Type", "audio/wav");
-        exchange.getResponseHeaders().set("Content-Length", Integer.toString(wav.length));
-        if (exchange.getRequestMethod().equals("HEAD")) {
-          exchange.sendResponseHeaders(200, -1);
-        } else {
-          exchange.sendResponseHeaders(200, wav.length);
-          exchange.getResponseBody().write(wav);
-        }
-      }
-    });
-    AtomicInteger pageRequests = new AtomicInteger();
-    AtomicInteger staleRequests = new AtomicInteger();
-    server.createContext("/player", exchange -> {
-      try (exchange) {
-        int revision = pageRequests.incrementAndGet();
-        extractorAgent.set(exchange.getRequestHeaders().getFirst("User-Agent"));
-        byte[] html = ("<html><head><title>Local fixture</title></head><body><audio controls>"
-            + "<source src=\"/audio" + revision + ".wav\" type=\"audio/wav\"></audio></body></html>")
-            .getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        exchange.getResponseHeaders().set("Content-Type", "text/html");
-        exchange.sendResponseHeaders(200, html.length);
-        exchange.getResponseBody().write(html);
-      }
-    });
-    server.createContext("/audio1.wav", exchange -> {
-      try (exchange) {
-        staleRequests.incrementAndGet();
-        exchange.sendResponseHeaders(403, -1);
-      }
-    });
-    var limitedRequests = new AtomicInteger();
-    server.createContext("/limited", exchange -> {
-      try (exchange) {
-        limitedRequests.incrementAndGet();
-        exchange.sendResponseHeaders(429, -1);
-      }
-    });
+    var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.start();
-    String url = "http://127.0.0.1:" + server.getAddress().getPort();
-    var settings = new MediaConfig.Providers("", "", "", "", "");
-    try (var pipeline = new AudioPipeline(ffmpeg, extractor,
-        MediaDestinationPolicy.forTrustedLofiConfiguration(), settings)) {
-      try (var audio = pipeline.open(url + "/clip.wav", 1f, 1, false, () -> false)) {
-        check(audio != null, "direct file could not start");
-        var frames = audio.pcm().frames();
-        int count = 0;
-        while (frames.get() != null) count++;
-        check(count == 50, "one-second FFmpeg clip yielded " + count + " frames");
-      }
-      check(requests.get() == 1, "direct audio made redundant network requests");
-      check(runtimeChecks.get() == 0, "direct playback waited for JavaScript setup");
-      if (extractor != null) {
-        try (var audio = pipeline.open(url + "/source", 0.5f, 1, false, () -> false)) {
-          check(audio != null && audio.pcm().frames().get()[0] == 500, "yt-dlp → FFmpeg volume or playback failed");
-        }
-        var stale = pipeline.resolve(url + "/player");
-        check(stale != null && stale.streamUrl().endsWith("/audio1.wav"), "fixture did not cache initial URL");
-        try (var audio = pipeline.open(url + "/player", 1f, 1, false, () -> false)) {
-          check(audio != null && audio.track().streamUrl().endsWith("/audio2.wav"),
-            "stale cached URL did not recover with a fresh URL");
-        }
-        check(extractorAgent.get() != null && extractorAgent.get().equals(decoderAgent.get()),
-          "playback user agent differed from the extracted source");
-        check(pageRequests.get() == 2 && staleRequests.get() == 1, "stale URL retried too many times");
-        var trusted = MediaDestinationPolicy.forTrustedLofiConfiguration();
-        try (var proxy = new MediaPolicyProxy(trusted, "")) {
-          var failure = new AtomicReference<String>();
-          var resolver = new TrackResolver(extractor, trusted, proxy, settings, (host, reason) -> failure.set(reason));
-          check(resolver.resolve(url + "/limited/one") == null && failure.get().contains("rate limit"),
-            "HTTP 429 did not pause the provider");
-          check(resolver.resolve(url + "/limited/two") == null && limitedRequests.get() == 1,
-            "a different URL retried a rate-limited provider");
-          check(resolver.resolve(url + "/another.wav") != null, "provider rate limit blocked direct playback");
-        }
-        check(runtimeChecks.get() == 1, "extractors did not share one runtime");
-        System.out.println("Verified local yt-dlp extraction, HTTP 429 cooldown, stale URL refresh and FFmpeg decoding.");
-      }
+    try {
+      verifySoundyErrors(server);
+      verifyLavalink(ffmpeg, server, "http://127.0.0.1:" + server.getAddress().getPort(), wav());
     } finally {
       server.stop(0);
-      Files.deleteIfExists(temp);
+    }
+  }
+
+  private static void verifySoundyErrors(HttpServer server) throws Exception {
+    var settings = new MediaConfig.Providers("", "http://127.0.0.1:" + server.getAddress().getPort(),
+      UUID.randomUUID().toString());
+    String source = "https://soundcloud.com/" + UUID.randomUUID() + "/" + UUID.randomUUID();
+    var requests = new AtomicInteger();
+    var response = new AtomicReference<String>();
+    var context = server.createContext("/v4/loadtracks", exchange -> {
+      try (exchange) {
+        requests.incrementAndGet();
+        byte[] body = response.get().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        exchange.sendResponseHeaders(200, body.length);
+        exchange.getResponseBody().write(body);
+      }
+    });
+    try {
+      var error = new JsonObject();
+      error.addProperty("loadType", "error");
+      var data = new JsonObject();
+      error.add("data", data);
+      String marker = "soundy={\"code\":\"SOUNDCLOUD_DRM\",\"title\":\"" + UUID.randomUUID() + "\"}";
+      for (String field : List.of("message", "causeStackTrace")) {
+        data.addProperty(field, field.equals("message") ? marker :
+          UUID.randomUUID() + "\nCaused by: com.waris4ly.soundy.UnplayableTrackException: " + marker + "\n");
+        response.set(error.toString());
+        var pipeline = new AudioPipeline("", settings);
+        for (int i = 0; i < 2; i++) {
+          try (var ignored = pipeline.open(source, 1f, 0, false, () -> false)) {
+            throw new AssertionError("lost Soundy DRM status on playback attempt " + i);
+          } catch (TrackResolver.DrmException expected) {}
+        }
+        data.remove(field);
+      }
+      check(requests.get() == 2, "blocked track bypassed lookup backoff");
+      data.addProperty("message", "soundy={\"code\":\"SOUNDCLOUD_PREVIEW\",\"title\":\"SOUNDCLOUD_DRM\"}");
+      response.set(error.toString());
+      try {
+        Lavalink.resolve(settings, source);
+        throw new AssertionError("accepted preview as track");
+      } catch (IOException expected) {
+        check(!(expected instanceof TrackResolver.DrmException), "misclassified a preview as DRM");
+      }
+    } finally {
+      server.removeContext(context);
+    }
+  }
+
+  private static void verifyLavalink(String ffmpeg, HttpServer server, String url, byte[] wav) throws Exception {
+    String id = UUID.randomUUID().toString().substring(0, 11);
+    String redirectId = UUID.randomUUID().toString().substring(0, 11);
+    String password = UUID.randomUUID().toString();
+    var requests = new AtomicInteger();
+    HttpHandler node = exchange -> {
+      try (exchange) {
+        requests.incrementAndGet();
+        if (!"GET".equals(exchange.getRequestMethod())
+            || !password.equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+          exchange.sendResponseHeaders(401, -1);
+          return;
+        }
+        String path = exchange.getRequestURI().getPath();
+        byte[] body;
+        if (path.equals("/v4/loadtracks")) {
+          String query = exchange.getRequestURI().getQuery();
+          String video = query.endsWith(id) ? id : redirectId;
+          if (!query.equals("identifier=https://www.youtube.com/watch?v=" + video)) {
+            exchange.sendResponseHeaders(400, -1);
+            return;
+          }
+          body = """
+            {"loadType":"track","data":{"info":{"identifier":"%s","sourceName":"youtube",
+            "title":"%s","length":2000,"isStream":false}}}
+            """.formatted(video, video).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+          exchange.getResponseHeaders().set("Content-Type", "application/json");
+        } else if (path.equals("/youtube/stream/" + id)) {
+          if (exchange.getRequestURI().getQuery() == null) {
+            exchange.sendResponseHeaders(500, -1);
+            return;
+          }
+          if (!"itag=140".equals(exchange.getRequestURI().getQuery())) {
+            exchange.sendResponseHeaders(400, -1);
+            return;
+          }
+          body = wav;
+          exchange.getResponseHeaders().set("Content-Type", "audio/wav");
+        } else {
+          exchange.getResponseHeaders().set("Location", url + "/youtube/stream/" + id);
+          exchange.sendResponseHeaders(302, -1);
+          return;
+        }
+        exchange.sendResponseHeaders(200, body.length);
+        exchange.getResponseBody().write(body);
+      }
+    };
+    server.createContext("/v4/loadtracks", node);
+    server.createContext("/youtube/stream/", node);
+    var bridgeRequests = new AtomicInteger();
+    server.createContext("/crab/stream", exchange -> {
+      try (exchange) {
+        if (bridgeRequests.incrementAndGet() <= 2) {
+          exchange.sendResponseHeaders(404, -1);
+          return;
+        }
+        exchange.sendResponseHeaders(200, wav.length);
+        exchange.getResponseBody().write(wav);
+      }
+    });
+    var settings = new MediaConfig.Providers("", url, password);
+    var pipeline = new AudioPipeline(ffmpeg, settings);
+    {
+      String share = "https://youtu.be/" + id + "?si=" + UUID.randomUUID();
+      try (var audio = pipeline.open(share, 1f, 1, false, () -> false)) {
+        check(audio != null && id.equals(audio.track().title()) && audio.track().durationSeconds() == 2,
+          "Lavalink metadata missing");
+        var frames = audio.pcm().readClip(50);
+        check(frames.size() == 50 && frames.getFirst()[0] == 1000, "Lavalink audio did not reach FFmpeg");
+      }
+      try (var audio = pipeline.open("https://youtu.be/" + redirectId, 1f, 1, false, () -> false)) {
+        check(audio == null, "played a redirected Lavalink stream");
+      } catch (IOException expected) {
+        check(!expected.getMessage().contains(password), "leaked Lavalink credentials");
+      }
+      // Boosting an already loud disc must not hard-clip or delay its first frame.
+      ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN).putShort(44, (short) 24000);
+      try (var audio = pipeline.open(share, 2f, 1, false, () -> false)) {
+        check(audio != null && bridgeRequests.get() == 3, "installed bridge was not used for YouTube");
+        var frames = audio.pcm().readClip(50);
+        check(frames.size() == 50 && frames.getFirst()[0] > 30000 && frames.getFirst()[0] < 32767,
+          "peak limiter clipped or delayed boosted audio");
+      }
+      check(requests.get() == 5, "unexpected retry count or followed a Lavalink redirect");
     }
   }
 

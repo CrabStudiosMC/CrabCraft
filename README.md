@@ -66,8 +66,7 @@ values from `/Shared` and `/Web`.
 
 Set `DISCORD_GUILD_ID` and the fixed `DISCORD_ADMIN_ROLE_ID` in both apps.
 Use **Admin → Permissions** for staff roles and **Admin → Seasons** for the
-current season, its player role and gallery channels. See the
-[upgrade and rollover guide](docs/seasons-and-access.md) before switching versions.
+current season, its player role and gallery channels.
 
 Keep the Redis host, port and password together in `apps/bot/config.json`,
 alongside bot-only roles and channels. Both apps use `CRABCRAFT_API_URL`
@@ -93,8 +92,8 @@ to inspect the database and `bun run seed:awards` to load award definitions.
 Keep [Drizzle](packages/db/src/schema.ts) and [Velocity’s JDBC schema](apps/minecraft/velocity/src/main/java/crabcraft/net/crabUtilities/velocity/db)
 in sync when changing tables, columns, indexes, constraints or enums.
 
-To include the local playback and Redis restart tests, set `CRABCRAFT_TEST_FFMPEG`,
-`CRABCRAFT_TEST_YTDLP` and `CRABCRAFT_TEST_REDIS` to executable paths.
+To include the local playback and Redis restart tests, set
+`CRABCRAFT_TEST_FFMPEG` and `CRABCRAFT_TEST_REDIS` to executable paths.
 The tests generate their own audio fixtures.
 
 </details>
@@ -121,9 +120,8 @@ pair from `apps/minecraft/jars/` on the same network.
 | Velocity 4.4.1 | `CrabUtilities-Velocity.jar` | [Config](apps/minecraft/velocity/src/main/resources/config.yml) · [Modules](apps/minecraft/velocity/src/main/resources/modules) | [Messages](apps/minecraft/velocity/src/main/resources/messages.yml) |
 
 > **Upgrading a world?** Pause automatic updates and back up the network first.
-> Follow the [26.4.1 upgrade guide](docs/minecraft-26.4.1.md) before publishing a release
-> or opening an existing world. It covers the offline goat horn migration, Paper
-> configuration, updated awards and testing on a restored copy.
+> Test the offline goat horn migration, Paper configuration and updated awards
+> on a restored copy before opening an existing world.
 
 <details>
 <summary><strong>Server configuration and reloads</strong></summary>
@@ -276,19 +274,32 @@ playlist. Unavailable tracks are skipped. If the jukebox returns to a failed
 source without playing anything, it waits 30 seconds before trying again.
 On 26.3, use individual discs or hoppers.
 
-New or replacement links on discs and horns must come from YouTube or SoundCloud.
-Existing items keep their original links, including when you edit only the name,
-volume or range. Playback never checks the creation filters. The old HTTP
-permission and filter no longer enable new links. Existing provider filters in
-`modules/media.yml` can narrow the accepted links. URLs are stored on items,
-so keep secrets out of them.
+Discs and horns accept individual YouTube and SoundCloud links. This also
+applies to playback of existing items. Creation filters in `modules/media.yml`
+can narrow the accepted links further. URLs are stored on items, so keep
+secrets out of them.
+
+Set `media.providers.lavalink.url` to your Lavalink node's HTTP or HTTPS origin
+and `media.providers.lavalink.password` to its API password. Use HTTPS or a
+trusted private network. The node handles provider requests. Keep its generic
+HTTP and local file sources disabled.
+
+Playback uses the node's `/crab/stream` endpoint. If that endpoint returns
+HTTP 404, YouTube playback can use the YouTube plugin's stream endpoint.
+SoundCloud requires `/crab/stream` and a compatible SoundCloud source manager.
+
+FFmpeg runs on the Paper server. With `media.providers.ffmpeg-path` set to
+`auto`, the plugin checks `PATH` first. On Linux x64 and arm64 it can also
+download a checksum-verified FFmpeg binary to `plugins/CrabUtilities/media/bin`.
+Restart Paper after changing the binary path. For Lavalink and volume changes,
+run `/crabutilities reload media`. Volume changes apply on the next playback.
 
 FFmpeg saves completed disc audio in `plugins/CrabUtilities/media/disc-cache/`
 as it plays. Each track keeps its compressed audio and can play at different
-volumes across jukeboxes. Replays use local FFmpeg and skip the provider,
-yt-dlp and Deno, even after a restart. Live streams, tracks with unknown
-duration (including direct files) and longer tracks still stream. Ejecting
-early discards an incomplete recording. Horns have a separate clip cache.
+volumes across jukeboxes. Replays use local FFmpeg and skip Lavalink, even
+after a restart. Live streams, tracks with unknown duration and longer tracks
+still stream. Ejecting early discards an incomplete recording. Horns have a
+separate clip cache.
 
 Configure `media.discs.cache` in `modules/media.yml`. The default limit is
 2 GiB (`max-size-mb: 2048`) with a 15-minute track limit
@@ -298,32 +309,8 @@ startup and during use. Set `enabled: false` and run `/crabutilities reload medi
 to stop cache reads and writes. To clear stored audio, remove the contents of
 `disc-cache/` while the server is stopped. Keep that directory private.
 
-Configure the decoder and extractor under `media.providers` in the same file.
-Older direct audio links such as MP3, Ogg and WAV skip yt-dlp.
-
-On Linux x64 and arm64 with glibc, `auto` checks `PATH` first and downloads
-missing FFmpeg, yt-dlp and Deno binaries into `plugins/CrabUtilities/media/bin`.
-The server needs outbound HTTPS to GitHub and permission to run files there.
-During installation and playback, yt-dlp unpacks native libraries under
-`plugins/CrabUtilities/media/yt-dlp-tmp`. Keep that directory writable and
-on a filesystem that permits execution. The system `/tmp` can stay `noexec`.
-The plugin verifies checksums before running downloads and reuses verified
-copies on restart. Direct audio can play while Deno installs. At startup, the
-plugin checks for managed yt-dlp updates if the last successful check was
-over a day ago.
-
-For YouTube, `yt-dlp-js-runtime` defaults to `"auto"`. A blank value also
-selects auto. The plugin uses Deno 2.3+ on `PATH` or installs the pinned
-[Deno release](https://github.com/denoland/deno/releases/tag/v2.9.10).
-To skip the Deno download, set `"node"` (Node.js 22+), `"deno"` (PATH only)
-or an explicit runtime such as `"deno:/opt/deno/bin/deno"`. Official yt-dlp
-executables include [EJS](https://github.com/yt-dlp/yt-dlp/wiki/EJS).
-Access restrictions still apply. HTTP 429 pauses new lookups for that provider
-for one minute. Restart after changing binary paths. Use
-`/crabutilities reload media` for runtime settings.
-
-Only the operator-configured `voicechat.lofi.youtube-url` can reach private
-networks. CrabFM releases the decoder after a minute without listeners and
+The configured `voicechat.lofi.youtube-url` follows the same provider restrictions.
+CrabFM releases the decoder after a minute without listeners and
 reopens the source on the next join.
 
 </details>

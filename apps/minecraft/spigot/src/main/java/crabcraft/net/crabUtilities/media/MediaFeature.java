@@ -113,9 +113,9 @@ public final class MediaFeature {
   public MediaMessages getMessages() { return language; }
   public boolean isEnabled() { return enabled; }
 
-  public boolean refreshConfiguration() {
+  public void refreshConfiguration() {
     config = MediaConfig.load(javaPlugin.getConfig());
-    return audio == null || audio.reloadMediaPolicy();
+    if (audio != null) audio.reloadSettings();
   }
 
   private boolean integrationAvailable(String name) {

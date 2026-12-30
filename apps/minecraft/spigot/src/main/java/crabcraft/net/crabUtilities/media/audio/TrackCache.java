@@ -7,15 +7,13 @@ import crabcraft.net.crabUtilities.media.audio.TrackResolver.ResolvedTrack;
 import java.time.Clock;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
-/** A bounded cache per destination policy. Concurrent misses share one extraction. */
+/** Concurrent requests for the same track share one Lavalink lookup. */
 final class TrackCache {
   private static final Pattern YOUTUBE_LINK = Pattern.compile(
     "https?://(?:(?:(?:www|music|m)\\.)?youtube\\.com/(?:watch\\?v=|shorts/|live/)|youtu\\.be/)"
       + "([\\w-]{11})(?:[?&](?:si|feature)=[\\w-]+)*");
-  private static final Pattern EXPIRY = Pattern.compile("[?&]expire=(\\d{10})(?:&|$)");
   private static final long RETRY_MILLIS = TimeUnit.SECONDS.toMillis(30);
 
   private final Cache<Key, Entry> entries = CacheBuilder.newBuilder()
@@ -26,7 +24,7 @@ final class TrackCache {
     this.clock = clock;
   }
 
-  record Key(String source, String cookies) {
+  record Key(String source) {
     Key {
       // Only discard sharing tags. Preserve timestamps, playlists and custom URL parameters.
       var match = YOUTUBE_LINK.matcher(source);
@@ -38,29 +36,39 @@ final class TrackCache {
   private static final class Entry {
     final ResolvedTrack track;
     final long expiresAt;
+    final boolean drmProtected;
 
-    Entry(ResolvedTrack track, long expiresAt) {
+    Entry(ResolvedTrack track, long expiresAt, boolean drmProtected) {
       this.track = track;
       this.expiresAt = expiresAt;
+      this.drmProtected = drmProtected;
     }
   }
 
-  record Lookup(ResolvedTrack track, boolean cached) {}
+  record Lookup(ResolvedTrack track, boolean cached, boolean drmProtected) {}
 
-  Lookup lookup(Key key, boolean refresh, Supplier<ResolvedTrack> load) {
+  interface Loader {
+    ResolvedTrack get() throws TrackResolver.DrmException;
+  }
+
+  Lookup lookup(Key key, boolean refresh, Loader load) {
     Entry previous = entries.getIfPresent(key);
     if (previous != null) {
       if (clock.millis() < previous.expiresAt && (!refresh || previous.track == null)) {
-        return new Lookup(previous.track, true);
+        return new Lookup(previous.track, true, previous.drmProtected);
       }
       entries.asMap().remove(key, previous);
     }
     try {
       Entry entry = entries.get(key, () -> {
-        ResolvedTrack track = load.get();
-        return new Entry(track, track == null ? clock.millis() + RETRY_MILLIS : expiresAt(track));
+        try {
+          ResolvedTrack track = load.get();
+          return new Entry(track, track == null ? clock.millis() + RETRY_MILLIS : Long.MAX_VALUE, false);
+        } catch (TrackResolver.DrmException e) {
+          return new Entry(null, clock.millis() + RETRY_MILLIS, true);
+        }
       });
-      return new Lookup(entry.track, false);
+      return new Lookup(entry.track, false, entry.drmProtected);
     } catch (ExecutionException e) {
       throw new IllegalStateException(e.getCause());
     }
@@ -75,12 +83,7 @@ final class TrackCache {
   void backoff(Key key, ResolvedTrack failed) {
     Entry entry = entries.getIfPresent(key);
     if (entry != null && entry.track == failed) {
-      entries.asMap().replace(key, entry, new Entry(null, clock.millis() + RETRY_MILLIS));
+      entries.asMap().replace(key, entry, new Entry(null, clock.millis() + RETRY_MILLIS, false));
     }
-  }
-
-  private static long expiresAt(ResolvedTrack track) {
-    var expiry = EXPIRY.matcher(track.streamUrl());
-    return expiry.find() ? Long.parseLong(expiry.group(1)) * 1000L - 60_000L : Long.MAX_VALUE;
   }
 }

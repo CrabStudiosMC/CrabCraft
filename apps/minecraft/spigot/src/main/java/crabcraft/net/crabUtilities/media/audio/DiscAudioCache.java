@@ -3,6 +3,7 @@ package crabcraft.net.crabUtilities.media.audio;
 import crabcraft.net.crabUtilities.media.audio.TrackResolver.ResolvedTrack;
 import crabcraft.net.crabUtilities.media.file.MediaConfig.DiscCache;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -42,7 +43,7 @@ import static crabcraft.net.crabUtilities.media.audio.FfmpegPcmStream.FRAMES_PER
 final class DiscAudioCache {
   private static final Pattern OWNED = Pattern.compile("[0-9a-f]{64}\\.(disc|part)");
   private static final int DIGEST_BYTES = 32;
-  // Matroska preserves Opus pre-skip. NUT can also mux AAC without seekable headers (e.g. ADTS).
+  // Matroska preserves Opus pre-skip. Raw ADTS AAC lacks the codec data its muxer requires.
   enum Container {
     MATROSKA("matroska", 0x1a45dfa3),
     NUT("nut", 0x6e75742f);
@@ -53,10 +54,6 @@ final class DiscAudioCache {
     Container(String format, int header) {
       this.format = format;
       this.header = header;
-    }
-
-    static Container forCodec(String codec) {
-      return codec.startsWith("aac") || codec.startsWith("mp4a") ? NUT : MATROSKA;
     }
   }
   private static final System.Logger LOG = System.getLogger(DiscAudioCache.class.getName());
@@ -95,8 +92,8 @@ final class DiscAudioCache {
   }
 
   private Path path(TrackCache.Key key) {
-    // Never persist the resolver's temporary URL, headers, cookie path or proxy settings.
-    byte[] id = (key.source() + "\0" + key.cookies()).getBytes(StandardCharsets.UTF_8);
+    // Keep the trailing separator so existing public disc caches remain readable.
+    byte[] id = (key.source() + "\0").getBytes(StandardCharsets.UTF_8);
     return directory.resolve(HexFormat.of().formatHex(digest().digest(id)) + ".disc");
   }
 
@@ -217,12 +214,12 @@ final class DiscAudioCache {
     if (!indexed) maintain();
     Path path = path(key);
     if (!indexed || entries.containsKey(path) || !writing.add(path)) return null;
-    return new Recording(path, seconds, track.title(), Container.forCodec(track.audioCodec()));
+    return new Recording(path, seconds, track.title());
   }
 
   /** FFmpeg supplies the compressed stream on a separate pipe during normal playback. */
   final class Recording {
-    final Container container;
+    private Container container = Container.MATROSKA;
     private final Path target;
     private final Path temporary;
     private final int seconds;
@@ -231,12 +228,21 @@ final class DiscAudioCache {
     private Thread writer;
     private long reserved;
 
-    private Recording(Path target, int seconds, String title, Container container) {
-      this.container = container;
+    private Recording(Path target, int seconds, String title) {
       this.target = target;
       this.temporary = target.resolveSibling(target.getFileName().toString().replace(".disc", ".part"));
       this.seconds = seconds;
       this.title = title.contains("://") ? "Music disc" : title.substring(0, Math.min(256, title.length()));
+    }
+
+    String selectFormat(BufferedInputStream audio) throws IOException {
+      audio.mark(2);
+      int first = audio.read();
+      int second = audio.read();
+      audio.reset();
+      // ADTS has a 12-bit sync word and zero layer bits, unlike MPEG audio.
+      if (first == 0xff && (second & 0xf6) == 0xf0) container = Container.NUT;
+      return container.format;
     }
 
     void start(InputStream input) {

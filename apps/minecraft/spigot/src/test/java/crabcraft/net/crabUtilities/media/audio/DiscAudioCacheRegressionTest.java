@@ -23,9 +23,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class DiscAudioCacheRegressionTest {
   private static final Clock NOW = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
   private static final DiscCache DEFAULT = new DiscCache(true, 2048L << 20, 14, 900);
-  private static final Key FIRST = new Key("https://youtu.be/abcdefghijk?si=link", "/private/cookies");
-  private static final Key SECOND = new Key("https://soundcloud.com/artist/track", "");
-  private static final Key THIRD = new Key("https://soundcloud.com/artist/another", "");
+  private static final Key FIRST = new Key("https://youtu.be/abcdefghijk?si=link");
+  private static final Key SECOND = new Key("https://soundcloud.com/artist/track");
+  private static final Key THIRD = new Key("https://soundcloud.com/artist/another");
   private static final ResolvedTrack TRACK = new ResolvedTrack("https://cdn.example.org/?signed=secret", "Test", 1);
   private static final byte[] PAYLOAD = {0x1a, 0x45, (byte) 0xdf, (byte) 0xa3, 1, 2, 3, 4};
 
@@ -58,10 +58,10 @@ public final class DiscAudioCacheRegressionTest {
     var other = Files.writeString(dir.resolve("operator.part"), "unrelated");
     var later = new DiscAudioCache(dir, DEFAULT, Clock.offset(NOW, Duration.ofDays(10)));
     check(!Files.exists(orphan) && Files.exists(other), "unsafe temporary file cleanup");
-    var equivalent = new Key("https://www.youtube.com/watch?v=abcdefghijk", FIRST.cookies());
+    var equivalent = new Key("https://www.youtube.com/watch?v=abcdefghijk");
     check(hit(later, equivalent), "equivalent YouTube URL missed after restart");
-    check(!hit(later, new Key(equivalent.source(), "")), "cookie scopes shared cached audio");
-    check(!hit(later, new Key(equivalent.source() + "&t=60", FIRST.cookies())), "timestamp lost");
+    check(!hit(later, SECOND), "different providers shared cached audio");
+    check(!hit(later, new Key(equivalent.source() + "&t=60")), "timestamp lost");
     var recent = new DiscAudioCache(dir, DEFAULT, Clock.offset(NOW, Duration.ofDays(20)));
     check(hit(recent, FIRST), "expiry ignored last playback");
     var expired = new DiscAudioCache(dir, DEFAULT, Clock.offset(NOW, Duration.ofDays(34)));
@@ -152,6 +152,7 @@ public final class DiscAudioCacheRegressionTest {
     if (ffmpeg == null || !root.getFileSystem().supportedFileAttributeViews().contains("posix")) return;
     verifyCodec(root, ffmpeg, "libopus", "opus", "ogg");
     verifyCodec(root, ffmpeg, "aac", "mp4a.40.2", "adts");
+    verifyCodec(root, ffmpeg, "aac", "mp4a.40.2", "nut");
     verifyCodec(root, ffmpeg, "libmp3lame", "mp3", "mp3");
   }
 
@@ -164,7 +165,7 @@ public final class DiscAudioCacheRegressionTest {
     check(synthetic.exitCode() == 0 && sound.length > 0, "failed to generate synthetic " + codec);
     var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     var requests = new AtomicInteger();
-    server.createContext("/audio", exchange -> {
+    server.createContext("/crab/stream", exchange -> {
       try (exchange) {
         requests.incrementAndGet();
         exchange.getResponseHeaders().set("Content-Type", "application/octet-stream");
@@ -173,17 +174,23 @@ public final class DiscAudioCacheRegressionTest {
       }
     });
     String endpoint = "http://127.0.0.1:" + server.getAddress().getPort();
-    String source = endpoint + "/watch";
+    String id = java.util.UUID.randomUUID().toString();
+    String source = "https://soundcloud.com/" + id + "/" + id;
     var dir = root.resolve(format);
-    var settings = new Providers("", "", "", "", "auto");
-    var policy = MediaDestinationPolicy.forTrustedLofiConfiguration();
-    var script = Files.writeString(root.resolve("fixture"), "#!/bin/sh\necho '{\"title\":\"Local\",\"duration\":2,"
-      + "\"acodec\":\"" + codec + "\",\"url\":\"" + endpoint + "/audio?token=secret\"}'\n");
-    check(script.toFile().setExecutable(true, true), "fixture not executable");
-    var extractor = new BinaryProvisioner.Extractor(script.toString(), root.resolve("yt-dlp-tmp"), () -> "");
+    var settings = new Providers("", endpoint, java.util.UUID.randomUUID().toString());
+    server.createContext("/v4/loadtracks", exchange -> {
+      try (exchange) {
+        byte[] metadata = """
+          {"loadType":"track","data":{"info":{"sourceName":"soundcloud","title":"%s","length":2000,"isStream":false}}}
+          """.formatted(id).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        exchange.sendResponseHeaders(200, metadata.length);
+        exchange.getResponseBody().write(metadata);
+      }
+    });
     List<short[]> first;
     server.start();
-    try (var pipeline = new AudioPipeline(ffmpeg, extractor, policy, settings)) {
+    try {
+      var pipeline = new AudioPipeline(ffmpeg, settings);
       var cache = new DiscAudioCache(dir, DEFAULT, NOW);
       first = play(pipeline, source, 1f, cache);
       check(requests.get() == 1, "first playback fetched the same audio twice");
@@ -195,7 +202,8 @@ public final class DiscAudioCacheRegressionTest {
       server.stop(0);
     }
     // Neither the resolver nor the original source is available after a restart.
-    try (var offline = new AudioPipeline(ffmpeg, null, policy, settings)) {
+    {
+      var offline = new AudioPipeline(ffmpeg, settings);
       var cache = new DiscAudioCache(dir, DEFAULT, NOW);
       var replay = play(offline, source, 1f, cache);
       var quiet = play(offline, source, 0.5f, cache);
@@ -210,13 +218,13 @@ public final class DiscAudioCacheRegressionTest {
       }
       check(peak > 100, "fixture was silent");
     }
-    System.out.println("Verified single fetch, offline replay and independent volume for " + codec);
+    System.out.println("Verified single fetch, offline replay and independent volume for " + codec + " in " + format);
   }
 
   private static List<short[]> play(AudioPipeline pipeline, String source, float volume, DiscAudioCache cache)
       throws IOException, InterruptedException {
     try (var stream = pipeline.openDisc(source, volume, cache, () -> false)) {
-      check(stream != null && stream.track().title().equals("Local"), "missing track or title");
+      check(stream != null && stream.track().title().equals(source.substring(source.lastIndexOf('/') + 1)), "missing track or title");
       var clip = stream.pcm().readClip(105);
       // AAC and MP3 include a few frames of encoder padding in both streams.
       check(clip.size() >= 100 && clip.size() <= 103, "unexpected two-second clip size: " + clip.size());

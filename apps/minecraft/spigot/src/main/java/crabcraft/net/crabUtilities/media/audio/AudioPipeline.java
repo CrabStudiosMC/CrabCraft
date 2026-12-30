@@ -1,37 +1,29 @@
 package crabcraft.net.crabUtilities.media.audio;
 
 import crabcraft.net.crabUtilities.media.file.MediaConfig;
+import crabcraft.net.crabUtilities.media.source.MediaSourceKind;
 
 import java.io.IOException;
 import java.util.function.BooleanSupplier;
 
-/** One proxy and resolver per trust boundary. Player media never uses the private lofi route. */
-final class AudioPipeline implements AutoCloseable {
+final class AudioPipeline {
   private final String ffmpeg;
-  private final BinaryProvisioner.Extractor ytDlp;
-  private final MediaDestinationPolicy policy;
-  private final MediaPolicyProxy proxy;
   private volatile TrackResolver resolver;
 
-  AudioPipeline(String ffmpeg, BinaryProvisioner.Extractor ytDlp, MediaDestinationPolicy policy,
-                MediaConfig.Providers settings) throws IOException {
+  AudioPipeline(String ffmpeg, MediaConfig.Providers settings) {
     this.ffmpeg = ffmpeg;
-    this.ytDlp = ytDlp;
-    this.policy = policy;
-    proxy = new MediaPolicyProxy(policy, settings.proxy());
-    resolver = new TrackResolver(ytDlp, policy, proxy, settings);
+    reload(settings);
   }
 
-  void reload(MediaConfig.Providers settings, MediaPolicyProxy.Upstream upstream) {
-    proxy.reconfigure(upstream);
-    resolver = new TrackResolver(ytDlp, policy, proxy, settings);
+  void reload(MediaConfig.Providers settings) {
+    resolver = new TrackResolver(settings);
   }
 
   TrackResolver.ResolvedTrack resolve(String source) {
-    return resolver.resolve(source);
+    return MediaSourceKind.forUrl(source) == null ? null : resolver.resolve(source);
   }
 
-  /** Disc hits precede DNS, extractor and signed-URL lookup, including after a restart. */
+  /** Completed discs can play while the node is offline. */
   AudioEngine.OpenedStream openDisc(String source, float volume, DiscAudioCache cache,
                                    BooleanSupplier cancelled) throws IOException, InterruptedException {
     return open(source, volume, 0, false, cancelled, cache);
@@ -47,7 +39,8 @@ final class AudioPipeline implements AutoCloseable {
       throws IOException, InterruptedException {
     if (cancelled.getAsBoolean()) return null;
     TrackResolver current = resolver;
-    var key = current.key(source);
+    if (MediaSourceKind.forUrl(source) == null) return null;
+    var key = new TrackCache.Key(source);
     if (cache != null) {
       var hit = cache.read(key);
       if (hit != null) {
@@ -64,34 +57,23 @@ final class AudioPipeline implements AutoCloseable {
       }
     }
     if (cancelled.getAsBoolean()) return null;
-    var lookup = current.lookup(key, source, refresh);
-    for (int attempt = 0; lookup.track() != null && !cancelled.getAsBoolean(); attempt++) {
-      var track = lookup.track();
-      var recording = cache == null ? null : cache.begin(key, track);
-      FfmpegPcmStream pcm;
-      try {
-        pcm = FfmpegPcmStream.stream(ffmpeg, track, volume, policy, proxy, maxSeconds, recording);
-      } catch (IOException | RuntimeException e) {
-        if (recording != null) recording.finish(0);
-        throw e;
-      }
-      var opened = ready(track, pcm, cancelled);
-      if (opened != null || cancelled.getAsBoolean()) return opened;
-      // Only retry stale links or unsupported stream-copy formats before any audio was heard.
-      if (attempt == 0 && lookup.cached() && !source.equals(track.streamUrl())) {
-        current.invalidate(key, track);
-        lookup = current.lookup(key, source, false);
-        continue;
-      }
-      if (recording != null) {
-        var plain = FfmpegPcmStream.stream(ffmpeg, track, volume, policy, proxy, maxSeconds, null);
-        opened = ready(track, plain, cancelled);
-        if (opened != null || cancelled.getAsBoolean()) return opened;
-      }
+    var lookup = current.lookup(key, refresh);
+    if (lookup.drmProtected()) throw new TrackResolver.DrmException();
+    var track = lookup.track();
+    if (track == null || cancelled.getAsBoolean()) return null;
+    var recording = cache == null ? null : cache.begin(key, track);
+    FfmpegPcmStream pcm;
+    try {
+      pcm = FfmpegPcmStream.stream(ffmpeg, track, volume, maxSeconds, recording);
+    } catch (IOException | RuntimeException e) {
+      if (recording != null) recording.finish(0);
       current.backoff(key, track);
-      throw new IOException("FFmpeg produced no audio");
+      throw e;
     }
-    return null;
+    var opened = ready(track, pcm, cancelled);
+    if (opened != null || cancelled.getAsBoolean()) return opened;
+    current.backoff(key, track);
+    throw new IOException("FFmpeg produced no audio");
   }
 
   private static AudioEngine.OpenedStream ready(TrackResolver.ResolvedTrack track, FfmpegPcmStream pcm,
@@ -103,9 +85,5 @@ final class AudioPipeline implements AutoCloseable {
     } finally {
       if (!ready) pcm.close();
     }
-  }
-
-  @Override public void close() {
-    proxy.close();
   }
 }
