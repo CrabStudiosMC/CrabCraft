@@ -321,6 +321,24 @@ reopens the source on the next join.
 </details>
 
 <details>
+<summary><strong>Teleport requests</strong></summary>
+
+Grant `crabutilities.tpa` on the Creative server to let players send requests.
+Only operators have it by default. Both players must be on the same Paper server
+and visible to each other.
+
+- `/tpa <player>` asks to teleport to that player.
+- `/tpahere <player>` asks that player to teleport to you.
+- Click **Accept** or **Deny** within 60 seconds, or use `/tpaccept` or `/tpdeny`.
+  If several requests are pending, add the sender's name to the command.
+- `/tpauto` toggles automatic acceptance of new `/tpa` requests until you leave
+  the server. You always have to approve `/tpahere` yourself.
+
+Recipients can respond and use `/tpauto` without permission to send requests.
+
+</details>
+
+<details>
 <summary><strong>Staff voice chat and network vanish</strong></summary>
 
 Staff with `crabutilities.staffvc` (operators by default) can use `/staffvc` to
@@ -361,9 +379,8 @@ usual permission. Public chat stays blocked, including messages starting with `#
 Deploy the Paper and Velocity jars together. The backend keeps new arrivals
 hidden until it has applied the proxy's state. The configured silent-join
 hostname (`mods.crabcraft.net` by default) automatically vanishes authorised
-staff. Vanish no longer requires EssentialsX. Other features still use it.
-Before rollout, clear any old EssentialsX vanish state and revoke its vanish
-and silent-join auto-vanish permissions so both plugins do not manage visibility.
+staff.
+
 If TAB supplies the cross-server tab list, grant moderators `tab.seevanished`
 on the server running TAB as well. A Velocity TAB installation also needs
 TAB-Bridge on the Paper servers to read CrabCraft's `vanished` metadata. Check

@@ -103,7 +103,7 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
         while (end < input.length() && !Character.isWhitespace(input.charAt(end))) end++;
         String label = input.substring(1, end).toLowerCase(Locale.ROOT);
         if (ChatCommandParser.isChatLabel(label)) return true;
-        // Resolve installed plugin aliases (e.g. Essentials' /pm) without
+        // Resolve installed plugin aliases (e.g. /pm) without
         // capturing short aliases belonging to unrelated commands.
         var command = Bukkit.getPluginCommand(label);
         return command != null && ChatCommandParser.isChatLabel(command.getName());

@@ -6,7 +6,6 @@ authors: [Max]
 website: https://www.crabcraft.net
 softdepend:
   - LuckPerms
-  - Essentials
   - InvSeePlusPlus
   - InteractiveChat
   - voicechat
@@ -38,6 +37,23 @@ commands:
     description: Switch to adventure mode.
     usage: /gma [player]
     aliases: [adventure]
+  tpa:
+    description: Ask to teleport to another player.
+    usage: /tpa <player>
+    permission: crabutilities.tpa
+  tpahere:
+    description: Ask another player to teleport to you.
+    usage: /tpahere <player>
+    permission: crabutilities.tpa
+  tpaccept:
+    description: Accept a teleport request.
+    usage: /tpaccept [player]
+  tpdeny:
+    description: Deny a teleport request.
+    usage: /tpdeny [player]
+  tpauto:
+    description: Toggle automatic acceptance of incoming /tpa requests until you leave.
+    usage: /tpauto
   invsee:
     description: Inspect a player's inventory, armour and offhand.
     usage: /invsee <player>
@@ -119,6 +135,9 @@ permissions:
     default: op
   crabutilities.gamemode.others:
     description: Change another player's game mode, subject to the mode's permission.
+    default: op
+  crabutilities.tpa:
+    description: Send teleport requests with /tpa and /tpahere.
     default: op
   crabutilities.invsee:
     description: View online or offline player inventories on this backend.

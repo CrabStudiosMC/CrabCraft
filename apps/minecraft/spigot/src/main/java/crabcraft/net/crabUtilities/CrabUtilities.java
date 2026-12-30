@@ -37,6 +37,7 @@ import crabcraft.net.crabUtilities.spectator.SpectatorBackCommand;
 import crabcraft.net.crabUtilities.tags.PaperTagService;
 import crabcraft.net.crabUtilities.tags.TagsCommand;
 import crabcraft.net.crabUtilities.tags.TagsDialog;
+import crabcraft.net.crabUtilities.teleport.TeleportRequestCommand;
 import crabcraft.net.crabUtilities.xaero.XaeroBootstrap;
 import crabcraft.net.crabUtilities.xpclumps.ExperienceClumpListener;
 import crabcraft.net.crabUtilities.update.UpdateCommand;
@@ -50,7 +51,6 @@ import crabcraft.net.crabUtilities.media.MediaFeature;
 import crabcraft.net.crabUtilities.model.ModelCommand;
 import org.bukkit.Bukkit;
 import org.bukkit.event.HandlerList;
-import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
@@ -62,7 +62,6 @@ import java.util.function.Supplier;
 
 public final class CrabUtilities extends JavaPlugin {
 
-    private Plugin essentials; // Optional: present when EssentialsX is installed
     private StatsPushTask statsPushTask;
     private volatile BackendIdentity backendIdentity;
     private PaperMetrics metrics;
@@ -94,13 +93,11 @@ public final class CrabUtilities extends JavaPlugin {
     private PaperVanishManager vanishManager;
     private ModerationToolsManager moderationToolsManager;
     private AfkManager afkManager;
+    private TeleportRequestCommand teleportRequests;
     private InventoryInspectionManager inventoryInspectionManager;
 
     @Override
     public void onEnable() {
-        // Detect EssentialsX (optional) and register event listeners
-        this.essentials = Bukkit.getPluginManager().getPlugin("Essentials");
-
         // Load all settings and messages before registering any listeners.
         saveDefaultConfig();
         this.moduleConfigManager = new ModuleConfigManager(this);
@@ -219,6 +216,13 @@ public final class CrabUtilities extends JavaPlugin {
             getCommand(name).setTabCompleter(gameModeCommand);
         }
 
+        teleportRequests = new TeleportRequestCommand();
+        Bukkit.getPluginManager().registerEvents(teleportRequests, this);
+        for (String name : List.of("tpa", "tpahere", "tpaccept", "tpdeny", "tpauto")) {
+            getCommand(name).setExecutor(teleportRequests);
+            getCommand(name).setTabCompleter(teleportRequests);
+        }
+
         this.inventoryInspectionManager = new InventoryInspectionManager(this);
         inventoryInspectionManager.start();
         for (String name : List.of("invsee", "echest", "endersee")) {
@@ -233,7 +237,7 @@ public final class CrabUtilities extends JavaPlugin {
         getCommand("list").setExecutor(new ListCommand(vanishManager, ListCommand.groups(getServer())));
         getCommand("list").setTabCompleter((sender, command, alias, args) -> List.of());
 
-        // Own the replacement labels during the EssentialsX and InvSee++ migrations.
+        // Keep CrabUtilities in control of these labels when another plugin registers them.
         for (String name : List.of("gamemode", "gmc", "gms", "gmsp", "gma", "invsee", "echest", "endersee", "afk", "list")) {
             var command = getCommand(name);
             Bukkit.getCommandMap().getKnownCommands().put(name, command);
@@ -307,7 +311,7 @@ public final class CrabUtilities extends JavaPlugin {
             }
         }
 
-        getLogger().info("CrabUtilities enabled. EssentialsX present: " + (essentials != null));
+        getLogger().info("CrabUtilities enabled.");
     }
 
     public boolean canSpeak(java.util.UUID playerId) {
@@ -806,6 +810,7 @@ public final class CrabUtilities extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (teleportRequests != null) teleportRequests.shutdown();
         if (unlockAllRecipesManager != null) unlockAllRecipesManager.shutdown();
         if (backendIdentity != null) backendIdentity.close();
         if (metrics != null) metrics.close();
