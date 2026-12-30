@@ -120,6 +120,7 @@ public class PostgresStatsWriter {
         ensurePlayerAwardsSchema();
         GallerySchema.ensure(this.dataSource, logger);
         WebToolSchema.ensure(this.dataSource, logger);
+        StreamChannelSchema.ensure(this.dataSource, logger);
     }
 
     private void ensurePlayerAwardsSchema() {
