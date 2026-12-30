@@ -13,6 +13,8 @@ import org.bukkit.Location;
 import org.bukkit.Server;
 import org.bukkit.World;
 import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer;
+import org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
@@ -228,9 +230,14 @@ final class AfkRegressionTest {
         final List<String> messages = new ArrayList<>();
 
         BridgeFixture() throws ReflectiveOperationException {
+            var data = new CraftPersistentDataContainer(new CraftPersistentDataTypeRegistry());
             player = proxy(Player.class, (object, method, args) -> switch (method.getName()) {
                 case "equals" -> object == args[0];
                 case "getUniqueId" -> PLAYER;
+                case "getNearbyEntities" -> List.of();
+                case "getPersistentDataContainer" -> data;
+                case "isSilent", "isSleepingIgnored" -> false;
+                case "isCollidable", "getAffectsSpawning" -> true;
                 case "hasPermission" -> staffPermission;
                 case "isOnline" -> online;
                 case "sendMessage" -> {
