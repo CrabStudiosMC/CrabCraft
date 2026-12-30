@@ -53,6 +53,7 @@ public final class JukeboxPlaylistChecks {
     UUID worldId = UUID.randomUUID();
     var world = proxy(World.class, (method, args) -> switch (method) {
       case "getUID" -> worldId;
+      case "getBlockAt" -> currentJukebox().getBlock();
       case "playEffect" -> { silenced++; yield null; }
       default -> true;
     });
@@ -113,6 +114,8 @@ public final class JukeboxPlaylistChecks {
         "/io/papermc/paper/event/block/JukeboxPlaylistAdvanceEvent.class") != null;
       check((executor != null) == eventAvailable && (guard != null) == eventAvailable,
         "wrong playlist event capability detection");
+      verifyStarts();
+      reads = 0;
       listener.complete(jukebox, true);
       check(stops == 1 && tasks.isEmpty(), "standalone disc queued another play");
       if (!supportsPlaylists) return;
@@ -209,6 +212,27 @@ public final class JukeboxPlaylistChecks {
   private Jukebox currentJukebox() {
     reads++;
     return jukebox;
+  }
+
+  private void verifyStarts() {
+    int[] sent = {0};
+    Runnable start = () -> listener.checkVanillaStart(block.getWorld(), 0, 0, 0, 0, () -> sent[0]++);
+    start.run();
+    check(reads == 0 && sent[0] == 0, "packet thread inspected the world or leaked the manual disc title");
+    tasks.remove().run();
+    check(sent[0] == 0, "manual custom disc showed its underlying song");
+    playlist = true;
+    current = vanilla;
+    start.run();
+    current = custom;
+    tasks.remove().run();
+    check(sent[0] == 0, "early packet escaped before the chest transfer was recognised");
+    current = vanilla;
+    start.run();
+    tasks.remove().run();
+    check(sent[0] == 1 && tasks.isEmpty(), "ordinary disc start was lost or duplicated");
+    current = custom;
+    playlist = false;
   }
 
   private boolean blocked(int slot) {

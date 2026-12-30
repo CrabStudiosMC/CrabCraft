@@ -4,15 +4,18 @@ import crabcraft.net.crabUtilities.media.VoiceMediaRegistry;
 import crabcraft.net.crabUtilities.media.audio.AudioEngine;
 import crabcraft.net.crabUtilities.media.item.MediaItemCodec;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.Registries;
 import org.bukkit.Chunk;
 import org.bukkit.Effect;
 import org.bukkit.GameEvent;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Chest;
 import org.bukkit.block.Jukebox;
+import org.bukkit.craftbukkit.block.CraftJukebox;
 import org.bukkit.craftbukkit.inventory.CraftItemStack;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.EventHandler;
@@ -120,6 +123,26 @@ public final class JukeboxPlaybackListener implements Listener {
 
   public boolean muted(UUID id) {
     return incoming.containsKey(id) || audio.isPlaying(id);
+  }
+
+  // A chest can start a record before the first playlist callback. Inspect the committed item on the server thread.
+  public void checkVanillaStart(World world, int x, int y, int z, int song, Runnable send) {
+    plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+      if (!world.isChunkLoaded(x >> 4, z >> 4) || muted(MediaItemCodec.playbackId(world.getUID(), x, y, z))) return;
+      var block = world.getBlockAt(x, y, z);
+      if (!(block.getState(false) instanceof Jukebox jukebox) || !jukebox.isPlaying()) return;
+      if (MediaItemCodec.isDisc(jukebox.getRecord())) {
+        if (canResume()) recoverPlaylist(block);
+        return;
+      }
+      // A stop or swap can overtake the deferred packet.
+      if (jukebox instanceof CraftJukebox craft) {
+        var entity = craft.getBlockEntity();
+        var songs = entity.getLevel().registryAccess().lookupOrThrow(Registries.JUKEBOX_SONG);
+        if (songs.getId(entity.getSongPlayer().getSong()) != song) return;
+      }
+      send.run();
+    }, 1L);
   }
 
   @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
