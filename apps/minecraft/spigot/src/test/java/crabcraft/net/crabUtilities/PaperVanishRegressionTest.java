@@ -1,15 +1,44 @@
 package crabcraft.net.crabUtilities;
 
+import com.destroystokyo.paper.entity.Pathfinder;
+import com.destroystokyo.paper.event.player.PlayerPickupExperienceEvent;
 import com.destroystokyo.paper.event.server.PaperServerListPingEvent;
 import com.destroystokyo.paper.network.StatusClient;
 import crabcraft.net.crabUtilities.vanish.VanishBridgeProtocol;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.data.registries.VanillaRegistries;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.entity.ContainerUser;
+import net.minecraft.world.entity.EntityEquipment;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.bukkit.Server;
 import org.bukkit.advancement.Advancement;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.craftbukkit.inventory.CraftInventory;
+import org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer;
+import org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry;
+import org.bukkit.entity.AbstractArrow;
+import org.bukkit.entity.ExperienceOrb;
+import org.bukkit.entity.Item;
+import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.entity.EntityTargetEvent.TargetReason;
+import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerAdvancementDoneEvent;
+import org.bukkit.event.player.PlayerAttemptPickupItemEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerPickupArrowEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.metadata.FixedMetadataValue;
 import org.bukkit.metadata.MetadataValue;
@@ -39,6 +68,121 @@ public final class PaperVanishRegressionTest {
         staleAndInvalidMessages();
         pingCountAndPlayerPreview();
         advancementAnnouncements();
+        mobTargeting();
+        passiveInteractions();
+        silentContainers();
+    }
+
+    private static void passiveInteractions() {
+        Fixture fixture = new Fixture();
+        FakePlayer target = fixture.player(UUID.randomUUID().toString().substring(0, 12));
+        var player = target.player;
+        var item = proxy(Item.class, (instance, method, args) -> defaultValue(method.getReturnType()));
+        var arrow = proxy(AbstractArrow.class, (instance, method, args) -> defaultValue(method.getReturnType()));
+        var orb = proxy(ExperienceOrb.class, (instance, method, args) -> defaultValue(method.getReturnType()));
+        var block = proxy(Block.class, (instance, method, args) -> defaultValue(method.getReturnType()));
+        fixture.join(target);
+        for (int revision = 0; revision <= 3; revision++) {
+            boolean hidden = revision < 3;
+            if (revision != 0) fixture.receive(target, VanishBridgeProtocol.status(revision, hidden));
+            var attempt = new PlayerAttemptPickupItemEvent(player, item, 0);
+            var pickup = new EntityPickupItemEvent(player, item, 0);
+            var projectile = new PlayerPickupArrowEvent(player, item, arrow);
+            var experience = new PlayerPickupExperienceEvent(player, orb);
+            var attraction = new EntityTargetLivingEntityEvent(orb, player, TargetReason.CLOSEST_PLAYER);
+            var step = new PlayerInteractEvent(player, Action.PHYSICAL, null, block, BlockFace.UP, null);
+            var dig = new PlayerInteractEvent(player, Action.LEFT_CLICK_BLOCK, null, block, BlockFace.UP);
+            fixture.manager.onAttemptPickup(attempt);
+            fixture.manager.onPickup(pickup);
+            fixture.manager.onPickupArrow(projectile);
+            fixture.manager.onPickupExperience(experience);
+            fixture.manager.onTarget(attraction);
+            fixture.manager.onInteract(step);
+            fixture.manager.onInteract(dig);
+            check(attempt.isCancelled() == hidden && attempt.getFlyAtPlayer() != hidden, "wrong pickup animation");
+            check(pickup.isCancelled() == hidden && projectile.isCancelled() == hidden, "wrong item pickup state");
+            check(experience.isCancelled() == hidden && attraction.isCancelled() == hidden, "wrong XP state");
+            check(step.isCancelled() == hidden && !dig.isCancelled(), "physical and deliberate actions conflated");
+            if (revision != 0) {
+                check(player.isSilent() == hidden && player.isCollidable() != hidden
+                        && player.getAffectsSpawning() != hidden && player.isSleepingIgnored() == hidden,
+                        "vanish did not apply or restore player settings");
+            }
+        }
+        player.setCollidable(false);
+        fixture.receive(target, VanishBridgeProtocol.status(4, true));
+        fixture.manager.onQuit(new PlayerQuitEvent(player, Component.empty(), PlayerQuitEvent.QuitReason.DISCONNECTED));
+        check(!player.isSilent() && !player.isCollidable() && player.getAffectsSpawning()
+                && !player.isSleepingIgnored(), "quit did not restore pre-existing player settings");
+        fixture.receive(target, VanishBridgeProtocol.status(5, true));
+        // Simulate a restart with the last autosave and no quit event.
+        new Fixture().join(target);
+        check(!player.isSilent() && player.getPersistentDataContainer().isEmpty(), "temporary silence survived a restart");
+    }
+
+    private static void silentContainers() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(VanillaRegistries.createWorldLookup())
+                .forEach(components -> components.apply());
+        var inventory = new Inventory(null, new EntityEquipment());
+        for (var type : List.of(InventoryType.CHEST, InventoryType.BARREL, InventoryType.SHULKER_BOX)) {
+            int size = type == InventoryType.CHEST ? 54 : 27;
+            var source = new SimpleContainer(size) {
+                @Override public void startOpen(ContainerUser user) { throw new AssertionError("lid opened"); }
+                @Override public void stopOpen(ContainerUser user) { throw new AssertionError("lid closed"); }
+                @Override public boolean stillValid(net.minecraft.world.entity.player.Player player) { return false; }
+            };
+            var menu = SilentContainer.createMenu(1, inventory, new CraftInventory(source) {
+                @Override public InventoryType getType() { return type; }
+            });
+            menu.startOpen();
+            var slot = menu.getSlot(size - 1);
+            var item = new ItemStack(Items.STONE);
+            slot.set(item);
+            check(source.getItem(size - 1) == item, "silent storage copied or lost an edit");
+            check(!menu.stillValid(null), "silent storage ignored reach checks");
+            if (type == InventoryType.SHULKER_BOX) {
+                check(!slot.mayPlace(new ItemStack(Items.SHULKER_BOX)), "silent storage allowed nested shulker boxes");
+            }
+            menu.removed(null);
+        }
+    }
+
+    private static void mobTargeting() {
+        Fixture fixture = new Fixture();
+        FakePlayer target = fixture.player(UUID.randomUUID().toString().substring(0, 12));
+        FakePlayer other = fixture.player(UUID.randomUUID().toString().substring(0, 12));
+        fixture.receive(other, VanishBridgeProtocol.status(1, false));
+        Pathfinder pathfinder = proxy(Pathfinder.class, (instance, method, args) -> defaultValue(method.getReturnType()));
+        for (Player chased : List.of(target.player, other.player)) {
+            target.nearby.add(proxy(Mob.class, (instance, method, args) -> switch (method.getName()) {
+                case "getTarget" -> chased;
+                case "getPathfinder" -> pathfinder;
+                case "setTarget" -> {
+                    check(args[0] == null && chased == target.player, "changed another player's target");
+                    fixture.operations.add("cleared");
+                    yield null;
+                }
+                default -> defaultValue(method.getReturnType());
+            }));
+        }
+        Mob mob = target.nearby.getFirst();
+        var pending = new EntityTargetLivingEntityEvent(mob, target.player, TargetReason.CLOSEST_PLAYER);
+        fixture.manager.onTarget(pending);
+        check(pending.isCancelled(), "mob targeted a pending player");
+        fixture.receive(target, VanishBridgeProtocol.status(1, false));
+        check(!fixture.operations.contains("cleared"), "visible player lost aggro");
+        fixture.receive(target, VanishBridgeProtocol.status(2, true));
+        fixture.receive(target, VanishBridgeProtocol.status(2, true));
+        check(fixture.operations.stream().filter("cleared"::equals).count() == 1, "expected one target reset on vanish");
+        var hidden = new EntityTargetLivingEntityEvent(mob, target.player, TargetReason.TARGET_ATTACKED_ENTITY);
+        fixture.manager.onTarget(hidden);
+        check(hidden.isCancelled(), "mob retaliated against a vanished player");
+        fixture.receive(target, VanishBridgeProtocol.status(3, false));
+        var visible = new EntityTargetLivingEntityEvent(mob, target.player, TargetReason.CLOSEST_PLAYER);
+        fixture.manager.onTarget(visible);
+        check(!visible.isCancelled(), "mob could not target a player after unvanish");
     }
 
     private static void advancementAnnouncements() {
@@ -297,8 +441,14 @@ public final class PaperVanishRegressionTest {
         final Map<UUID, Set<Plugin>> hiddenBy = new HashMap<>();
         final Map<Plugin, MetadataValue> metadata = new HashMap<>();
         final List<byte[]> sent = new ArrayList<>();
+        final List<Mob> nearby = new ArrayList<>();
+        final CraftPersistentDataContainer data = new CraftPersistentDataContainer(new CraftPersistentDataTypeRegistry());
         final Player player;
         boolean online = true;
+        boolean silent;
+        boolean collidable = true;
+        boolean affectsSpawning = true;
+        boolean sleepingIgnored;
 
         FakePlayer(Fixture fixture, String name, String... permissions) {
             this.name = name;
@@ -307,6 +457,16 @@ public final class PaperVanishRegressionTest {
             player = proxy(Player.class, (instance, method, args) -> switch (method.getName()) {
                 case "getName", "toString" -> name;
                 case "getUniqueId" -> id;
+                case "getNearbyEntities" -> nearby;
+                case "getPersistentDataContainer" -> data;
+                case "isSilent" -> silent;
+                case "setSilent" -> silent = (boolean) args[0];
+                case "isCollidable" -> collidable;
+                case "setCollidable" -> collidable = (boolean) args[0];
+                case "getAffectsSpawning" -> affectsSpawning;
+                case "setAffectsSpawning" -> affectsSpawning = (boolean) args[0];
+                case "isSleepingIgnored" -> sleepingIgnored;
+                case "setSleepingIgnored" -> sleepingIgnored = (boolean) args[0];
                 case "getServer" -> fixture.server;
                 case "displayName" -> Component.text(name);
                 case "isOnline" -> online;

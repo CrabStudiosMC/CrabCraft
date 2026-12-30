@@ -34,7 +34,7 @@ public class PlayerHeadDropsListener implements Listener {
         }
         final Player victim = event.getEntity();
         final Player killer = victim.getKiller();
-        if (killer == null) {
+        if (killer == null || plugin.isVanished(victim) || plugin.isVanished(killer)) {
             return;
         }
 
