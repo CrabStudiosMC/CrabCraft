@@ -5,6 +5,7 @@ api-version: '26.3'
 authors: [Max]
 website: https://www.crabcraft.net
 softdepend:
+  - LuckPerms
   - Essentials
   - InvSeePlusPlus
   - InteractiveChat
@@ -14,6 +15,9 @@ softdepend:
   - BlueMap
   - Nexo
 commands:
+  list:
+    description: List visible players on this server by group.
+    usage: /list
   gamemode:
     description: Change your game mode or another player's game mode.
     usage: /gamemode <creative|survival|spectator|adventure> [player]
@@ -138,7 +142,7 @@ permissions:
     description: Toggle your network-wide vanish state through Velocity.
     default: op
   crabutilities.vanish.see:
-    description: See vanished players in the world and tab list.
+    description: See vanished players in the world, in the tab list and on /list.
     default: op
   crabutilities.staffchat:
     description: Access staff chat and see vanished players.

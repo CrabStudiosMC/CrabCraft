@@ -4,6 +4,7 @@ import com.destroystokyo.paper.event.server.PaperServerListPingEvent;
 import com.destroystokyo.paper.network.StatusClient;
 import crabcraft.net.crabUtilities.vanish.VanishBridgeProtocol;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Server;
 import org.bukkit.advancement.Advancement;
 import org.bukkit.entity.Player;
@@ -32,6 +33,7 @@ public final class PaperVanishRegressionTest {
     public static void main(String[] args) throws ReflectiveOperationException {
         pendingUntilAcknowledged();
         moderatorsAndPermissionChanges();
+        listsOnlyVisiblePlayers();
         independentPluginVisibilityClaims();
         joiningViewersAndMetadataOwnership();
         staleAndInvalidMessages();
@@ -132,6 +134,31 @@ public final class PaperVanishRegressionTest {
         fixture.manager.refresh();
         check(!fixture.operations.contains("status:Target"),
                 "unchanged hidden visibility repeatedly refreshed status consumers");
+    }
+
+    private static void listsOnlyVisiblePlayers() {
+        Fixture fixture = new Fixture();
+        FakePlayer viewer = fixture.player("v" + UUID.randomUUID().toString().substring(0, 8), "crabutilities.vanish");
+        FakePlayer hidden = fixture.player("h" + UUID.randomUUID().toString().substring(0, 8));
+        fixture.player("p" + UUID.randomUUID().toString().substring(0, 8));
+        fixture.receive(viewer, VanishBridgeProtocol.status(1, false));
+        fixture.receive(hidden, VanishBridgeProtocol.status(1, true));
+        var group = new ListCommand.Group("a", "A", 1);
+        var other = new ListCommand.Group("b", "B", 2);
+        var command = new ListCommand(fixture.manager, player -> player == viewer.player ? group : other);
+        var plain = PlainTextComponentSerializer.plainText();
+        String visible = "1 player online\nA (1): " + viewer.name;
+        check(plain.serialize(command.render(viewer.player)).equals(visible),
+                "vanish permission alone revealed a hidden player or group");
+
+        viewer.permissions.add(PaperVanishManager.SEE_PERMISSION);
+        fixture.manager.refresh();
+        String staff = "2 players online\nB (1): [hidden] " + hidden.name + "\nA (1): " + viewer.name;
+        check(plain.serialize(command.render(viewer.player)).equals(staff),
+                "staff list included a pending player or lost the hidden marker or group order");
+        viewer.permissions.clear();
+        check(plain.serialize(command.render(viewer.player)).equals(visible),
+                "list exposed a hidden player after permission revocation before refresh");
     }
 
     private static void joiningViewersAndMetadataOwnership() {
@@ -280,6 +307,8 @@ public final class PaperVanishRegressionTest {
             player = proxy(Player.class, (instance, method, args) -> switch (method.getName()) {
                 case "getName", "toString" -> name;
                 case "getUniqueId" -> id;
+                case "getServer" -> fixture.server;
+                case "displayName" -> Component.text(name);
                 case "isOnline" -> online;
                 case "hasPermission" -> this.permissions.contains(args[0]);
                 case "canSee" -> !hiddenBy.containsKey(((Player) args[0]).getUniqueId());

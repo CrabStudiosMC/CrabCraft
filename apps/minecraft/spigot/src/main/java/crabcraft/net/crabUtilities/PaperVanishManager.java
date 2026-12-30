@@ -4,6 +4,7 @@ import com.destroystokyo.paper.event.server.PaperServerListPingEvent;
 import crabcraft.net.crabUtilities.vanish.VanishBridgeProtocol;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -77,7 +78,7 @@ public final class PaperVanishManager implements Listener, PluginMessageListener
         return state == null || state.vanished();
     }
 
-    public static boolean canSeeVanished(Player viewer) {
+    public static boolean canSeeVanished(CommandSender viewer) {
         return viewer.hasPermission(SEE_PERMISSION) || viewer.hasPermission(STAFF_PERMISSION);
     }
 
