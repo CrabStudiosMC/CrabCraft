@@ -18,7 +18,7 @@ const field = "mt-1 block w-full rounded-lg border border-[var(--line)] bg-[var(
 
 function withSaved(options: DiscordOption[] | null, saved: string[]) {
   const missing = saved.filter((id) => !options?.some((item) => item.id === id));
-  return [...missing.map((id) => ({ id, name: `Unavailable (${id})` })), ...(options ?? [])];
+  return [...missing.map((id) => ({ id, name: null })), ...(options ?? [])];
 }
 
 export default function SeasonsTab({ seasons, isAdmin, roles, channels }: Props) {
@@ -96,9 +96,10 @@ export default function SeasonsTab({ seasons, isAdmin, roles, channels }: Props)
                 <p className="mt-1 break-words text-xs opacity-70">
                   {season.discord_role_id ? `@${role?.name ?? season.discord_role_id}` : "No season role"}
                   {" · "}
-                  {season.gallery_channel_ids.map((id) =>
-                    `#${channels?.find((channel) => channel.id === id)?.name ?? id}`
-                  ).join(", ") || "No gallery channels"}
+                  {season.gallery_channel_ids.map((id) => {
+                    const name = channels?.find((channel) => channel.id === id)?.name;
+                    return name ? `#${name} (${id})` : `#${id}`;
+                  }).join(", ") || "No gallery channels"}
                 </p>
               )}
             </div>
@@ -139,9 +140,14 @@ function SeasonForm({ season, nextNumber, roles, channels, pending, error, onSav
 }) {
   const [id, setId] = useState(season?.id ?? String(nextNumber));
   const [name, setName] = useState(season?.name);
+  const [channelSearch, setChannelSearch] = useState("");
   const role = season?.discord_role_id;
   const savedChannels = season?.gallery_channel_ids ?? [];
-  const channelOptions = withSaved(channels, savedChannels);
+  const query = channelSearch.trim().toLowerCase();
+  const channelOptions = withSaved(channels, savedChannels).map(({ id, name }) => {
+    const label = name ? `#${name}` : "Unavailable";
+    return { id, label, matches: id.includes(query) || label.toLowerCase().includes(query) };
+  });
 
   return (
     <form
@@ -176,20 +182,38 @@ function SeasonForm({ season, nextNumber, roles, channels, pending, error, onSav
           <select name="discord_role_id" disabled={!roles} defaultValue={role ?? ""} className={field}>
             <option value="">{roles ? "No season role" : "Discord roles unavailable"}</option>
             {withSaved(roles, role ? [role] : []).map((option) => (
-              <option key={option.id} value={option.id}>@{option.name}</option>
+              <option key={option.id} value={option.id}>@{option.name ?? `Unavailable (${option.id})`}</option>
             ))}
           </select>
         </label>
         <fieldset disabled={!channels || (!!season && seasonNumber(id) === null)} className="sm:col-span-2">
           <legend>Gallery channels</legend>
           <input type="hidden" name="gallery_channel_ids" value="" />
+          {channels && channelOptions.length > 0 && (
+            <input
+              type="search"
+              aria-label="Search gallery channels by name or ID"
+              placeholder="Search by channel name or ID"
+              value={channelSearch}
+              onChange={(event) => setChannelSearch(event.target.value)}
+              onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }}
+              className={field}
+            />
+          )}
           <div className="mt-1 max-h-36 overflow-y-auto rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3 py-2 text-sm font-normal">
             {!channels && <p className="opacity-60">Discord channels unavailable</p>}
             {channels && !channelOptions.length && <p className="opacity-60">No available forum or media channels</p>}
-            {channelOptions.map(({ id, name }) => (
-              <label key={id} className="flex items-center gap-2 py-1">
-                <input type="checkbox" name="gallery_channel_ids" value={id} defaultChecked={savedChannels.includes(id)} className="accent-orange-500" />
-                #{name}
+            {channels && channelOptions.length > 0 && !channelOptions.some((channel) => channel.matches) && (
+              <p role="status" className="opacity-60">No matching channels</p>
+            )}
+            {/* Keep filtered checkboxes mounted so their values are still submitted. */}
+            {channelOptions.map(({ id, label, matches }) => (
+              <label key={id} hidden={!matches} className="flex cursor-pointer items-center gap-2 py-1">
+                <input type="checkbox" name="gallery_channel_ids" value={id} defaultChecked={savedChannels.includes(id)} className="shrink-0 accent-orange-500" />
+                <span className="min-w-0 break-all">
+                  {label}
+                  <span className="block font-mono text-xs opacity-70">{id}</span>
+                </span>
               </label>
             ))}
           </div>
