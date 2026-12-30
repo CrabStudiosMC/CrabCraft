@@ -25,8 +25,11 @@ public final class FfmpegPcmStream implements AutoCloseable {
   private static final long STALL_NANOS = TimeUnit.SECONDS.toNanos(15);
   private static final short[] END = new short[0];
 
-  private final Process process;
-  private final DiscAudioCache.Recording recording;
+  private interface Retry {
+    Process open() throws IOException;
+  }
+
+  private volatile Process process;
   private final Thread reader;
   private final ArrayBlockingQueue<short[]> queue = new ArrayBlockingQueue<>(FRAMES_PER_SECOND);
   private final CountDownLatch ready = new CountDownLatch(1);
@@ -36,17 +39,29 @@ public final class FfmpegPcmStream implements AutoCloseable {
   private long stalledSince;
 
   FfmpegPcmStream(Process process) {
-    this(process, null);
+    this(process, null, 0, null);
   }
 
-  private FfmpegPcmStream(Process process, DiscAudioCache.Recording recording) {
+  // Lavalink durations are rounded down to seconds. Allow another 100 ms for codec padding.
+  static long minimumFrames(int seconds) {
+    return (long) seconds * FRAMES_PER_SECOND - 5;
+  }
+
+  private FfmpegPcmStream(Process process, DiscAudioCache.Recording recording, long minimum, Retry retry) {
     this.process = process;
-    this.recording = recording;
     if (recording != null) recording.start(process.getErrorStream());
-    reader = Thread.ofVirtual().name("CD-ffmpeg-reader").start(this::readLoop);
+    reader = Thread.ofVirtual().name("CD-ffmpeg-reader").start(() -> readLoop(recording, minimum, retry));
   }
 
   static FfmpegPcmStream stream(String path, ResolvedTrack track, float volume,
+                                int maxSeconds, DiscAudioCache.Recording recording, boolean disc) throws IOException {
+    Integer seconds = disc ? track.durationSeconds() : null;
+    var decoder = decode(path, track, volume, maxSeconds, recording);
+    return new FfmpegPcmStream(decoder, recording, seconds == null ? 0 : minimumFrames(seconds),
+      seconds == null ? null : () -> decode(path, track, volume, 0, null));
+  }
+
+  private static Process decode(String path, ResolvedTrack track, float volume,
                                 int maxSeconds, DiscAudioCache.Recording recording) throws IOException {
     if (!Float.isFinite(volume)) throw new IOException("audio volume must be finite");
     var args = pipeCommand(path, null, volume, maxSeconds);
@@ -68,13 +83,14 @@ public final class FfmpegPcmStream implements AutoCloseable {
     }
     ProcessBuilder builder = MediaProcess.builder(args);
     if (recording == null) builder.redirectError(ProcessBuilder.Redirect.DISCARD);
-    return pipe(builder, audio, recording);
+    return pipe(builder, audio);
   }
 
   static FfmpegPcmStream replay(String path, DiscAudioCache.Hit hit, float volume) throws IOException {
     if (!Float.isFinite(volume)) throw new IOException("audio volume must be finite");
     var args = pipeCommand(path, hit.container().format, volume, 0);
-    return pipe(MediaProcess.builder(args).redirectError(ProcessBuilder.Redirect.DISCARD), hit.audio(), null);
+    var decoder = pipe(MediaProcess.builder(args).redirectError(ProcessBuilder.Redirect.DISCARD), hit.audio());
+    return new FfmpegPcmStream(decoder, null, minimumFrames(hit.track().durationSeconds()), null);
   }
 
   private static List<String> pipeCommand(String path, String format, float volume, int maxSeconds) {
@@ -86,8 +102,7 @@ public final class FfmpegPcmStream implements AutoCloseable {
     return args;
   }
 
-  private static FfmpegPcmStream pipe(ProcessBuilder builder, InputStream audio,
-                                      DiscAudioCache.Recording recording) throws IOException {
+  private static Process pipe(ProcessBuilder builder, InputStream audio) throws IOException {
     Process decoder;
     try {
       decoder = builder.start();
@@ -114,7 +129,7 @@ public final class FfmpegPcmStream implements AutoCloseable {
         // Ejecting a disc or reaching the horn limit closes the input pipe.
       }
     });
-    return new FfmpegPcmStream(decoder, recording);
+    return decoder;
   }
 
   private static void pcmOutput(List<String> command, float volume, int maxSeconds) {
@@ -206,7 +221,7 @@ public final class FfmpegPcmStream implements AutoCloseable {
     }
   }
 
-  private void readLoop() {
+  private int readFrames(int alreadyQueued) throws IOException, InterruptedException {
     byte[] buffer = new byte[FRAME_BYTES];
     var samples = ByteBuffer.wrap(buffer).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
     int count = 0;
@@ -215,17 +230,42 @@ public final class FfmpegPcmStream implements AutoCloseable {
         int bytes = input.readNBytes(buffer, 0, buffer.length);
         if (bytes == 0) break;
         // FFmpeg supplies whole little-endian samples. A partial sample means a truncated stream.
-        if (bytes % Short.BYTES != 0) return;
+        if (bytes % Short.BYTES != 0) throw new IOException("Incomplete PCM sample");
+        if (++count <= alreadyQueued) continue;
         short[] frame = new short[FRAME_SAMPLES];
         samples.get(0, frame, 0, bytes / Short.BYTES);
         queue.put(frame);
-        if (++count == START_FRAMES) ready.countDown();
+        if (count == START_FRAMES) ready.countDown();
       }
-      successful = count > 0 && !closed && process.waitFor(1, TimeUnit.SECONDS) && process.exitValue() == 0;
+    }
+    return count;
+  }
+
+  private void readLoop(DiscAudioCache.Recording recording, long minimum, Retry retry) {
+    int count = 0;
+    try {
+      count = readFrames(0);
+      if (!closed && count > 0 && count < minimum && retry != null) {
+        // The node cannot seek. Reopen the same recording once and discard the prefix already queued.
+        if (!process.waitFor(1, TimeUnit.SECONDS)) process.destroyForcibly();
+        if (recording != null) {
+          recording.finish(0);
+          recording = null;
+        }
+        if (closed) return;
+        process = retry.open();
+        if (closed) {
+          process.destroyForcibly();
+          return;
+        }
+        count = readFrames(count);
+      }
+      successful = count > 0 && count >= minimum && !closed
+        && process.waitFor(1, TimeUnit.SECONDS) && process.exitValue() == 0;
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
     } catch (IOException ignored) {
-      // Stopping playback closes the pipe.
+      // Cancellation or a failed retry leaves the stream incomplete.
     } finally {
       if (recording != null) recording.finish(successful && !closed ? count : 0);
       ready.countDown();

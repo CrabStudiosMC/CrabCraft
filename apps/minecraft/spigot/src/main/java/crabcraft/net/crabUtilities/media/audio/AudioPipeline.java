@@ -64,7 +64,7 @@ final class AudioPipeline {
     var recording = cache == null ? null : cache.begin(key, track);
     FfmpegPcmStream pcm;
     try {
-      pcm = FfmpegPcmStream.stream(ffmpeg, track, volume, maxSeconds, recording);
+      pcm = FfmpegPcmStream.stream(ffmpeg, track, volume, maxSeconds, recording, cache != null);
     } catch (IOException | RuntimeException e) {
       if (recording != null) recording.finish(0);
       current.backoff(key, track);
