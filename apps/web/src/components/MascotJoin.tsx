@@ -2,12 +2,14 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
+import { usePathname } from "next/navigation";
 
 const STORAGE_KEY = "crabcraft-mascot-dismissed";
 const JOIN_URL = "https://discord.crabcraft.net";
 const APPEAR_DELAY_MS = 1500;
 
 export default function MascotJoin() {
+  const pathname = usePathname();
   // `mounted` gates rendering until after hydration (localStorage is client-only);
   // `visible` drives the entrance animation a beat later.
   const [mounted, setMounted] = useState(false);
@@ -30,7 +32,7 @@ export default function MascotJoin() {
     setTimeout(() => setDismissed(true), 200);
   };
 
-  if (!mounted || dismissed) return null;
+  if (!mounted || dismissed || pathname === "/join") return null;
 
   return (
     <div
