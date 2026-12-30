@@ -219,14 +219,19 @@ final class VanishBridgeProtocolRegressionTest {
         try (Harness h = new Harness()) {
             h.begin(h.first);
             UUID decorativeId = UUID.randomUUID();
-            check(h.ping(decorativeId).getPlayers().orElseThrow().getOnline() == 0,
+            check(h.ping(h.playerId, decorativeId).getOnline() == 0,
                     "unacknowledged player was included in ping count");
             h.message(h.first, h.first.lastPayload());
-            check(h.ping(decorativeId).getPlayers().orElseThrow().getOnline() == 1,
-                    "visible player was missing from ping count");
+            ServerPing.Players visible = h.ping(UUID.randomUUID(), decorativeId);
+            check(visible.getOnline() == 1 && visible.getMax() == 2, "one visible player should show 1/2");
+            check(visible.getSample().size() == 2, "visible player was missing from hover");
             h.manager.setVanished(h.player, true);
+            ServerPing.Players hidden = h.ping(UUID.randomUUID(), decorativeId);
+            check(hidden.getSample().size() == 1 && hidden.getSample().getFirst().getId().equals(decorativeId),
+                    "vanished player leaked through a hover line with a generated UUID");
+            check(hidden.getOnline() == 0 && hidden.getMax() == 1, "vanished player affected the ping counts");
             h.online = false;
-            ServerPing.Players players = h.ping(decorativeId).getPlayers().orElseThrow();
+            ServerPing.Players players = h.ping(h.playerId, decorativeId);
             check(players.getOnline() == 0, "vanished player leaked into ping count");
             check(players.getSample().size() == 1 && players.getSample().getFirst().getId().equals(decorativeId),
                     "saved vanished player leaked from stale ping samples or decorative sample was removed");
@@ -335,7 +340,8 @@ final class VanishBridgeProtocolRegressionTest {
             ProxyServer proxyServer = stub(ProxyServer.class, (proxy, method, args) -> switch (method.getName()) {
                 case "getScheduler" -> scheduler;
                 case "getAllPlayers" -> online ? List.of(player) : List.of();
-                case "getPlayer" -> online && playerId.equals(args[0]) ? Optional.of(player) : Optional.empty();
+                case "getPlayer" -> online && (playerId.equals(args[0]) || player.getUsername().equals(args[0]))
+                        ? Optional.of(player) : Optional.empty();
                 default -> throw new UnsupportedOperationException(method.getName());
             });
             plugin = new CrabUtilitiesVelocity(proxyServer, stub(Logger.class, (proxy, method, args) -> null), directory);
@@ -352,16 +358,16 @@ final class VanishBridgeProtocolRegressionTest {
                     MinecraftChannelIdentifier.from(VanishBridgeProtocol.CHANNEL), payload));
         }
 
-        private ServerPing ping(UUID decorativeId) {
+        private ServerPing.Players ping(UUID sampleId, UUID decorativeId) {
             ServerPing ping = ServerPing.builder()
                     .version(new ServerPing.Version(999, "test"))
                     .description(Component.text("test"))
-                    .maximumPlayers(20).onlinePlayers(1)
-                    .samplePlayers(new ServerPing.SamplePlayer("Moderator", playerId),
+                    .maximumPlayers(2).onlinePlayers(1)
+                    .samplePlayers(new ServerPing.SamplePlayer(player.getUsername(), sampleId),
                             new ServerPing.SamplePlayer("Welcome", decorativeId)).build();
             ProxyPingEvent event = new ProxyPingEvent(player, ping);
             manager.onProxyPing(event);
-            return event.getPing();
+            return event.getPing().getPlayers().orElseThrow();
         }
 
         @Override
