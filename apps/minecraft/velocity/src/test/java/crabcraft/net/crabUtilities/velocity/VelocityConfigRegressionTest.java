@@ -42,9 +42,6 @@ public final class VelocityConfigRegressionTest {
                       ignored-servers: [Lobby]
                       discord:
                         webhook-url: "public"
-                    public-chat:
-                      allowed-origins: ["https://test.invalid"]
-                      replay-messages: 100
                     """);
             Files.writeString(directory.resolve("modules/voicechat.yml"), "voicechat: {cross-server: {enabled: false}}");
             Files.writeString(directory.resolve("modules/moderation.yml"), "punishments: {webhook-url: private}");
@@ -76,8 +73,6 @@ public final class VelocityConfigRegressionTest {
                     && next.getMsgIncomingFormat().equals(defaults.getMsgIncomingFormat()), "split messages lost");
             check(next.getSilentJoinHosts().isEmpty() && next.getIgnoredServers().equals(List.of("lobby")),
                     "custom server lists were overwritten");
-            check(next.getPublicChatAllowedOrigins().equals(List.of("https://test.invalid"))
-                    && next.getPublicChatReplayMessages() == 20, "public chat values or limits changed");
             check(next.getMsgIncomingSoundVolume() == 0.35f && !next.isVoicechatCrossServerEnabled(), "modules ignored");
             check(next.getPunishmentWebhookUrl().equals("private") && next.getDiscordWebhookUrl().equals("public")
                     && next.getStaffChatDiscordWebhookUrl().isEmpty(), "webhooks crossed channels");

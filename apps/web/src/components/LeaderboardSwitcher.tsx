@@ -2,40 +2,39 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Fragment } from "react";
+
+const leaderboards = [
+  { href: "/leaderboard", label: "Awards" },
+  { href: "/leaderboard/advancements", label: "Advancements" },
+  { href: "/leaderboard/headhunters", label: "Head Hunters" },
+];
 
 export default function LeaderboardSwitcher() {
   const pathname = usePathname();
-  const isAdvancements = pathname.startsWith("/leaderboard/advancements");
-  const isAwards = pathname === "/leaderboard" || (pathname.startsWith("/leaderboard") && !isAdvancements);
 
   return (
-    <h1 key={pathname} className="text-4xl lg:text-5xl font-bold font-mc flex items-center justify-center gap-3 sm:gap-4 flex-wrap animate-in">
-      {isAwards ? (
-        <span className="text-orange-500">Awards</span>
-      ) : (
-        <Link
-          href="/leaderboard"
-          className="text-gray-300 dark:text-gray-600 hover:text-orange-500 transition-colors"
-        >
-          Awards
-        </Link>
-      )}
-      <span
-        aria-hidden
-        className="text-gray-300 dark:text-gray-700 font-normal text-3xl lg:text-4xl"
-      >
-        /
-      </span>
-      {isAdvancements ? (
-        <span className="text-orange-500">Advancements</span>
-      ) : (
-        <Link
-          href="/leaderboard/advancements"
-          className="text-gray-300 dark:text-gray-600 hover:text-orange-500 transition-colors"
-        >
-          Advancements
-        </Link>
-      )}
-    </h1>
+    <nav
+      aria-label="Leaderboards"
+      key={pathname}
+      className="flex flex-wrap items-center justify-center gap-x-4 gap-y-3 text-xs font-bold font-mc animate-in sm:text-xl md:text-2xl lg:text-[2rem] xl:text-[2.5rem]"
+    >
+      {leaderboards.map(({ href, label }, index) => (
+        <Fragment key={href}>
+          {index > 0 && (
+            <span aria-hidden className="hidden font-normal text-gray-300 dark:text-gray-700 sm:inline">/</span>
+          )}
+          {pathname === href || (href !== "/leaderboard" && pathname.startsWith(`${href}/`)) ? (
+            <h1 aria-current="page" className="text-orange-500 max-sm:order-last max-sm:basis-full max-sm:text-[min(8vw,2.25rem)]">
+              {label}
+            </h1>
+          ) : (
+            <Link href={href} className="text-gray-500 transition-colors hover:text-orange-500 sm:text-gray-400 dark:text-gray-400 sm:dark:text-gray-500">
+              {label}
+            </Link>
+          )}
+        </Fragment>
+      ))}
+    </nav>
   );
 }

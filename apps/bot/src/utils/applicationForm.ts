@@ -31,7 +31,7 @@ export interface ApplicationFormValues {
 }
 
 export function buildApplicationModal(
-  customId: "application" | "edit-application",
+  customId: "application" | `application:${string}` | `edit-application:${string}`,
   title: string,
   values?: ApplicationFormValues,
 ): ModalBuilder {

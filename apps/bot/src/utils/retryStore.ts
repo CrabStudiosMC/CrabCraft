@@ -1,6 +1,7 @@
 /** In-memory store for partial application data while the user retries their username. */
 export interface FullAppData {
   type: "full";
+  seasonId: string;
   age: number;
   joinReason: string;
   aboutYou: string;

@@ -6,8 +6,7 @@ import {
 } from "discord.js";
 import { generatePlayerCard, type PlayerCardStats } from "./playerCard.js";
 import logger from "./logger.js";
-
-const API = "https://api.crabcraft.net";
+import { CRABCRAFT_API_URL as API } from "./api.js";
 
 /** customId prefix for the season-switch dropdown: `playerinfo:season:<uuid>`. */
 export const SEASON_SELECT_PREFIX = "playerinfo:season:";
@@ -77,7 +76,7 @@ export async function buildPlayerInfoReply(
   seasonName: string | null,
   seasons: Season[],
 ): Promise<ViewReply | { error: string }> {
-  const seasonQuery = `?season=${encodeURIComponent(seasonId)}`;
+  const seasonQuery = seasonId ? `?season=${encodeURIComponent(seasonId)}` : "";
   const [stats, awards] = await Promise.all([
     fetchJson<StatsResponse>(`${API}/players/${target.uuid}/stats${seasonQuery}`),
     fetchJson<CrownResponse>(`${API}/players/${target.uuid}/awards${seasonQuery}`),

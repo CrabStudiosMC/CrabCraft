@@ -1,30 +1,24 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { CRABCRAFT_API_URL } from "./api.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG_PATH = path.resolve(__dirname, "../../config.json");
 
 interface IdConfig {
-  guildId: string;
   roles: {
-    mod: string;
     council: string;
     punished: string;
     bingoLine?: string;
     bingoBlackout?: string;
     bingoPing?: string;
-    halloween?: string;
     live?: string;
-    currentSeason?: string;
   };
   redis?: {
     host?: string;
     port?: number;
     password?: string;
-    bingoStream?: string;
-    bingoGroup?: string;
-    bingoActiveCardKey?: string;
   };
   channels: {
     applicationCategory: string;
@@ -37,21 +31,9 @@ interface IdConfig {
     bingo?: string;
     ticketCategory: string;
   };
-  gallery?: {
-    channels?: Array<{
-      channelId: string;
-      seasonId: string;
-    }>;
-  };
   bingo?: {
     ownerUserId?: string;
     missingCardWarningHours?: number;
-  };
-  halloween?: {
-    enabled?: boolean;
-    eventId?: string;
-    startsAt?: number;
-    endsAt?: number;
   };
 }
 
@@ -66,11 +48,13 @@ try {
 
 const REQUIRED_ENV = [
   "DISCORD_BOT_TOKEN",
+  "DISCORD_GUILD_ID",
+  "DISCORD_ADMIN_ROLE_ID",
   "DISCORD_DATABASE_URL",
   "DATABASE_URL",
 ] as const;
 
-const missingEnv = REQUIRED_ENV.filter((k) => !process.env[k]);
+const missingEnv = REQUIRED_ENV.filter((k) => !process.env[k]?.trim());
 if (missingEnv.length > 0) {
   throw new Error(
     `Missing required environment variables: ${missingEnv.join(", ")}`,
@@ -78,8 +62,6 @@ if (missingEnv.length > 0) {
 }
 
 const REQUIRED_IDS: Array<[string, string | undefined]> = [
-  ["guildId", ids.guildId],
-  ["roles.mod", ids.roles?.mod],
   ["roles.council", ids.roles?.council],
   ["roles.punished", ids.roles?.punished],
   ["channels.applicationCategory", ids.channels?.applicationCategory],
@@ -93,72 +75,15 @@ if (missingIds.length > 0) {
   );
 }
 
-export interface GalleryChannelConfig {
-  channelId: string;
-  seasonId: string;
-}
-
-function parseGalleryChannels(): {
-  channels: GalleryChannelConfig[];
-  errors: string[];
-} {
-  const configuredChannels = ids.gallery?.channels;
-  const entries = Array.isArray(configuredChannels) ? configuredChannels : [];
-  const channels: GalleryChannelConfig[] = [];
-  const errors: string[] =
-    configuredChannels === undefined || Array.isArray(configuredChannels)
-      ? []
-      : ["gallery.channels must be an array."];
-  const seenChannelIds = new Set<string>();
-
-  for (const [index, entry] of entries.entries()) {
-    const channelId = typeof entry?.channelId === "string"
-      ? entry.channelId.trim()
-      : "";
-    const seasonId = typeof entry?.seasonId === "string"
-      ? entry.seasonId.trim()
-      : "";
-
-    if (!/^\d{17,20}$/.test(channelId)) {
-      errors.push(
-        `gallery.channels[${index}].channelId must be a Discord channel ID.`,
-      );
-      continue;
-    }
-    if (!/^[1-7]$/.test(seasonId)) {
-      errors.push(
-        `gallery.channels[${index}].seasonId must be a numeric string from \"1\" to \"7\".`,
-      );
-      continue;
-    }
-    if (seenChannelIds.has(channelId)) {
-      errors.push(`Duplicate gallery channel ID: ${channelId}`);
-      continue;
-    }
-
-    seenChannelIds.add(channelId);
-    channels.push({ channelId, seasonId });
-  }
-  return { channels, errors };
-}
-
-const galleryChannels = parseGalleryChannels();
-
-const DEFAULT_CRABCRAFT_API_URL = "https://api.crabcraft.net";
-
-function normalizeOptionalUrl(name: string, fallback: string): string {
-  const raw = process.env[name]?.trim();
-  const value = raw && raw.length > 0 ? raw : fallback;
-  try {
-    return new URL(value).toString().replace(/\/+$/, "");
-  } catch {
-    throw new Error(`${name} must be a valid URL.`);
-  }
+if ([ids.roles.council, process.env.DISCORD_ADMIN_ROLE_ID!.trim()].includes(process.env.DISCORD_GUILD_ID!.trim())) {
+  throw new Error("The @everyone role cannot be used for council or administrator access.");
 }
 
 interface IConfig {
   // Secrets / environment-specific
   DISCORD_BOT_TOKEN: string;
+  GUILD_ID: string;
+  ADMIN_ROLE_ID: string;
   DISCORD_DATABASE_URL: string;
   DATABASE_URL: string;
   CRABCRAFT_API_URL: string;
@@ -175,19 +100,13 @@ interface IConfig {
   GALLERY_CLOUDFLARE_ZONE_ID: string;
   GALLERY_CLOUDFLARE_CACHE_PURGE_TOKEN: string;
 
-  // Discord IDs (config.json)
-  GUILD_ID: string;
-  MOD_ROLE_ID: string;
+  // Bot settings (config.json)
   COUNCIL_ROLE_ID: string;
   PUNISHED_ROLE_ID: string;
   LIVE_ROLE_ID: string;
-  CURRENT_SEASON_ROLE_ID: string;
   REDIS_HOST: string;
   REDIS_PORT: number;
   REDIS_PASSWORD: string;
-  BINGO_REDIS_STREAM: string;
-  BINGO_REDIS_GROUP: string;
-  BINGO_ACTIVE_CARD_KEY: string;
   APPLICATION_CATEGORY_ID: string;
   LOG_CHANNEL_ID: string;
   TICKET_LOG_CHANNEL_ID: string;
@@ -201,24 +120,16 @@ interface IConfig {
   BINGO_PING_ROLE_ID: string;
   BINGO_OWNER_USER_ID: string;
   BINGO_MISSING_CARD_WARNING_HOURS: number;
-  HALLOWEEN_ENABLED: boolean;
-  HALLOWEEN_EVENT_ID: string;
-  HALLOWEEN_STARTS_AT: number;
-  HALLOWEEN_ENDS_AT: number;
-  HALLOWEEN_ROLE_ID: string;
   TICKET_CATEGORY_ID: string;
-  GALLERY_CHANNELS: readonly GalleryChannelConfig[];
-  GALLERY_CONFIGURATION_ERRORS: readonly string[];
 }
 
 const config: IConfig = {
   DISCORD_BOT_TOKEN: process.env.DISCORD_BOT_TOKEN!,
+  GUILD_ID: process.env.DISCORD_GUILD_ID!.trim(),
+  ADMIN_ROLE_ID: process.env.DISCORD_ADMIN_ROLE_ID!.trim(),
   DISCORD_DATABASE_URL: process.env.DISCORD_DATABASE_URL!,
   DATABASE_URL: process.env.DATABASE_URL!,
-  CRABCRAFT_API_URL: normalizeOptionalUrl(
-    "CRABCRAFT_API_URL",
-    DEFAULT_CRABCRAFT_API_URL,
-  ),
+  CRABCRAFT_API_URL,
   YOUTUBE_API_KEY: process.env.YOUTUBE_API_KEY ?? "",
   TWITCH_CLIENT_ID: process.env.TWITCH_CLIENT_ID ?? "",
   TWITCH_CLIENT_SECRET: process.env.TWITCH_CLIENT_SECRET ?? "",
@@ -234,18 +145,12 @@ const config: IConfig = {
   GALLERY_CLOUDFLARE_CACHE_PURGE_TOKEN:
     process.env.GALLERY_CLOUDFLARE_CACHE_PURGE_TOKEN?.trim() ?? "",
 
-  GUILD_ID: ids.guildId,
-  MOD_ROLE_ID: ids.roles.mod,
   COUNCIL_ROLE_ID: ids.roles.council,
   PUNISHED_ROLE_ID: ids.roles.punished,
   LIVE_ROLE_ID: ids.roles.live ?? "",
-  CURRENT_SEASON_ROLE_ID: ids.roles.currentSeason ?? "",
   REDIS_HOST: ids.redis?.host ?? "localhost",
   REDIS_PORT: ids.redis?.port ?? 6379,
   REDIS_PASSWORD: ids.redis?.password ?? "",
-  BINGO_REDIS_STREAM: ids.redis?.bingoStream ?? "crabcraft:bingo:completions",
-  BINGO_REDIS_GROUP: ids.redis?.bingoGroup ?? "crabcraft-bot-bingo",
-  BINGO_ACTIVE_CARD_KEY: ids.redis?.bingoActiveCardKey ?? "crabcraft:bingo:active-card",
   APPLICATION_CATEGORY_ID: ids.channels.applicationCategory,
   LOG_CHANNEL_ID: ids.channels.log,
   // Ticket transcripts go here; falls back to the general log channel if unset.
@@ -259,19 +164,11 @@ const config: IConfig = {
   BINGO_BLACKOUT_ROLE_ID: ids.roles.bingoBlackout ?? "",
   BINGO_PING_ROLE_ID: ids.roles.bingoPing ?? "",
   BINGO_OWNER_USER_ID: ids.bingo?.ownerUserId ?? "",
-  HALLOWEEN_ENABLED: ids.halloween?.enabled ?? true,
-  HALLOWEEN_EVENT_ID: ids.halloween?.eventId ?? "halloween-2026",
-  // Midnight 24 September BST through midnight 1 November GMT (exclusive).
-  HALLOWEEN_STARTS_AT: ids.halloween?.startsAt ?? 1_790_204_400,
-  HALLOWEEN_ENDS_AT: ids.halloween?.endsAt ?? 1_793_491_200,
-  HALLOWEEN_ROLE_ID: ids.roles.halloween ?? "",
   BINGO_MISSING_CARD_WARNING_HOURS: Math.min(
     168,
     Math.max(1, ids.bingo?.missingCardWarningHours ?? 48),
   ),
   TICKET_CATEGORY_ID: ids.channels.ticketCategory,
-  GALLERY_CHANNELS: galleryChannels.channels,
-  GALLERY_CONFIGURATION_ERRORS: galleryChannels.errors,
 };
 
 export default config;

@@ -6,6 +6,7 @@ import {
   logAltRemoved,
 } from "../../utils/embeds.js";
 import config from "../../utils/config.js";
+import { isModerator } from "../../utils/discordAccess.js";
 import * as appDb from "../../utils/appDb.js";
 import { resolveUsername } from "../../utils/mojang.js";
 import {
@@ -56,8 +57,7 @@ export default class AltCommand extends SlashCommand {
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-    const executor = await interaction.guild.members.fetch(interaction.user.id);
-    if (!executor.roles.cache.has(config.MOD_ROLE_ID)) {
+    if (!(await isModerator(interaction))) {
       await this.replyError(interaction, "**Missing permissions**");
       return;
     }
@@ -320,7 +320,7 @@ export default class AltCommand extends SlashCommand {
         time: CONFIRM_TIMEOUT_MS,
       });
 
-      if (confirmation.customId === cancelId) {
+      if (confirmation.customId === cancelId || !(await isModerator(confirmation))) {
         await confirmation.update({
           components: [primaryContainer("Alt add cancelled.")],
           flags: MessageFlags.IsComponentsV2,

@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p>Payload on channel {@code crabutilities:stats-push}:
  * <pre>{
- *   "season":"6",
+ *   "scanStartedAt":&lt;epoch milliseconds&gt;,
  *   "uuid":"&lt;uuid&gt;",
  *   "stats":&lt;raw contents&gt;,
  *   "custom":{"xp_level":42,"eat_veggie":0},
@@ -50,7 +50,7 @@ public class StatsPushTask {
     private static final long TICKS_PER_MINUTE = 20L * 60L;
 
     private final CrabUtilities plugin;
-    private final String season;
+    private final boolean enabled;
     private final long intervalMinutes;
     private final File statsDir;
     private final File advancementsDir;
@@ -83,7 +83,7 @@ public class StatsPushTask {
 
     public StatsPushTask(CrabUtilities plugin) {
         this.plugin = plugin;
-        this.season = plugin.getConfig().getString("season", "").trim();
+        this.enabled = plugin.getConfig().getBoolean("stats-push.enabled");
         this.intervalMinutes = Math.max(1L,
                 plugin.getConfig().getLong("stats-push.interval-minutes", 5L));
         Path playersDirectory = playerStorageDirectory(plugin.getServer().getLevelDirectory());
@@ -97,8 +97,8 @@ public class StatsPushTask {
     }
 
     public void start() {
-        if (season.isEmpty()) {
-            plugin.getLogger().info("Stats push DISABLED: 'season' is not set in config.yml");
+        if (!enabled) {
+            plugin.getLogger().info("Stats push disabled in config.yml");
             return;
         }
         jedisPool = RedisPools.open(plugin.getConfig(), 2);
@@ -114,6 +114,8 @@ public class StatsPushTask {
     private void startScan() {
         if (!scanRunning.compareAndSet(false, true)) return;
 
+        // Velocity can discard an entire old scan even if a season changes mid-publish.
+        long scanStartedAt = System.currentTimeMillis();
         Map<String, Snapshot> online = new HashMap<>();
         for (Player player : Bukkit.getOnlinePlayers()) {
             String uuid = player.getUniqueId().toString();
@@ -136,14 +138,14 @@ public class StatsPushTask {
 
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             try {
-                scan(online);
+                scan(online, scanStartedAt);
             } finally {
                 scanRunning.set(false);
             }
         });
     }
 
-    private void scan(Map<String, Snapshot> online) {
+    private void scan(Map<String, Snapshot> online, long scanStartedAt) {
         JedisPool pool = jedisPool;
         if (pool == null || pool.isClosed()) return;
         if (!statsDir.isDirectory()) return;
@@ -158,6 +160,7 @@ public class StatsPushTask {
                 redisFailureLogged = false;
             }
             for (File file : files) {
+                if (pool.isClosed()) break;
                 String uuid = file.getName().substring(0, file.getName().length() - ".json".length());
                 File playerDataFile = new File(playerDataDir, uuid + ".dat");
                 File advFile = new File(advancementsDir, file.getName());
@@ -178,7 +181,7 @@ public class StatsPushTask {
                 }
 
                 JsonObject envelope = new JsonObject();
-                envelope.addProperty("season", season);
+                envelope.addProperty("scanStartedAt", scanStartedAt);
                 envelope.addProperty("uuid", uuid);
                 envelope.add("stats", stats);
 

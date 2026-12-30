@@ -7,8 +7,8 @@
 #     INFISICAL_ENV, INFISICAL_DOMAIN (optional, defaults to Infisical Cloud)
 # Bot secrets (Discord token, database URLs, API keys) are pulled from
 # Infisical at launch and injected into the bot's environment via
-# `infisical run`. Role/channel IDs live in apps/bot/config.json and are
-# managed manually (panel file editor / SFTP).
+# `infisical run`. This includes the guild and bootstrap Admin role IDs.
+# Redis, bot-specific roles and channels live in apps/bot/config.json.
 
 set -e
 

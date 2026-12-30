@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
+import { notFound } from "next/navigation";
+import { resolveSeason } from "@crabcraft/db/queries/seasons";
 import Squircle from "@/components/Squircle";
 import LeaderboardVisibilityToggle from "@/components/LeaderboardVisibilityToggle";
 import LeaderboardNumber from "@/components/LeaderboardNumber";
@@ -18,9 +20,19 @@ export const metadata: Metadata = {
 };
 
 export default async function LeaderboardPage({ searchParams }: {
-  searchParams: Promise<{ show_hidden?: string }>;
+  searchParams: Promise<{ show_hidden?: string; season?: string }>;
 }) {
-  const showHidden = (await searchParams).show_hidden === "true";
+  const params = await searchParams;
+  const showHidden = params.show_hidden === "true";
+  const url = new URL(leaderboardApiUrl("/awards/crowns"));
+  if (showHidden) url.searchParams.set("show_hidden", "true");
+  let pinnedSeason;
+  if (params.season) {
+    if (typeof params.season !== "string") notFound();
+    pinnedSeason = await resolveSeason(params.season);
+    if (!pinnedSeason) notFound();
+    url.searchParams.set("season", pinnedSeason.id);
+  }
   let players: Array<{
     rank: number;
     uuid: string | null;
@@ -37,7 +49,7 @@ export default async function LeaderboardPage({ searchParams }: {
   }> = [];
 
   try {
-    const res = await fetch(leaderboardApiUrl(`/awards/crowns${showHidden ? "?show_hidden=true" : ""}`), {
+    const res = await fetch(url, {
       next: { revalidate: 30 },
     });
     if (res.ok) {
@@ -97,6 +109,7 @@ export default async function LeaderboardPage({ searchParams }: {
     <>
         <div className="text-center mb-10">
           <p className="text-gray-600 dark:text-gray-400 animate-in">
+            {pinnedSeason && <>{pinnedSeason.name} · </>}
             <LeaderboardNumber value={players.length} /> players ranked by award points
           </p>
           <div
@@ -292,7 +305,9 @@ export default async function LeaderboardPage({ searchParams }: {
 
           {players.length === 0 && (
             <div className="px-6 py-12 text-center text-gray-500 dark:text-gray-400 relative z-10">
-              <p className="text-lg font-bold">The new season is starting soon</p>
+              <p className="text-lg font-bold">
+                {pinnedSeason ? `No rankings for ${pinnedSeason.name}` : "The new season is starting soon"}
+              </p>
               <p className="text-sm mt-1">
                 Rankings will appear here once players start earning awards.
               </p>

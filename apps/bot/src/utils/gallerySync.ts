@@ -10,8 +10,10 @@ import {
   type MediaChannel,
   type Message,
 } from "discord.js";
-import config, { type GalleryChannelConfig } from "./config.js";
+import { getGalleryChannels, type GalleryChannelConfig } from "@crabcraft/db/queries/seasons";
+import config from "./config.js";
 import {
+  GALLERY_CHANNEL_REFRESH_MS,
   GALLERY_RECONCILE_INTERVAL_MS,
   GALLERY_STORAGE_WRITE_RETRY_DELAYS_MS,
   GALLERY_SYNC_CONCURRENCY,
@@ -71,12 +73,12 @@ export interface GalleryReconcileStats {
 export interface GalleryReconcileOptions {
   dryRun?: boolean;
   deleteAbsentPosts?: boolean;
-  seasonIds?: ReadonlySet<string>;
   reason?: string;
 }
 
 const pendingThreadOperations = new Map<string, Promise<unknown>>();
 let pendingRevisionAllocation: Promise<unknown> = Promise.resolve();
+let galleryChannels: readonly GalleryChannelConfig[] = [];
 
 function unixSeconds(): number {
   return Math.floor(Date.now() / 1000);
@@ -104,24 +106,35 @@ function beginSyncRevision(revision?: number): Promise<number> {
   return pending;
 }
 
+// Gateway events use a snapshot so unrelated Discord messages never hit PostgreSQL.
+export async function refreshGalleryChannels(): Promise<readonly GalleryChannelConfig[]> {
+  galleryChannels = await getGalleryChannels();
+  return galleryChannels;
+}
+
 export function getGalleryChannelConfig(
   channelId: string | null,
 ): GalleryChannelConfig | null {
-  if (config.GALLERY_CONFIGURATION_ERRORS.length > 0) return null;
-  return findGalleryChannelConfig(config.GALLERY_CHANNELS, channelId);
+  return findGalleryChannelConfig(galleryChannels, channelId);
+}
+
+function isCurrentMapping(mapping: GalleryChannelConfig): boolean {
+  return getGalleryChannelConfig(mapping.channelId)?.seasonId === mapping.seasonId;
 }
 
 export function isGalleryParentChannel(
   channel: Channel | null,
 ): channel is GalleryParentChannel {
   return (
-    channel?.type === ChannelType.GuildForum ||
-    channel?.type === ChannelType.GuildMedia
+    (channel?.type === ChannelType.GuildForum || channel?.type === ChannelType.GuildMedia) &&
+    channel.guildId === config.GUILD_ID
   );
 }
 
 export function isConfiguredGalleryThread(thread: AnyThreadChannel): boolean {
-  return getGalleryChannelConfig(thread.parentId) !== null;
+  return thread.guildId === config.GUILD_ID &&
+    getGalleryChannelConfig(thread.parentId) !== null &&
+    (!thread.parent || isGalleryParentChannel(thread.parent));
 }
 
 function tagDataFromParent(parent: GalleryParentChannel): GalleryTagSyncInput[] {
@@ -148,6 +161,7 @@ export async function syncGalleryChannelTags(
   if (!isGalleryParentChannel(fetchedParent)) {
     throw new Error(`Gallery parent ${parent.id} is unavailable.`);
   }
+  if (!getGalleryChannelConfig(fetchedParent.id)) return [];
   parent = fetchedParent;
   const tags = tagDataFromParent(parent);
   await appDb.replaceGalleryChannelTags(
@@ -210,9 +224,7 @@ async function syncGalleryThreadNow(
     }
     thread = fetchedThread;
     const mapping = getGalleryChannelConfig(thread.parentId);
-    if (!mapping) {
-      throw new Error(`Thread ${thread.id} is not in a gallery channel.`);
-    }
+    if (!mapping || thread.guildId !== config.GUILD_ID) return "stale";
 
     const parent = await resolveGalleryParent(
       thread,
@@ -227,9 +239,10 @@ async function syncGalleryThreadNow(
       thread,
       options.retryStarter ?? false,
     );
+    if (!isCurrentMapping(mapping)) return "stale";
     if (!starter) {
       if (!options.dryRun) {
-        await appDb.markGalleryPostDeleted(thread.id, unixSeconds(), revision);
+        await appDb.markGalleryPostDeleted(thread.id, mapping, unixSeconds(), revision);
       }
       return "deleted-starter";
     }
@@ -239,6 +252,7 @@ async function syncGalleryThreadNow(
       if (!options.dryRun) {
         await appDb.markGalleryPostDeleted(
           thread.id,
+          mapping,
           unixSeconds(),
           revision,
         );
@@ -272,6 +286,7 @@ async function syncGalleryThreadNow(
       publicUrl: storage.getPublicUrl(storageKey),
     }));
     const outcome = await queueGalleryStorageWrite(async () => {
+      if (!isCurrentMapping(mapping)) return { status: "stale" } as const;
       // Fence deterministic keys before the first object-storage upload request.
       // The durable reservations also recover uploads if this process crashes
       // before the post snapshot can cancel them in the accepted upsert.
@@ -328,7 +343,7 @@ async function syncGalleryThreadNow(
             contentHash: buildGalleryPostContentHash(snapshot),
             syncedAt,
           };
-          const upserted = await appDb.upsertGalleryPost(post);
+          const upserted = isCurrentMapping(mapping) && await appDb.upsertGalleryPost(post);
           if (!upserted) {
             await appDb.enqueueUnreferencedGalleryStorageDeletions(
               images.map(({ storageKey, publicUrl }) => ({
@@ -418,14 +433,13 @@ export function queueGalleryReactionSync(
   });
 }
 
-export function queueGalleryPostDeletion(
-  threadId: string,
-  deletedAt = unixSeconds(),
-  revision?: number,
-): Promise<boolean> {
-  const syncRevision = beginSyncRevision(revision);
-  return queueThreadOperation(threadId, async () =>
-    appDb.markGalleryPostDeleted(threadId, deletedAt, await syncRevision),
+export async function queueGalleryPostDeletion(thread: AnyThreadChannel): Promise<boolean> {
+  const mapping = getGalleryChannelConfig(thread.parentId);
+  if (!mapping || !isConfiguredGalleryThread(thread)) return false;
+  const deletedAt = unixSeconds();
+  const revision = beginSyncRevision();
+  return queueThreadOperation(thread.id, async () =>
+    appDb.markGalleryPostDeleted(thread.id, mapping, deletedAt, await revision),
   );
 }
 
@@ -519,22 +533,19 @@ async function reconcileGalleryChannel(
     channel = await client.channels.fetch(mapping.channelId, { force: true });
   } catch (error) {
     if (!isUnknownChannelError(error)) throw error;
-    if (options.dryRun) {
-      logger.warn(
-        `[gallery] Season ${mapping.seasonId} channel ${mapping.channelId} no longer exists; a live reconciliation would remove it.`,
-      );
-    } else {
-      await appDb.markGalleryChannelDeleted(
-        mapping.channelId,
-        scanStartedAt,
-        scanRevision,
-      );
-    }
+    if (!isCurrentMapping(mapping)) return;
+    if (options.dryRun || options.deleteAbsentPosts === false) throw error;
+    await appDb.markGalleryChannelDeleted(
+      mapping.channelId,
+      scanStartedAt,
+      scanRevision,
+    );
     return;
   }
+  if (!isCurrentMapping(mapping)) return;
   if (!isGalleryParentChannel(channel)) {
     throw new Error(
-      `Configured gallery channel ${mapping.channelId} is not a Forum or Media channel.`,
+      `Gallery channel ${mapping.channelId} must be a Forum or Media channel in the configured server.`,
     );
   }
 
@@ -557,6 +568,7 @@ async function reconcileGalleryChannel(
     [...threads.values()],
     GALLERY_SYNC_CONCURRENCY,
     async (thread) => {
+      if (!isCurrentMapping(mapping)) return;
       try {
         const result = await queueGalleryThreadSync(thread, {
           parent: channel,
@@ -572,9 +584,10 @@ async function reconcileGalleryChannel(
     },
   );
 
-  if (!options.dryRun && options.deleteAbsentPosts !== false) {
+  if (!options.dryRun && options.deleteAbsentPosts !== false && isCurrentMapping(mapping)) {
     await appDb.markGalleryPostsDeletedExcept(
       channel.id,
+      mapping.seasonId,
       [...threads.keys()],
       scanStartedAt,
       scanRevision,
@@ -596,16 +609,9 @@ function emptyStats(): GalleryReconcileStats {
 
 export async function reconcileGallery(
   client: Client<true>,
+  mappings: readonly GalleryChannelConfig[],
   options: GalleryReconcileOptions = {},
 ): Promise<GalleryReconcileStats> {
-  if (config.GALLERY_CONFIGURATION_ERRORS.length > 0) {
-    throw new Error(
-      `Invalid Gallery configuration: ${config.GALLERY_CONFIGURATION_ERRORS.join(" ")}`,
-    );
-  }
-  const mappings = config.GALLERY_CHANNELS.filter(
-    (mapping) => !options.seasonIds || options.seasonIds.has(mapping.seasonId),
-  );
   const stats = emptyStats();
   if (mappings.length === 0) return stats;
 
@@ -616,6 +622,7 @@ export async function reconcileGallery(
     ? 0
     : await allocateGallerySyncRevision();
   for (const mapping of mappings) {
+    if (!isCurrentMapping(mapping)) continue;
     const failuresBeforeChannel = stats.failures;
     try {
       await reconcileGalleryChannel(
@@ -649,33 +656,24 @@ export async function reconcileGallery(
 }
 
 export function startGallerySync(client: Client<true>): void {
-  if (config.GALLERY_CONFIGURATION_ERRORS.length > 0) {
-    logger.error(
-      `[gallery] Synchronisation disabled: ${config.GALLERY_CONFIGURATION_ERRORS.join(" ")}`,
-    );
-    return;
-  }
-  if (config.GALLERY_CHANNELS.length === 0) {
-    logger.info("[gallery] No gallery channels configured; synchronisation disabled.");
-    return;
-  }
-
-  let storage: GalleryStorage;
-  try {
-    storage = getGalleryStorage();
-  } catch (error) {
-    logger.error(`[gallery] Synchronisation disabled: ${String(error)}`);
-    return;
-  }
-
-  startGalleryStorageDeletionProcessor(storage);
-
+  let storage: GalleryStorage | undefined;
+  let scanned: readonly GalleryChannelConfig[] = [];
+  let nextFullScan = 0;
   let running = false;
-  const run = async () => {
+
+  const scan = async (channels: readonly GalleryChannelConfig[]) => {
     if (running) return;
+    const full = Date.now() >= nextFullScan;
+    const selected = full ? channels : channels.filter(({ channelId, seasonId }) =>
+      findGalleryChannelConfig(scanned, channelId)?.seasonId !== seasonId,
+    );
     running = true;
     try {
-      await reconcileGallery(client, { reason: "periodic reconciliation" });
+      await reconcileGallery(client, selected, {
+        reason: full ? "periodic reconciliation" : "gallery channel change",
+      });
+      scanned = channels.filter(isCurrentMapping);
+      if (full) nextFullScan = Date.now() + GALLERY_RECONCILE_INTERVAL_MS;
     } catch (error) {
       logger.error(`[gallery] Reconciliation failed: ${String(error)}`);
     } finally {
@@ -683,6 +681,22 @@ export function startGallerySync(client: Client<true>): void {
     }
   };
 
-  void run();
-  setInterval(run, GALLERY_RECONCILE_INTERVAL_MS);
+  // Keep watching even while a long backfill runs or no season has a channel yet.
+  const refresh = async () => {
+    try {
+      const channels = await refreshGalleryChannels();
+      if (channels.length > 0 && !storage) {
+        storage = getGalleryStorage();
+        startGalleryStorageDeletionProcessor(storage);
+      }
+      void scan(channels);
+    } catch (error) {
+      galleryChannels = [];
+      scanned = [];
+      logger.error(`[gallery] Failed to refresh gallery channels: ${String(error)}`);
+    }
+    setTimeout(refresh, GALLERY_CHANNEL_REFRESH_MS);
+  };
+
+  void refresh();
 }

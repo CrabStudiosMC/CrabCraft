@@ -60,18 +60,11 @@ export default function CopyIPCard({
   useEffect(() => {
     const poll = async () => {
       try {
-        const res = await fetch("https://api.crabcraft.net/players");
+        const res = await fetch("/api/players");
         if (!res.ok) return;
         const data = await res.json();
-        setCount(data.count ?? 0);
-        setPlayers(
-          (data.players || []).map((p: any) => ({
-            name: p.username,
-            uuid: p.uuid,
-            nickname: p.nickname,
-            nickname_raw: p.nickname_raw,
-          }))
-        );
+        setCount(data.count);
+        setPlayers(data.players);
       } catch {}
     };
 

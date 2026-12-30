@@ -4,6 +4,7 @@ interface PixelIconProps {
   src: string;
   alt?: string;
   size?: number;
+  loading?: "eager" | "lazy";
   className?: string;
   imgClassName?: string;
   style?: CSSProperties;
@@ -16,6 +17,7 @@ export default function PixelIcon({
   src,
   alt = "",
   size = 32,
+  loading,
   className = "",
   imgClassName = "",
   style,
@@ -31,6 +33,7 @@ export default function PixelIcon({
       <img
         src={src}
         alt={alt}
+        loading={loading}
         width={16}
         height={16}
         className={`pixelated block ${imgClassName}`.trim()}

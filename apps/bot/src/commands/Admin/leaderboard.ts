@@ -11,19 +11,14 @@ import {
   MessageFlags,
 } from "discord.js";
 
-import config from "../../utils/config.js";
+import { isModerator } from "../../utils/discordAccess.js";
 
-import {
-  fetchLeaderboardData,
-  buildLeaderboardComponents,
-  DEFAULT_LEADERBOARD_SEASON,
-} from "../../utils/leaderboard.js";
+import { fetchLeaderboardComponents, postLeaderboard } from "../../utils/leaderboard.js";
 
 import {
   saveLeaderboardState,
   loadLeaderboardState,
 } from "../../utils/leaderboardState.js";
-import { syncLeaderboardEmojis } from "../../utils/playerEmoji.js";
 import { setPlayerAwardsExcluded } from "../../utils/appDb.js";
 import logger from "../../utils/logger.js";
 
@@ -39,8 +34,7 @@ export default class LeaderboardCommand extends SlashCommand {
     if (!interaction.guild) return;
 
     // Permission check
-    const executor = await interaction.guild.members.fetch(interaction.user.id);
-    if (!executor.roles.cache.has(config.MOD_ROLE_ID)) {
+    if (!(await isModerator(interaction))) {
       await interaction.reply({
         components: [errorContainer("**Missing permissions**")],
         flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
@@ -52,7 +46,7 @@ export default class LeaderboardCommand extends SlashCommand {
 
     switch (sub) {
       case "create":
-        await this.handleCreate(interaction);
+        await postLeaderboard(interaction, interaction.channel as TextChannel);
         break;
       case "set":
         await this.handleSet(interaction);
@@ -104,59 +98,6 @@ export default class LeaderboardCommand extends SlashCommand {
     });
   }
 
-  private async handleCreate(interaction: ChatInputCommandInteraction) {
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-    const prior = await loadLeaderboardState();
-    const season =
-      interaction.options.getInteger("season") ??
-      prior.season ??
-      DEFAULT_LEADERBOARD_SEASON;
-
-    const data = await fetchLeaderboardData(season);
-    if (!data) {
-      await interaction.editReply({
-        components: [errorContainer("Failed to fetch leaderboard data.")],
-        flags: MessageFlags.IsComponentsV2,
-      });
-      return;
-    }
-
-    const channel = interaction.channel as TextChannel;
-    const emojiMap = await syncLeaderboardEmojis(interaction.client, data.topPlayers);
-
-    try {
-      const message = await channel.send({
-        components: buildLeaderboardComponents(data, emojiMap, season),
-        flags: MessageFlags.IsComponentsV2,
-      });
-
-      await saveLeaderboardState({
-        channelId: channel.id,
-        messageId: message.id,
-        season,
-      });
-
-      await interaction.editReply({
-        components: [
-          primaryContainer(
-            `## Leaderboard Created\nLeaderboard message created in <#${channel.id}> showing season ${season}. It will update every 5 minutes.`,
-          ),
-        ],
-        flags: MessageFlags.IsComponentsV2,
-      });
-    } catch (error) {
-      await interaction.editReply({
-        components: [
-          errorContainer(
-            "Failed to send leaderboard message. Check bot permissions.",
-          ),
-        ],
-        flags: MessageFlags.IsComponentsV2,
-      });
-    }
-  }
-
   private async handleSet(interaction: ChatInputCommandInteraction) {
     const messageId = interaction.options.getString("message_id", true);
     const channel =
@@ -180,33 +121,23 @@ export default class LeaderboardCommand extends SlashCommand {
         return;
       }
 
-      const prior = await loadLeaderboardState();
-      const season =
-        interaction.options.getInteger("season") ??
-        prior.season ??
-        DEFAULT_LEADERBOARD_SEASON;
-
-      await saveLeaderboardState({
-        channelId: channel.id,
-        messageId: message.id,
-        season,
-      });
-
-      // Force an update immediately to ensure it looks right
-
-      const data = await fetchLeaderboardData(season);
-
-      if (data) {
-        await message.edit({
-          components: buildLeaderboardComponents(data, undefined, season),
+      const season = interaction.options.getInteger("season");
+      const components = await fetchLeaderboardComponents(interaction.client, season);
+      if (!components) {
+        await interaction.editReply({
+          components: [errorContainer("Failed to fetch leaderboard data.")],
           flags: MessageFlags.IsComponentsV2,
         });
+        return;
       }
 
+      await message.edit({ components, flags: MessageFlags.IsComponentsV2 });
+      await saveLeaderboardState({ channelId: channel.id, messageId: message.id, season });
+      const target = season == null ? "the current season" : `Season ${season}`;
       await interaction.editReply({
         components: [
           primaryContainer(
-            `## Leaderboard Set\nLeaderboard linked to message ${messageId} in <#${channel.id}> showing season ${season}.`,
+            `## Leaderboard Set\nLeaderboard linked to message ${messageId} in <#${channel.id}> showing ${target}.`,
           ),
         ],
         flags: MessageFlags.IsComponentsV2,
@@ -237,17 +168,14 @@ export default class LeaderboardCommand extends SlashCommand {
       return;
     }
 
-    const season = state.season ?? DEFAULT_LEADERBOARD_SEASON;
-    const data = await fetchLeaderboardData(season);
-    if (!data) {
+    const components = await fetchLeaderboardComponents(interaction.client, state.season);
+    if (!components) {
       await interaction.editReply({
         components: [errorContainer("Failed to fetch leaderboard data.")],
         flags: MessageFlags.IsComponentsV2,
       });
       return;
     }
-
-    const emojiMap = await syncLeaderboardEmojis(interaction.client, data.topPlayers);
 
     try {
       const channel = (await interaction.guild!.channels.fetch(
@@ -258,7 +186,7 @@ export default class LeaderboardCommand extends SlashCommand {
       if (!message) throw new Error("Message not found");
 
       await message.edit({
-        components: buildLeaderboardComponents(data, emojiMap, season),
+        components,
         flags: MessageFlags.IsComponentsV2,
       });
 
@@ -290,7 +218,7 @@ export default class LeaderboardCommand extends SlashCommand {
           .addIntegerOption((opt) =>
             opt
               .setName("season")
-              .setDescription("Season ID to show (default: last used)")
+              .setDescription("Pin a season ID. Leave blank to follow the current season.")
               .setMinValue(1),
           ),
       )
@@ -315,7 +243,7 @@ export default class LeaderboardCommand extends SlashCommand {
           .addIntegerOption((opt) =>
             opt
               .setName("season")
-              .setDescription("Season ID to show (default: last used)")
+              .setDescription("Pin a season ID. Leave blank to follow the current season.")
               .setMinValue(1),
           ),
       )

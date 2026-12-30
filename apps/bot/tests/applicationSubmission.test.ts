@@ -13,7 +13,9 @@ if (process.env.CRABCRAFT_TEST_APPLICATION_SUBMISSION_CHILD !== "1") {
   });
 } else {
   let order: string[] = [];
+  const seasonId = randomUUID();
   const stored = {
+    seasonId,
     type: "full" as const,
     age: randomInt(17, 100),
     joinReason: randomUUID(),
@@ -30,21 +32,22 @@ if (process.env.CRABCRAFT_TEST_APPLICATION_SUBMISSION_CHILD !== "1") {
     order.push("username");
     return resolved as typeof resolved | null;
   });
-  const getLatestApplication = mock(async () => {
+  const getPendingApplication = mock(async () => {
     order.push("load");
-    return { status: "pending" };
+    return { season: seasonId };
   });
   const createApplication = mock(async () => { order.push("persist"); });
-  const updateApplication = mock(async () => { order.push("save-edit"); });
-  mock.module("../src/utils/config.js", () => ({ default: { LOG_CHANNEL_ID: randomUUID() } }));
+  const updateApplication = mock(async () => { order.push("save-edit"); return true; });
+  const guildId = randomUUID();
+  mock.module("../src/utils/config.js", () => ({ default: { LOG_CHANNEL_ID: randomUUID(), GUILD_ID: guildId } }));
+  mock.module("@crabcraft/db/queries/access", () => ({ getDiscordAccess: mock() }));
   mock.module("../src/utils/logger.js", () => ({ default: { error: mock(), warn: mock() } }));
   mock.module("../src/utils/database.js", () => ({ default: { query: mock(async () => []) } }));
   mock.module("../src/utils/appDb.js", () => ({
-    cancelPendingApplications: mock(async () => {}),
-    getCurrentSeason: mock(async () => null),
+    getCurrentSeason: mock(async () => ({ id: seasonId })),
     upsertUser: mock(async () => {}),
     createApplication,
-    getLatestApplication,
+    getPendingApplication,
     updateApplication,
   }));
   mock.module("../src/utils/retryStore.js", () => ({ getRetry, storeRetry }));
@@ -70,7 +73,8 @@ if (process.env.CRABCRAFT_TEST_APPLICATION_SUBMISSION_CHILD !== "1") {
     const submittedMessage = { id: randomUUID() };
     const fetchLog = mock(async () => { order.push("log"); return null; });
     return {
-      customId,
+      customId: customId === "retry-application" ? customId : `${customId}:${seasonId}`,
+      guildId,
       isModalSubmit: () => true,
       isFromMessage: () => true,
       user: { id: randomUUID(), username: randomUUID() },
@@ -159,13 +163,13 @@ if (process.env.CRABCRAFT_TEST_APPLICATION_SUBMISSION_CHILD !== "1") {
     const failure = new Error(`Synthetic expired interaction ${randomUUID()}`);
     input.deferReply.mockRejectedValueOnce(failure);
     getRetry.mockClear();
-    getLatestApplication.mockClear();
+    getPendingApplication.mockClear();
     resolveUsername.mockClear();
     await expect(event.execute(input as never)).rejects.toBe(failure);
     expect(input.message.delete).not.toHaveBeenCalled();
     expect(input.fetchLog).not.toHaveBeenCalled();
     expect(getRetry).not.toHaveBeenCalled();
-    expect(getLatestApplication).not.toHaveBeenCalled();
+    expect(getPendingApplication).not.toHaveBeenCalled();
     expect(resolveUsername).not.toHaveBeenCalled();
   }
 
@@ -216,8 +220,8 @@ if (process.env.CRABCRAFT_TEST_APPLICATION_SUBMISSION_CHILD !== "1") {
 
   const edit = interaction("edit-application");
   const loadStarted = gate<void>();
-  const loadResult = gate<{ status: string }>();
-  getLatestApplication.mockImplementationOnce(async () => {
+  const loadResult = gate<{ season: string }>();
+  getPendingApplication.mockImplementationOnce(async () => {
     order.push("load");
     loadStarted.release();
     return loadResult.promise;
@@ -229,7 +233,7 @@ if (process.env.CRABCRAFT_TEST_APPLICATION_SUBMISSION_CHILD !== "1") {
     expect(edit.deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
     expect(edit.message.edit).not.toHaveBeenCalled();
   } finally {
-    loadResult.release({ status: "pending" });
+    loadResult.release({ season: seasonId });
     await bounded(editing);
   }
   expect(order.slice(-3)).toEqual(["save-edit", "edit-source", "delete-reply"]);

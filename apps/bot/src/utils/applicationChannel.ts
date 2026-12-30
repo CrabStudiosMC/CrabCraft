@@ -4,6 +4,8 @@ import {
   ButtonStyle,
   ChannelType,
   MessageFlags,
+  OverwriteType,
+  type OverwriteResolvable,
   PermissionFlagsBits,
   TextDisplayBuilder,
   type CategoryChannel,
@@ -12,6 +14,7 @@ import {
   type TextChannel,
 } from "discord.js";
 import config from "./config.js";
+import { getModeratorRoleId } from "./discordAccess.js";
 import logger from "./logger.js";
 import * as appDb from "./appDb.js";
 import type { ApplicationChannel } from "./appDb.js";
@@ -106,6 +109,11 @@ async function sendApplicationWelcome(
 export async function createApplicationChannelFor(
   member: GuildMember,
 ): Promise<TextChannel | null> {
+  const moderatorRoleId = await getModeratorRoleId(member.guild.id);
+  if (!moderatorRoleId) {
+    logger.error("Application: moderator role unavailable");
+    return null;
+  }
   const category = await getApplicationCategory(member.guild);
   if (!category) {
     logger.error(
@@ -129,6 +137,11 @@ export async function createApplicationChannelFor(
         .catch(() => null);
     }
   }
+  const audience: OverwriteResolvable[] = [
+    { id: member.id, type: OverwriteType.Member, allow: [PermissionFlagsBits.ViewChannel] },
+    { id: member.guild.id, type: OverwriteType.Role, deny: [PermissionFlagsBits.ViewChannel] },
+    { id: moderatorRoleId, type: OverwriteType.Role, allow: [PermissionFlagsBits.ViewChannel] },
+  ];
   let createdChannel = false;
   try {
     if (!channel) {
@@ -136,26 +149,17 @@ export async function createApplicationChannelFor(
         name: buildApplicationChannelName(member.user.username),
         type: ChannelType.GuildText,
         parent: category.id,
-        permissionOverwrites: [
-          {
-            id: member.user.id,
-            allow: [PermissionFlagsBits.ViewChannel],
-          },
-          {
-            id: member.guild.roles.everyone,
-            deny: [PermissionFlagsBits.ViewChannel],
-          },
-          {
-            id: config.MOD_ROLE_ID,
-            allow: [PermissionFlagsBits.ViewChannel],
-          },
-        ],
+        permissionOverwrites: audience,
       });
       createdChannel = true;
     } else {
-      await channel.permissionOverwrites.create(member.user.id, {
-        ViewChannel: true,
-      });
+      // Reusing a private channel must not keep an earlier moderator role's access.
+      for (const overwrite of channel.permissionOverwrites.cache.values()) {
+        if (audience.some(({ id }) => id === overwrite.id)) continue;
+        if (overwrite.type === OverwriteType.Role && overwrite.allow.has(PermissionFlagsBits.ViewChannel)) continue;
+        audience.push(overwrite);
+      }
+      await channel.permissionOverwrites.set(audience);
     }
   } catch (e) {
     logger.error(

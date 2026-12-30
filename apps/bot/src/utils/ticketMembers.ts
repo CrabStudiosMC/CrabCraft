@@ -8,6 +8,7 @@ import {
 
 import logger from "./logger.js";
 import config from "./config.js";
+import { isCouncilMember, isModerator } from "./discordAccess.js";
 import * as appDb from "./appDb.js";
 import { resolveUsername } from "./mojang.js";
 import { errorContainer, primaryContainer } from "./embeds.js";
@@ -86,7 +87,7 @@ export async function runTicketMemberCommand(
   interaction: ChatInputCommandInteraction,
   action: "add" | "remove",
 ): Promise<void> {
-  if (!interaction.guild || !interaction.channelId) {
+  if (!interaction.guild || interaction.guildId !== config.GUILD_ID || !interaction.channelId) {
     await interaction.reply({
       components: [errorContainer("**Error!** This command can only be used in a server.")],
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
@@ -108,11 +109,7 @@ export async function runTicketMemberCommand(
     return;
   }
 
-  const invokingMember = await interaction.guild.members
-    .fetch(interaction.user.id)
-    .catch(() => null);
-  const isStaff = invokingMember?.roles.cache.has(config.MOD_ROLE_ID)
-    || invokingMember?.roles.cache.has(config.COUNCIL_ROLE_ID);
+  const isStaff = isCouncilMember(interaction) || await isModerator(interaction);
   if (interaction.user.id !== ticket.opener_discord_id && !isStaff) {
     await reply(
       interaction,

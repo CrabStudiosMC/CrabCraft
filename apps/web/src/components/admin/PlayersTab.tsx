@@ -48,7 +48,7 @@ export default function PlayersTab({
               <th className="hidden px-4 py-3 font-medium opacity-60 sm:table-cell">Discord</th>
               <th className="hidden px-4 py-3 font-medium opacity-60 md:table-cell">Joined</th>
               <th className="hidden px-4 py-3 font-medium opacity-60 md:table-cell">Last Login</th>
-              <th className="px-3 py-3 font-medium opacity-60 sm:px-4">Role</th>
+              <th className="px-3 py-3 font-medium opacity-60 sm:px-4">Verification</th>
               <th className="px-3 py-3 font-medium opacity-60 sm:px-4"></th>
             </tr>
           </thead>
@@ -85,25 +85,20 @@ export default function PlayersTab({
                       <input type="hidden" name="discordId" value={player.discord_id} />
                       <select
                         name="role"
+                        aria-label={`Verification for ${player.discord_username}`}
                         defaultValue={player.role}
                         onChange={(e) => e.target.form?.requestSubmit()}
                         className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors cursor-pointer bg-[var(--paper)] border border-[var(--line)] ${
-                          player.role === "admin" ? "text-red-400" :
-                          player.role === "moderator" ? "text-orange-400" :
                           player.role === "verified" ? "text-green-400" :
                           "text-zinc-400"
                         }`}
                       >
                         <option value="unverified">Unverified</option>
                         <option value="verified">Verified</option>
-                        <option value="moderator">Moderator</option>
-                        <option value="admin">Admin</option>
                       </select>
                     </form>
                   ) : (
                     <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${
-                      player.role === "admin" ? "bg-red-500/20 text-red-400" :
-                      player.role === "moderator" ? "bg-orange-500/20 text-orange-400" :
                       player.role === "verified" ? "bg-green-500/20 text-green-400" :
                       "bg-zinc-500/20 text-zinc-400"
                     }`}>

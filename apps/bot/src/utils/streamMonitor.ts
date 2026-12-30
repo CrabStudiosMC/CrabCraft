@@ -1,6 +1,7 @@
 import type { Client, Guild } from "discord.js";
 import logger from "./logger.js";
 import config from "./config.js";
+import { assertAutomatedRole } from "./discordAccess.js";
 import {
   getStreamChannelsByPlatform,
   getVerifiedStreamChannelsByPlatform,
@@ -56,6 +57,7 @@ async function addLiveRole(guild: Guild, discordUserId: string, key: string): Pr
   }
 
   const wasEmpty = userStreams.size === 0;
+  if (wasEmpty) await assertAutomatedRole(guild, config.LIVE_ROLE_ID);
   userStreams.add(key);
 
   if (wasEmpty) {
@@ -71,7 +73,8 @@ async function removeLiveRole(guild: Guild, discordUserId: string, key: string):
   if (!config.LIVE_ROLE_ID) return;
 
   const userStreams = activeStreams.get(discordUserId);
-  if (!userStreams) return;
+  if (!userStreams?.has(key)) return;
+  if (userStreams.size === 1) await assertAutomatedRole(guild, config.LIVE_ROLE_ID);
 
   userStreams.delete(key);
 

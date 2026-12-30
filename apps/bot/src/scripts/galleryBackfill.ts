@@ -13,7 +13,7 @@ function usage(): string {
     "",
     "Options:",
     "  --dry-run          Inspect Discord without uploading or changing the database",
-    "  --season <1-7>     Backfill one season; repeat to select more than one",
+    "  --season <number>  Backfill one season; repeat to select more than one",
     "  --help             Show this help",
   ].join("\n");
 }
@@ -28,31 +28,12 @@ async function main(): Promise<number> {
   const [
     { closeDatabase },
     { default: config },
-    { reconcileGallery },
+    { reconcileGallery, refreshGalleryChannels },
   ] = await Promise.all([
     import("@crabcraft/db/client"),
     import("../utils/config.js"),
     import("../utils/gallerySync.js"),
   ]);
-
-  if (config.GALLERY_CONFIGURATION_ERRORS.length > 0) {
-    throw new Error(
-      `Invalid Gallery configuration: ${config.GALLERY_CONFIGURATION_ERRORS.join(" ")}`,
-    );
-  }
-  if (config.GALLERY_CHANNELS.length === 0) {
-    throw new Error("No gallery channels are configured in apps/bot/config.json.");
-  }
-
-  const configuredSeasons = new Set(
-    config.GALLERY_CHANNELS.map((mapping) => mapping.seasonId),
-  );
-  const unmapped = [...args.seasonIds].filter(
-    (seasonId) => !configuredSeasons.has(seasonId),
-  );
-  if (unmapped.length > 0) {
-    throw new Error(`No gallery channel is configured for Season ${unmapped.join(", ")}.`);
-  }
 
   const client = new Client({
     intents: [
@@ -68,17 +49,28 @@ async function main(): Promise<number> {
   });
 
   try {
+    const channels = await refreshGalleryChannels();
+    if (channels.length === 0) {
+      throw new Error("No gallery channels are linked in Admin → Seasons.");
+    }
+    const configuredSeasons = new Set(channels.map(({ seasonId }) => seasonId));
+    const unmapped = [...args.seasonIds].filter((id) => !configuredSeasons.has(id));
+    if (unmapped.length > 0) {
+      throw new Error(`No gallery channel is linked for Season ${unmapped.join(", ")}.`);
+    }
+
     await client.login(config.DISCORD_BOT_TOKEN);
     await ready;
     if (!client.isReady()) throw new Error("Discord client did not become ready.");
 
-    const selected = args.seasonIds.size > 0 ? args.seasonIds : undefined;
-    const stats = await reconcileGallery(client, {
+    const selected = channels.filter(
+      ({ seasonId }) => args.seasonIds.size === 0 || args.seasonIds.has(seasonId),
+    );
+    const stats = await reconcileGallery(client, selected, {
       dryRun: args.dryRun,
       // This standalone client has no Gateway event handlers to repair the
       // narrow active/archive transition race during its one-off inventory.
       deleteAbsentPosts: false,
-      seasonIds: selected,
       reason: args.dryRun ? "historical backfill dry run" : "historical backfill",
     });
     return stats.failures > 0 ? 1 : 0;

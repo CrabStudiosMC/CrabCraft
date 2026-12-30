@@ -14,6 +14,8 @@ import {
   lt,
 } from "drizzle-orm";
 import { db } from "../client";
+import { compareSeasons } from "@crabcraft/shared/seasons";
+import { getCurrentSeason } from "./seasons";
 import {
   players,
   playerAlts,
@@ -374,8 +376,7 @@ export async function getRandomGalleryImage(): Promise<{
   return image ?? null;
 }
 
-/** Seasons come from all published posts; tags come from the latest season. */
-export async function getGalleryFilterOptions(): Promise<{
+export async function getGalleryFilterOptions(season?: number): Promise<{
   seasons: number[];
   tags: GalleryFilterTag[];
   players: GalleryPlayerFilterOption[];
@@ -424,8 +425,7 @@ export async function getGalleryFilterOptions(): Promise<{
         },
       ),
     );
-  const latestSeason = seasonRows.at(-1)?.season;
-  if (latestSeason === undefined) {
+  if (!seasonRows.length) {
     return { seasons: [], tags: [], players: [] };
   }
 
@@ -443,11 +443,11 @@ export async function getGalleryFilterOptions(): Promise<{
         eq(galleryTags.available, true),
         sql`EXISTS (
           SELECT 1
-          FROM gallery_posts AS latest_season_post
-          WHERE latest_season_post.channel_id = ${galleryTags.channel_id}
-            AND latest_season_post.season_number = ${latestSeason}
-            AND latest_season_post.published = TRUE
-            AND latest_season_post.deleted_at IS NULL
+          FROM gallery_posts AS post
+          WHERE post.channel_id = ${galleryTags.channel_id}
+            ${season === undefined ? sql`` : sql`AND post.season_number = ${season}`}
+            AND post.published = TRUE
+            AND post.deleted_at IS NULL
         )`,
       ),
     )
@@ -619,19 +619,7 @@ export interface SeasonWithPlaytime extends Season {
   play_time_seconds: number;
 }
 
-export async function getSeasons(): Promise<Season[]> {
-  const rows = await db
-    .select()
-    .from(seasonsTable)
-    .orderBy(asc(seasonsTable.id));
-  return rows.map((row) => ({
-    id: row.id,
-    name: row.name,
-    start_date: row.start_date,
-    end_date: row.end_date,
-    is_current: row.is_current,
-  }));
-}
+export { getCurrentSeason, getSeasons } from "./seasons";
 
 export async function getPlayerSeasons(
   uuid: string,
@@ -650,33 +638,8 @@ export async function getPlayerSeasons(
       playerSeasonStats,
       eq(playerSeasonStats.season, seasonsTable.id),
     )
-    .where(eq(playerSeasonStats.minecraft_uuid, uuid))
-    .orderBy(asc(seasonsTable.id));
-  return rows.map((row) => ({
-    id: row.id,
-    name: row.name,
-    start_date: row.start_date,
-    end_date: row.end_date,
-    is_current: row.is_current,
-    play_time_seconds: row.play_time_seconds,
-  }));
-}
-
-export async function getCurrentSeason(): Promise<Season | null> {
-  const rows = await db
-    .select()
-    .from(seasonsTable)
-    .where(eq(seasonsTable.is_current, true))
-    .limit(1);
-  if (rows.length === 0) return null;
-  const row = rows[0];
-  return {
-    id: row.id,
-    name: row.name,
-    start_date: row.start_date,
-    end_date: row.end_date,
-    is_current: true,
-  };
+    .where(eq(playerSeasonStats.minecraft_uuid, uuid));
+  return rows.sort(compareSeasons);
 }
 
 export async function getHomepageStats(): Promise<{
@@ -819,7 +782,7 @@ export async function getUserByIdentifier(
 ): Promise<{
   minecraft_uuid: string;
   minecraft_username: string;
-  role: string;
+  discord_id: string;
   nickname: string | null;
   nickname_raw: string | null;
 } | null> {
@@ -829,7 +792,7 @@ export async function getUserByIdentifier(
     .select({
       minecraft_uuid: players.minecraft_uuid,
       minecraft_username: players.minecraft_username,
-      role: players.role,
+      discord_id: players.discord_id,
       nickname: players.nickname,
       nickname_raw: players.nickname_raw,
     })
@@ -845,7 +808,7 @@ export async function getUserByIdentifier(
   return {
     minecraft_uuid: row.minecraft_uuid,
     minecraft_username: row.minecraft_username,
-    role: row.role,
+    discord_id: row.discord_id,
     nickname: row.nickname,
     nickname_raw: row.nickname_raw,
   };
@@ -947,7 +910,7 @@ export async function getAdminUsers(): Promise<AdminUser[]> {
     discord_username: row.discord_username as string,
     minecraft_username: (row.minecraft_username as string | null) ?? null,
     minecraft_uuid: (row.minecraft_uuid as string | null) ?? null,
-    role: row.role as string,
+    role: row.role === "unverified" ? "unverified" : "verified",
     last_login_at: (row.last_login_at as number | null) ?? null,
     created_at: row.created_at as number,
     joined_season: (row.joined_season as string | null) ?? null,
@@ -1076,41 +1039,9 @@ export async function getAllApplications(filters?: {
   }));
 }
 
-export async function createSeason(data: {
-  id: string;
-  name: string;
-  start_date?: string;
-  end_date?: string;
-}): Promise<void> {
-  await db.insert(seasonsTable).values({
-    id: data.id,
-    name: data.name,
-    start_date: data.start_date ?? null,
-    end_date: data.end_date ?? null,
-  });
-}
-
-export async function updateSeason(
-  id: string,
-  data: { name?: string; start_date?: string; end_date?: string },
-): Promise<void> {
-  await db
-    .update(seasonsTable)
-    .set(data)
-    .where(eq(seasonsTable.id, id));
-}
-
-export async function setCurrentSeason(seasonId: string): Promise<void> {
-  await db.update(seasonsTable).set({ is_current: false });
-  await db
-    .update(seasonsTable)
-    .set({ is_current: true })
-    .where(eq(seasonsTable.id, seasonId));
-}
-
 export async function setPlayerRole(
   discordId: string,
-  role: "unverified" | "verified" | "moderator" | "admin",
+  role: "unverified" | "verified",
 ): Promise<void> {
   await db
     .update(players)

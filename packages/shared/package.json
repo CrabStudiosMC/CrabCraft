@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./seasons": "./src/seasons.ts",
+    "./api": "./src/api.ts",
     "./types": "./src/types.ts",
     "./mojang": "./src/mojang.ts"
   },

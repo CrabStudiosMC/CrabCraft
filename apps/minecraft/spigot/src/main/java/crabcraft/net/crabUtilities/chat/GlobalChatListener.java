@@ -6,16 +6,13 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 
-import java.util.UUID;
-
 /**
  * Captures player chat on servers where global chat is enabled: formats the
  * line, delivers it locally, and syncs it across the network.
  *
  * <p>At {@code HIGHEST}, global chat removes the vanilla viewers without
- * cancelling the event, while local formatting is sanitised. Delivery and
- * public publication are deferred until observation at {@code MONITOR}, after
- * normal moderation handlers have had their final opportunity to cancel.
+ * cancelling the event, while local formatting is sanitised. Global delivery
+ * waits until {@code MONITOR} so moderation handlers can cancel the event.
  */
 public class GlobalChatListener implements Listener {
 
@@ -39,15 +36,9 @@ public class GlobalChatListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onAcceptedChat(AsyncChatEvent event) {
+        if (!service.isEnabled()) return;
         String visibleMessage = PlainTextComponentSerializer.plainText()
                 .serialize(event.message());
-        UUID id = event.getPlayer().getUniqueId();
-
-        if (service.isEnabled()) {
-            service.handleLocalChat(id, visibleMessage);
-            return;
-        }
-
-        service.publishPublicChat(id, event.getPlayer().getName(), visibleMessage);
+        service.handleLocalChat(event.getPlayer().getUniqueId(), visibleMessage);
     }
 }

@@ -11,14 +11,12 @@ export default class MemberJoinedEvent extends Event {
   }
 
   async execute(member: GuildMember) {
-    if (member.user.bot) return;
+    if (member.user.bot || member.guild.id !== config.GUILD_ID) return;
 
-    if (member.guild.id === config.GUILD_ID) {
-      try {
-        await appDb.setPlayerDiscordMembership(member.id, true);
-      } catch (error) {
-        logger.error("Failed to restore returning member's guild status:", error);
-      }
+    try {
+      await appDb.setPlayerDiscordMembership(member.id, true);
+    } catch (error) {
+      logger.error("Failed to restore returning member's guild status:", error);
     }
 
     // Create (or reuse) the applicant's private application channel under the

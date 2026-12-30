@@ -14,6 +14,8 @@ import {
   notInArray,
 } from "drizzle-orm";
 import { db } from "../client";
+import type { GalleryChannelConfig } from "./seasons";
+import { isSeasonNumber, seasonNumber } from "@crabcraft/shared/seasons";
 import {
   players,
   seasons,
@@ -25,6 +27,7 @@ import {
   tickets,
   applicationChannels,
   galleryPosts,
+  seasonGalleryChannels,
   galleryImages,
   galleryReactions,
   galleryTags,
@@ -54,7 +57,7 @@ export interface CreateApplicationData {
   joinReason: string;
   aboutYou: string;
   referralSource?: string;
-  season?: string | null;
+  season: string;
 }
 
 export interface GalleryAppliedTagSyncInput {
@@ -154,12 +157,10 @@ function assertGalleryTimestamp(label: string, value: number): void {
 }
 
 function gallerySeasonNumber(seasonId: string): number {
-  const matches = seasonId.match(/\d+/g);
-  const value = matches ? Number(matches[matches.length - 1]) : Number.NaN;
-  if (!Number.isSafeInteger(value) || value <= 0) {
+  if (!isSeasonNumber(seasonId)) {
     throw new Error(`Invalid gallery season id: ${seasonId}`);
   }
-  return value;
+  return Number(seasonId);
 }
 
 function assertGalleryPositions(
@@ -235,7 +236,12 @@ async function replaceGalleryPostReactionsInTransaction(
 async function lockGalleryChannelSyncState(
   tx: GalleryTransaction,
   channelId: string,
+  expectedSeason?: number,
 ) {
+  // A backfill can outlive the admin's channel selection. Hold the link until commit.
+  const [link] = await tx.select().from(seasonGalleryChannels)
+    .where(eq(seasonGalleryChannels.channel_id, channelId)).for("share");
+  if (!link || (expectedSeason !== undefined && seasonNumber(link.season_id) !== expectedSeason)) return null;
   await tx
     .insert(galleryChannelSyncState)
     .values({ channel_id: channelId })
@@ -449,7 +455,8 @@ export async function upsertGalleryPost(
   assertGalleryReactions(data.reactions);
 
   return db.transaction(async (tx) => {
-    const channelState = await lockGalleryChannelSyncState(tx, data.channelId);
+    const channelState = await lockGalleryChannelSyncState(tx, data.channelId, seasonNumber);
+    if (!channelState) return false;
     // Do not compare tags_revision here. Revisions order operations, not the
     // freshness of independent resources: this post was force-fetched and a
     // newer tag rename must not suppress its message edit.
@@ -661,6 +668,7 @@ export async function replaceGalleryChannelTags(
   assertGalleryPositions("tag", tags);
   return db.transaction(async (tx) => {
     const channelState = await lockGalleryChannelSyncState(tx, channelId);
+    if (!channelState) return false;
     if (
       channelState.tags_revision >= revision ||
       (channelState.deleted_revision !== null &&
@@ -729,12 +737,14 @@ export async function replaceGalleryChannelTags(
 
 export async function markGalleryPostDeleted(
   threadId: string,
+  mapping: GalleryChannelConfig,
   deletedAt: number,
   revision: number,
 ): Promise<boolean> {
   assertGalleryRevision(revision);
   assertGalleryTimestamp("post deletion", deletedAt);
   return db.transaction(async (tx) => {
+    if (!await lockGalleryChannelSyncState(tx, mapping.channelId, gallerySeasonNumber(mapping.seasonId))) return false;
     const accepted = await acceptGalleryPostRevisions(
       tx,
       [threadId],
@@ -763,6 +773,7 @@ export async function markGalleryChannelDeleted(
   assertGalleryTimestamp("channel deletion", deletedAt);
   return db.transaction(async (tx) => {
     const channelState = await lockGalleryChannelSyncState(tx, channelId);
+    if (!channelState) return false;
     if (
       channelState.deleted_revision !== null &&
       channelState.deleted_revision >= revision
@@ -808,6 +819,7 @@ export async function markGalleryChannelDeleted(
  */
 export async function markGalleryPostsDeletedExcept(
   channelId: string,
+  seasonId: string,
   liveThreadIds: string[],
   deletedAt: number,
   revision: number,
@@ -815,7 +827,8 @@ export async function markGalleryPostsDeletedExcept(
   assertGalleryRevision(revision);
   assertGalleryTimestamp("reconciliation", deletedAt);
   return db.transaction(async (tx) => {
-    const channelState = await lockGalleryChannelSyncState(tx, channelId);
+    const channelState = await lockGalleryChannelSyncState(tx, channelId, gallerySeasonNumber(seasonId));
+    if (!channelState) return 0;
     if (
       channelState.deleted_revision !== null &&
       channelState.deleted_revision >= revision
@@ -1104,71 +1117,93 @@ export async function createApplication(
 ): Promise<number> {
   // Applications are unique per (discord_id, season). A re-application for
   // the same season (e.g. after a denial) upserts onto the existing row and
-  // resets it to a fresh pending state. When season is null the unique index
-  // treats the rows as distinct, so this simply inserts a new row.
+  // resets it to a fresh pending state.
   const now = Math.floor(Date.now() / 1000);
-  const [row] = await db
-    .insert(applications)
-    .values({
-      discord_id: data.discordId,
-      discord_username: data.discordUsername,
-      minecraft_username: data.minecraftUsername,
-      minecraft_uuid: data.minecraftUuid ?? null,
-      age: data.age,
-      age_met: data.ageMet,
-      voice_chat: false,
-      join_reason: data.joinReason,
-      about_you: data.aboutYou,
-      referral_source: data.referralSource ?? null,
-      season: data.season ?? null,
-    })
-    .onConflictDoUpdate({
-      target: [applications.discord_id, applications.season],
-      set: {
-        discord_username: sql`excluded.discord_username`,
-        minecraft_username: sql`excluded.minecraft_username`,
-        minecraft_uuid: sql`excluded.minecraft_uuid`,
-        age: sql`excluded.age`,
-        age_met: sql`excluded.age_met`,
+  return db.transaction(async (tx) => {
+    // Hold the selected season through the upsert in case an admin activates another one.
+    const [season] = await tx.select({ id: seasons.id }).from(seasons)
+      .where(and(eq(seasons.id, data.season), eq(seasons.is_current, true)))
+      .for("share");
+    if (!season) throw new Error("The application season is no longer active.");
+
+    const [row] = await tx
+      .insert(applications)
+      .values({
+        discord_id: data.discordId,
+        discord_username: data.discordUsername,
+        minecraft_username: data.minecraftUsername,
+        minecraft_uuid: data.minecraftUuid ?? null,
+        age: data.age,
+        age_met: data.ageMet,
         voice_chat: false,
-        join_reason: sql`excluded.join_reason`,
-        about_you: sql`excluded.about_you`,
-        referral_source: sql`excluded.referral_source`,
-        status: "pending",
-        policy_agreed: false,
-        denial_reason: null,
-        resolved_at: null,
-        resolved_by_discord_id: null,
-        applied_at: now,
-      },
-    })
-    .returning({ id: applications.id });
-  return row.id;
+        join_reason: data.joinReason,
+        about_you: data.aboutYou,
+        referral_source: data.referralSource ?? null,
+        season: data.season,
+      })
+      .onConflictDoUpdate({
+        target: [applications.discord_id, applications.season],
+        set: {
+          discord_username: sql`excluded.discord_username`,
+          minecraft_username: sql`excluded.minecraft_username`,
+          minecraft_uuid: sql`excluded.minecraft_uuid`,
+          age: sql`excluded.age`,
+          age_met: sql`excluded.age_met`,
+          voice_chat: false,
+          join_reason: sql`excluded.join_reason`,
+          about_you: sql`excluded.about_you`,
+          referral_source: sql`excluded.referral_source`,
+          status: "pending",
+          policy_agreed: false,
+          denial_reason: null,
+          resolved_at: null,
+          resolved_by_discord_id: null,
+          applied_at: now,
+        },
+      })
+      .returning({ id: applications.id });
+    return row.id;
+  });
+}
+
+// Recheck the active season in each write. A Discord button or modal can
+// outlive the season in which it was posted.
+function pendingApplication(discordId: string, seasonId?: string) {
+  return and(
+    eq(applications.discord_id, discordId),
+    eq(applications.status, "pending"),
+    seasonId === undefined ? undefined : eq(applications.season, seasonId),
+    inArray(applications.season, db.select({ id: seasons.id }).from(seasons).where(eq(seasons.is_current, true))),
+  );
+}
+
+/** Unversioned Discord buttons only belong to applications predating the first rollover. */
+export async function getLegacyApplicationSeason(channelId: string, messageTimestamp: number) {
+  const [row] = await db.select({ season: seasons.id })
+    .from(applicationChannels)
+    .innerJoin(applications, eq(applications.discord_id, applicationChannels.applicant_id))
+    .innerJoin(seasons, eq(seasons.id, applications.season))
+    .where(and(
+      eq(applicationChannels.channel_id, channelId),
+      eq(seasons.is_current, true),
+      isNull(seasons.activated_at),
+      eq(applications.status, "pending"),
+      lte(applications.applied_at, Math.floor(messageTimestamp / 1000)),
+    ));
+  return row?.season;
 }
 
 export async function setPolicyAgreed(
   discordId: string,
   agreed: boolean,
-): Promise<void> {
-  // Find the latest pending application for this user, then update it
-  const [latest] = await db
-    .select({ id: applications.id })
-    .from(applications)
-    .where(
-      and(
-        eq(applications.discord_id, discordId),
-        eq(applications.status, "pending"),
-      ),
-    )
-    .orderBy(desc(applications.applied_at))
-    .limit(1);
-
-  if (latest) {
-    await db
-      .update(applications)
-      .set({ policy_agreed: agreed })
-      .where(eq(applications.id, latest.id));
-  }
+  seasonId: string,
+): Promise<boolean> {
+  const updated = await db
+    .update(applications)
+    .set({ policy_agreed: agreed })
+    .where(pendingApplication(discordId, seasonId))
+    .returning({ id: applications.id });
+  return updated.length > 0;
 }
 
 export async function hasPendingApplication(
@@ -1177,12 +1212,7 @@ export async function hasPendingApplication(
   const rows = await db
     .select({ id: applications.id })
     .from(applications)
-    .where(
-      and(
-        eq(applications.discord_id, discordId),
-        eq(applications.status, "pending"),
-      ),
-    )
+    .where(pendingApplication(discordId))
     .limit(1);
   return rows.length > 0;
 }
@@ -1195,6 +1225,8 @@ export async function hasPendingApplication(
 export async function acceptApplication(
   discordId: string,
   resolvedBy: string,
+  seasonId: string,
+  minecraftUsername: string,
 ): Promise<boolean> {
   const now = Math.floor(Date.now() / 1000);
   const updated = await db
@@ -1206,8 +1238,9 @@ export async function acceptApplication(
     })
     .where(
       and(
-        eq(applications.discord_id, discordId),
-        eq(applications.status, "pending"),
+        pendingApplication(discordId, seasonId),
+        eq(applications.minecraft_username, minecraftUsername),
+        eq(applications.policy_agreed, true),
       ),
     )
     .returning({ id: applications.id });
@@ -1220,7 +1253,7 @@ export async function acceptApplication(
  * insert — fails, so a moderator can simply retry.
  */
 export async function revertApplicationToPending(
-  discordId: string,
+  applicationId: number,
 ): Promise<void> {
   await db
     .update(applications)
@@ -1231,7 +1264,7 @@ export async function revertApplicationToPending(
     })
     .where(
       and(
-        eq(applications.discord_id, discordId),
+        eq(applications.id, applicationId),
         eq(applications.status, "accepted"),
       ),
     );
@@ -1246,20 +1279,16 @@ export async function cancelPendingApplications(
       status: "cancelled",
       resolved_at: Math.floor(Date.now() / 1000),
     })
-    .where(
-      and(
-        eq(applications.discord_id, discordId),
-        eq(applications.status, "pending"),
-      ),
-    );
+    .where(pendingApplication(discordId));
 }
 
 export async function denyApplication(
   discordId: string,
   reason: string,
   resolvedBy: string,
-): Promise<void> {
-  await db
+  seasonId: string,
+) {
+  const [denied] = await db
     .update(applications)
     .set({
       status: "denied",
@@ -1267,26 +1296,23 @@ export async function denyApplication(
       resolved_at: Math.floor(Date.now() / 1000),
       resolved_by_discord_id: resolvedBy,
     })
-    .where(
-      and(
-        eq(applications.discord_id, discordId),
-        eq(applications.status, "pending"),
-      ),
-    );
+    .where(pendingApplication(discordId, seasonId))
+    .returning({ minecraftUsername: applications.minecraft_username });
+  return denied ?? null;
 }
 
-export async function getLatestApplication(discordId: string) {
+export async function getPendingApplication(discordId: string, seasonId: string) {
   const rows = await db
     .select()
     .from(applications)
-    .where(eq(applications.discord_id, discordId))
-    .orderBy(desc(applications.applied_at))
+    .where(pendingApplication(discordId, seasonId))
     .limit(1);
   return rows[0] ?? null;
 }
 
 export async function updateApplication(
   discordId: string,
+  seasonId: string,
   data: {
     minecraftUsername: string;
     minecraftUuid: string;
@@ -1296,8 +1322,8 @@ export async function updateApplication(
     aboutYou: string;
     referralSource?: string;
   },
-): Promise<void> {
-  await db
+): Promise<boolean> {
+  const updated = await db
     .update(applications)
     .set({
       minecraft_username: data.minecraftUsername,
@@ -1309,12 +1335,9 @@ export async function updateApplication(
       about_you: data.aboutYou,
       referral_source: data.referralSource ?? null,
     })
-    .where(
-      and(
-        eq(applications.discord_id, discordId),
-        eq(applications.status, "pending"),
-      ),
-    );
+    .where(pendingApplication(discordId, seasonId))
+    .returning({ id: applications.id });
+  return updated.length > 0;
 }
 
 // ── Stream channels ────────────────────────────────────────────
@@ -2200,15 +2223,7 @@ export async function getPlayerByMinecraftUuid(
   return row as PlayerIdentity;
 }
 
-/** The currently active season, or null if none is flagged current. */
-export async function getCurrentSeason(): Promise<{ id: string; name: string } | null> {
-  const [row] = await db
-    .select({ id: seasons.id, name: seasons.name })
-    .from(seasons)
-    .where(eq(seasons.is_current, true))
-    .limit(1);
-  return row ?? null;
-}
+export { getCurrentSeason } from "./seasons";
 
 /**
  * Search linked players by Minecraft username substring (case-insensitive) for

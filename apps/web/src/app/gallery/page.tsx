@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { isSeasonNumber } from "@crabcraft/shared/seasons";
 import {
   getGalleryFilterOptions,
   getGalleryPosts,
@@ -32,7 +33,7 @@ function parsePage(value: string | undefined) {
 }
 
 function parseSeason(value: string | undefined) {
-  if (!value || !/^\d{1,2}$/.test(value)) return null;
+  if (!value || !isSeasonNumber(value)) return null;
   return Number(value);
 }
 
@@ -78,7 +79,7 @@ export default async function GalleryPage({ searchParams }: GalleryPageProps) {
   const requestedPage = parsePage(firstValue(params.page));
 
   const [filters, result] = await Promise.all([
-    getGalleryFilterOptions(),
+    getGalleryFilterOptions(requestedSeason ?? undefined),
     getGalleryPosts({
       season: requestedSeason ?? undefined,
       tag: requestedTag ?? undefined,

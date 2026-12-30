@@ -4,12 +4,19 @@ import {
   ButtonStyle,
   ActionRowBuilder,
   escapeMarkdown,
+  MessageFlags,
+  type ChatInputCommandInteraction,
+  type Client,
+  type NewsChannel,
+  type TextChannel,
 } from "discord.js";
+import { resolveSeason } from "@crabcraft/db/queries/seasons";
 import logger from "./logger.js";
+import { CRABCRAFT_API_URL } from "./api.js";
+import { errorContainer, primaryContainer } from "./embeds.js";
+import { saveLeaderboardState } from "./leaderboardState.js";
+import { syncLeaderboardEmojis } from "./playerEmoji.js";
 import rankEmojis from "../data/rankEmojis.json" with { type: "json" };
-
-/** Used when no season was given and none is stored in the leaderboard state. */
-export const DEFAULT_LEADERBOARD_SEASON = 6;
 
 export interface PlayerStats {
   uuid: string;
@@ -27,13 +34,19 @@ export interface LeaderboardData {
   playerCount: number;
 }
 
-export async function fetchLeaderboardData(
-  season: number,
+async function fetchLeaderboardData(
+  season?: number | null,
 ): Promise<LeaderboardData | null> {
   try {
-    const response = await fetch(
-      `https://api.crabcraft.net/awards/crowns?limit=100&season=${season}`,
-    );
+    // Omitting the season lets Velocity resolve the current season on every refresh.
+    const url = new URL(`${CRABCRAFT_API_URL}/awards/crowns`);
+    url.searchParams.set("limit", "100");
+    if (season != null) {
+      const pinned = await resolveSeason(String(season));
+      if (!pinned) throw new Error(`Unknown season ${season}`);
+      url.searchParams.set("season", pinned.id);
+    }
+    const response = await fetch(url);
     if (!response.ok) {
       throw new Error(`Failed to fetch leaderboard: ${response.statusText}`);
     }
@@ -73,12 +86,14 @@ export async function fetchLeaderboardData(
   }
 }
 
-
-export function buildLeaderboardComponents(
-  data: LeaderboardData,
-  emojis?: Map<string, string>,
-  season: number = DEFAULT_LEADERBOARD_SEASON,
+export async function fetchLeaderboardComponents(
+  client: Client,
+  season?: number | null,
 ) {
+  const data = await fetchLeaderboardData(season);
+  if (!data) return null;
+  const emojis = await syncLeaderboardEmojis(client, data.topPlayers);
+
   const headerContainer = new ContainerBuilder().addTextDisplayComponents(
     (td) => td.setContent("# 🏆 CrabCraft Hall of Fame"),
     (td) => td.setContent("-# Top 10 players based on total awards earned"),
@@ -90,7 +105,7 @@ export function buildLeaderboardComponents(
         const rankNum = `${i + 1}`;
         const rankId = (rankEmojis as Record<string, string>)[rankNum];
         const rankStr = rankId ? `<:rank_${rankNum}:${rankId}>` : `**${rankNum}.**`;
-        const head = emojis?.get(p.uuid);
+        const head = emojis.get(p.uuid);
         const headStr = head ? ` ${head}` : "";
         const name = escapeMarkdown(p.name, { maskedLink: true }).replace(/@/g, "@\u200b");
         return `${rankStr}${headStr} **${name}** - ${p.total.toLocaleString()} points (<:1st:1397647414982086829> ${p.gold}, <:2nd:1397647416681042011> ${p.silver}, <:3rd:1397647418492850226> ${p.bronze})`;
@@ -111,7 +126,7 @@ export function buildLeaderboardComponents(
   const viewStatsButton = new ButtonBuilder()
     .setLabel("View Full Stats")
     .setStyle(ButtonStyle.Link)
-    .setURL(`https://www.crabcraft.net/leaderboard?season=${season}`);
+    .setURL(`https://www.crabcraft.net/leaderboard${season == null ? "" : `?season=${season}`}`);
 
   const statsContainer = new ContainerBuilder().addTextDisplayComponents((td) =>
     td.setContent(statsText),
@@ -122,4 +137,36 @@ export function buildLeaderboardComponents(
   );
 
   return [headerContainer, rankingsContainer, statsContainer, viewStatsRow];
+}
+
+/** Both /admin send and /leaderboard create register a single auto-updating message. */
+export async function postLeaderboard(
+  interaction: ChatInputCommandInteraction,
+  channel: TextChannel | NewsChannel,
+) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const season = interaction.options.getInteger("season");
+  const components = await fetchLeaderboardComponents(interaction.client, season);
+  if (!components) {
+    await interaction.editReply({
+      components: [errorContainer("Failed to fetch leaderboard data.")],
+      flags: MessageFlags.IsComponentsV2,
+    });
+    return;
+  }
+
+  try {
+    const message = await channel.send({ components, flags: MessageFlags.IsComponentsV2 });
+    await saveLeaderboardState({ channelId: channel.id, messageId: message.id, season });
+    const target = season == null ? "the current season" : `Season ${season}`;
+    await interaction.editReply({
+      components: [primaryContainer(`Leaderboard posted in <#${channel.id}> for ${target}. It updates every 5 minutes.`)],
+      flags: MessageFlags.IsComponentsV2,
+    });
+  } catch {
+    await interaction.editReply({
+      components: [errorContainer("Failed to send the leaderboard message. Check bot permissions.")],
+      flags: MessageFlags.IsComponentsV2,
+    });
+  }
 }

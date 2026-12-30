@@ -3,6 +3,7 @@ package crabcraft.net.crabUtilities.velocity.awards;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.zaxxer.hikari.HikariDataSource;
+import crabcraft.net.crabUtilities.velocity.db.CurrentSeason;
 import org.slf4j.Logger;
 
 import java.sql.Connection;
@@ -20,25 +21,8 @@ public final class StatsQueryService {
         this.logger = logger;
     }
 
-    public String getCurrentSeason() {
-        try (Connection conn = dataSource.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(
-                 "SELECT id FROM seasons WHERE is_current = true LIMIT 1");
-             ResultSet rs = stmt.executeQuery()) {
-            return rs.next() ? rs.getString("id") : null;
-        } catch (SQLException e) {
-            logger.error("Failed to resolve current season", e);
-            return null;
-        }
-    }
-
-    public String resolveSeason(String seasonParam) {
-        if (seasonParam != null && !seasonParam.isEmpty()) return seasonParam;
-        return getCurrentSeason();
-    }
-
     public JsonObject getPlayerStats(String uuid, String seasonParam) {
-        String season = resolveSeason(seasonParam);
+        String season = CurrentSeason.forQuery(dataSource, logger, seasonParam);
         if (season == null) return null;
 
         try (Connection conn = dataSource.getConnection()) {

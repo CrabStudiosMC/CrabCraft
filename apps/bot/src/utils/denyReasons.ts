@@ -70,17 +70,14 @@ export const DENY_REASON_CUSTOM_ID = "deny_reason";
 export const DEFAULT_DENY_REASON = "No reason provided";
 
 /**
- * Build the deny-application modal. The applicant's Minecraft username (when
- * known) rides along on the modal custom id so it survives the round-trip.
+ * Keep the season on the modal so the decision applies to the reviewed application.
  *
  * The modal leads with a dropdown of preset reasons; if none fit, the
  * moderator can type a custom reason in the text box below. Both are optional.
  */
-export function buildDenyModal(minecraftUsername: string): ModalBuilder {
+export function buildDenyModal(seasonId: string): ModalBuilder {
   const modal = new ModalBuilder()
-    .setCustomId(
-      minecraftUsername ? `deny_modal:${minecraftUsername}` : "deny_modal",
-    )
+    .setCustomId(`deny_modal:season:${seasonId}`)
     .setTitle("Deny Application");
 
   const presetSelect = new StringSelectMenuBuilder()

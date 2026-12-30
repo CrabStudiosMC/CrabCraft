@@ -4,10 +4,10 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import config from "@/data/site-config.json";
 import CopyIPCard from "@/components/CopyIPCard";
-import LiveChatSnippet from "@/components/LiveChatSnippet";
 import PixelIcon from "@/components/PixelIcon";
 import Squircle from "@/components/Squircle";
 import { getCurrentSeasonWhitelistedPlayerCount } from "@/lib/discord";
+import { getOnlinePlayers, leaderboardApiUrl } from "@/lib/leaderboardApi";
 import { getHomepageStats } from "@/lib/queries";
 import { getRandomGalleryImage } from "@crabcraft/db/queries/web";
 import { galleryMediaUrl } from "@/data/gallery-media";
@@ -26,17 +26,9 @@ export const metadata: Metadata = {
 };
 
 export default async function HomePage() {
-  const chatStreamUrl = process.env.CHAT_STREAM_URL?.trim();
   let topPlayers: { uuid: string; name: string; points: number }[] = [];
   let seasonCount = 0;
   let whitelistedPlayers = 0;
-  let onlinePlayers = 0;
-  let onlinePlayerList: {
-    name: string;
-    uuid: string;
-    nickname?: string;
-    nickname_raw?: string;
-  }[] = [];
 
   const homepageStatsPromise = getHomepageStats().catch(() => ({
     seasonCount: 0,
@@ -48,11 +40,8 @@ export default async function HomePage() {
         return null;
       })
     : Promise.resolve(null);
-  const playersPromise = fetch("https://api.crabcraft.net/players", {
-    signal: AbortSignal.timeout(5000),
-    cache: "no-store",
-  }).catch(() => null);
-  const crownsPromise = fetch("https://api.crabcraft.net/awards/crowns?limit=5", {
+  const playersPromise = getOnlinePlayers().catch(() => ({ count: 0, players: [] }));
+  const crownsPromise = fetch(leaderboardApiUrl("/awards/crowns?limit=5"), {
     signal: AbortSignal.timeout(5000),
     next: { revalidate: 30 },
   }).catch(() => null);
@@ -61,7 +50,7 @@ export default async function HomePage() {
   const [
     homepageStats,
     currentSeasonPlayerCount,
-    playersRes,
+    online,
     crownsRes,
     galleryImage,
   ] =
@@ -89,21 +78,6 @@ export default async function HomePage() {
         points: p.crown_score,
       }));
     } catch {}
-  }
-
-  if (playersRes?.ok) {
-    try {
-      const data = await playersRes.json();
-      onlinePlayers = data.count ?? 0;
-      onlinePlayerList = (data.players || []).map((p: any) => ({
-        name: p.username,
-        uuid: p.uuid,
-        nickname: p.nickname,
-        nickname_raw: p.nickname_raw,
-      }));
-    } catch (e) {
-      console.error("Failed to fetch player list:", e);
-    }
   }
 
   return (
@@ -270,8 +244,8 @@ export default async function HomePage() {
             </div>
 
             <CopyIPCard
-              onlinePlayers={onlinePlayers}
-              onlinePlayerList={onlinePlayerList}
+              onlinePlayers={online.count}
+              onlinePlayerList={online.players}
             />
           </div>
         </div>
@@ -303,7 +277,7 @@ export default async function HomePage() {
                   Explore the Gallery
                 </h2>
                 <p className="mt-3 max-w-xl text-sm leading-relaxed text-white/85 sm:text-base">
-                  Seven seasons of builds, adventures and favourite moments,
+                  Builds, adventures and favourite moments from across the seasons,
                   shared by the players who made them.
                 </p>
                 <span className="mt-6 inline-flex items-center gap-2 text-sm font-bold text-white transition-colors group-hover:text-orange-400">
@@ -318,8 +292,6 @@ export default async function HomePage() {
           </Link>
         </div>
       </section>
-
-      {chatStreamUrl ? <LiveChatSnippet streamUrl={chatStreamUrl} /> : null}
 
       <section className="mt-16 pb-8 relative">
         <div className="container mx-auto px-4">

@@ -40,9 +40,12 @@ const createTicket = mock(async () => ticket);
 const deleteTicketRow = mock(async () => {});
 const listOpenTicketsForUser = mock(async () => [ticket]);
 
+mock.module("@crabcraft/db/queries/access", () => ({
+  getDiscordAccess: async () => ({ moderator_role_id: "mod" }),
+}));
 mock.module("../src/utils/config.js", () => ({
   default: {
-    MOD_ROLE_ID: "mod",
+    GUILD_ID: "everyone",
     COUNCIL_ROLE_ID: "council",
     TICKET_CATEGORY_ID: "ticket-category",
     DISCORD_DATABASE_URL: "unused",
@@ -121,6 +124,7 @@ function interaction(customId: string, components: Array<{ type: number }> = [])
     { id: "mod", type: OverwriteType.Role, allow: ticketAccess },
   ]);
   return {
+    guildId: guild.id,
     isButton: () => true,
     customId,
     channelId: "chan-2",
@@ -943,12 +947,9 @@ describe("ticket opening controls", () => {
       channels: { fetch: mock(async () => null) },
     };
     interaction.deferReply = mock(async () => {});
+    interaction.member = { roles };
     interaction.guild.members = {
-      fetch: mock(async (id: string) =>
-        id === "creator"
-          ? { roles: { cache: { has: (role: string) => roles.includes(role) } } }
-          : { user: { tag: "Target", username: "Target" } },
-      ),
+      fetch: mock(async () => ({ user: { tag: "Target", username: "Target" } })),
     };
     listOpenTicketsForUser.mockResolvedValueOnce([]);
 
@@ -977,11 +978,7 @@ describe("ticket opening controls", () => {
       getUser: () => ({ id: "target" }),
     };
     interaction.reply = mock(async () => {});
-    interaction.guild.members = {
-      fetch: mock(async () => ({
-        roles: { cache: { has: (role: string) => roles.includes(role) } },
-      })),
-    };
+    interaction.member = { roles };
 
     await new NewTicketCommand().execute(interaction as any);
 
@@ -1027,7 +1024,7 @@ describe("ticket opening controls", () => {
     };
     const interaction = {
       user: { id: "opener", username: "Steve" },
-      guildId: "guild",
+      guildId: "everyone",
       guild: {
         roles: { everyone: { id: "everyone" } },
         channels: {

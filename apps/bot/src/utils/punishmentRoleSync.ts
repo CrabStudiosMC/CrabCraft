@@ -1,6 +1,7 @@
 import type { Client } from "discord.js";
 import * as appDb from "./appDb.js";
 import config from "./config.js";
+import { assertAutomatedRole } from "./discordAccess.js";
 import { PUNISHMENT_ROLE_SYNC_INTERVAL_MS } from "./constants.js";
 import logger from "./logger.js";
 import {
@@ -61,6 +62,7 @@ export function startPunishmentRoleSync(client: Client, rosterLoaded: boolean): 
     }
 
     const plan = planPunishmentRoleChanges(accounts, punished, uuidKeys ? affectedHolders : holders);
+    if (plan.add.length || plan.remove.length) await assertAutomatedRole(guild, roleId);
     for (const action of ["add", "remove"] as const) {
       for (const id of plan[action]) {
         const member = guild.members.cache.get(id);

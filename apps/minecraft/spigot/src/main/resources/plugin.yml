@@ -53,9 +53,6 @@ commands:
     description: Toggle your cosmetic AFK status.
     usage: /afk
     permission: crabutilities.afk
-  halloween:
-    description: Show the Halloween tasks and your progress.
-    usage: /halloween
   crabutilities:
     description: CrabUtilities admin commands.
     usage: /crabutilities <reload|update|viewdistance>

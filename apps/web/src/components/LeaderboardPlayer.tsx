@@ -25,9 +25,10 @@ export function LeaderboardPlayerLink({ player, className, children }: {
   return <Link href={`/stats/${player.uuid}`} className={className}>{children}</Link>;
 }
 
-export function LeaderboardPlayerAvatar({ player, size, className = "", imgClassName = "rounded" }: {
+export function LeaderboardPlayerAvatar({ player, size, loading, className = "", imgClassName = "rounded" }: {
   player: LeaderboardIdentity;
   size: number;
+  loading?: "eager" | "lazy";
   className?: string;
   imgClassName?: string;
 }) {
@@ -40,5 +41,5 @@ export function LeaderboardPlayerAvatar({ player, size, className = "", imgClass
       </span>
     );
   }
-  return <PixelIcon src={`https://api.crabstudios.net/v1/renders/${player.uuid}/avatar?size=100`} alt={leaderboardPlayerName(player)} size={size} className={className} imgClassName={imgClassName} />;
+  return <PixelIcon src={`https://api.crabstudios.net/v1/renders/${player.uuid}/avatar?size=100`} alt={leaderboardPlayerName(player)} size={size} loading={loading} className={className} imgClassName={imgClassName} />;
 }

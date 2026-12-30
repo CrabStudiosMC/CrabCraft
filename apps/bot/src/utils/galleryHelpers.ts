@@ -1,4 +1,4 @@
-import type { GalleryChannelConfig } from "./config.js";
+import type { GalleryChannelConfig } from "@crabcraft/db/queries/seasons";
 import type { GalleryTagSyncInput } from "./galleryTypes.js";
 
 export function findGalleryChannelConfig(

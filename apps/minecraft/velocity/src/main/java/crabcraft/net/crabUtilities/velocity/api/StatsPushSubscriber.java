@@ -10,6 +10,7 @@ import crabcraft.net.crabUtilities.velocity.awards.AwardDbWriter;
 import crabcraft.net.crabUtilities.velocity.advancements.AdvancementDbWriter;
 import crabcraft.net.crabUtilities.velocity.awards.AwardEvaluator;
 import crabcraft.net.crabUtilities.velocity.db.ComputedStats;
+import crabcraft.net.crabUtilities.velocity.db.CurrentSeason;
 import crabcraft.net.crabUtilities.velocity.db.StatsParser;
 import org.slf4j.Logger;
 import redis.clients.jedis.Jedis;
@@ -40,7 +41,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * <p>Envelope shape (published by the Spigot {@code StatsPushTask}):
  * <pre>{
- *   "season":"6",
+ *   "scanStartedAt":&lt;epoch milliseconds&gt;,
  *   "uuid":"&lt;uuid&gt;",
  *   "stats":&lt;raw stats object&gt;,
  *   "custom":{"xp_level":42}
@@ -159,26 +160,25 @@ public class StatsPushSubscriber {
             return;
         }
 
-        // Season comes from the Spigot server's config via the envelope.
-        // Fall back to DB current season for backwards compat with older Spigot plugins.
-        String season = envelope.has("season") && envelope.get("season").isJsonPrimitive()
-                ? envelope.get("season").getAsString() : null;
-        if (season == null || season.isBlank()) {
-            if (plugin.getAwardQueryService() != null) {
-                season = plugin.getAwardQueryService().getCurrentSeason();
-            }
-        }
-        if (season == null || season.isBlank()) {
-            logger.warn("Skipping stats-push for uuid={}: no season in envelope and no current season in DB", uuid);
+        // Resolve once, so stats, awards and advancements always use the same season.
+        var pgWriter = plugin.getPgWriter();
+        if (pgWriter == null) return;
+        CurrentSeason current = CurrentSeason.load(pgWriter.getDataSource(), logger);
+        if (current == null) {
+            logger.warn("Skipping stats-push for uuid={}: no current season", uuid);
             return;
         }
+        Long scanStartedAt = envelope.has("scanStartedAt") ? envelope.get("scanStartedAt").getAsLong() : null;
+        if (!current.acceptsScan(scanStartedAt)) {
+            logger.warn("Skipping stats-push for uuid={}: scan predates the current season or lacks a timestamp", uuid);
+            return;
+        }
+        String season = current.id();
 
         // Legacy wide-row stats (unchanged schema).
         try {
             ComputedStats computed = StatsParser.parse(stats);
-            if (plugin.getPgWriter() != null) {
-                plugin.getPgWriter().writePlayerSeasonStats(uuid, season, computed);
-            }
+            pgWriter.writePlayerSeasonStats(uuid, season, computed);
         } catch (Exception e) {
             logger.warn("Failed to write player_season_stats for uuid={}", uuid, e);
         }

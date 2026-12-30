@@ -6,6 +6,7 @@ const exploreLinks = [
   { name: "Gallery", url: "/gallery" },
   { name: "Leaderboard", url: "/leaderboard" },
   { name: "Advancements", url: "/leaderboard/advancements" },
+  { name: "Head Hunters", url: "/leaderboard/headhunters" },
   { name: "Awards", url: "/awards" },
   { name: "Wrapped", url: "/wrapped" },
   { name: "Search players", url: "/search" },

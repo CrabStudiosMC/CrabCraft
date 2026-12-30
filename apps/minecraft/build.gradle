@@ -4,7 +4,7 @@ plugins {
     id 'xyz.jpenilla.run-paper' version '3.0.2' apply false
 }
 
-// The bundle override must also select matching descriptors for the two test servers.
+// The bundle override must also select a matching descriptor for the Bingo test server.
 ext.paperBundleVersion = providers.gradleProperty('paperBundle').get()
 def (release, number) = paperBundleVersion.split(/\.build\.|-/, 3)
 ext.paperMinecraftVersion = release

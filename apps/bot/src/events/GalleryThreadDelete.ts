@@ -1,10 +1,7 @@
 import type { AnyThreadChannel } from "discord.js";
 import Event from "../structures/Event.js";
 import logger from "../utils/logger.js";
-import {
-  isConfiguredGalleryThread,
-  queueGalleryPostDeletion,
-} from "../utils/gallerySync.js";
+import { queueGalleryPostDeletion } from "../utils/gallerySync.js";
 
 export default class GalleryThreadDeleteEvent extends Event {
   constructor() {
@@ -12,9 +9,8 @@ export default class GalleryThreadDeleteEvent extends Event {
   }
 
   async execute(thread: AnyThreadChannel) {
-    if (!isConfiguredGalleryThread(thread)) return;
     try {
-      await queueGalleryPostDeletion(thread.id);
+      await queueGalleryPostDeletion(thread);
     } catch (error) {
       logger.error(
         `[gallery] Failed to unpublish deleted thread ${thread.id}: ${String(error)}`,

@@ -12,9 +12,9 @@ backend-name: auto
 metrics:
   enabled: false
 
-# Leave the season blank to disable stats, awards and advancement sync.
-season: ""
 stats-push:
+  # Enable only on the world with the current season's player saves.
+  enabled: false
   interval-minutes: 5
 
 # Plugin updates
