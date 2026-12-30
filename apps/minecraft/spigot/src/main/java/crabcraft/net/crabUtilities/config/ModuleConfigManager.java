@@ -27,8 +27,8 @@ public final class ModuleConfigManager {
                     "integrations",
                     "integrations.yml",
                     List.of("mod-protocols", "bluemap")),
-            new ModuleSpec("events", "events.yml", List.of("bingo", "halloween")),
-            new ModuleSpec("chat", "chat.yml", List.of("global-chat", "public-chat")),
+            new ModuleSpec("events", "events.yml", List.of("bingo")),
+            new ModuleSpec("chat", "chat.yml", List.of("global-chat")),
             new ModuleSpec("voicechat", "voicechat.yml", List.of("voicechat")),
             new ModuleSpec("media", "media.yml", List.of("media")),
             new ModuleSpec(
@@ -164,6 +164,9 @@ public final class ModuleConfigManager {
                 // Before metrics.enabled, a non-empty server name opted the backend in.
                 if (key.equals("metrics.enabled") && target.contains("metrics.server", true)) {
                     target.set(key, !target.getString("metrics.server", "").isBlank());
+                } else if (key.equals("stats-push.enabled") && target.contains("season", true)) {
+                    // Preserve the old opt-in. Velocity now chooses the season.
+                    target.set(key, !target.getString("season", "").isBlank());
                 } else {
                     target.set(key, defaults.get(key));
                 }

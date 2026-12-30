@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { getGallerySitemapEntries } from "@crabcraft/db/queries/web";
+import { leaderboardApiUrl } from "@/lib/leaderboardApi";
 import { searchUsers } from "@/lib/queries";
 
 export const revalidate = 3600;
@@ -43,7 +44,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   let awardRoutes: MetadataRoute.Sitemap = [];
   try {
-    const res = await fetch("https://api.crabcraft.net/awards", {
+    const res = await fetch(leaderboardApiUrl("/awards"), {
       signal: AbortSignal.timeout(10000),
       next: { revalidate: 3600 },
     });

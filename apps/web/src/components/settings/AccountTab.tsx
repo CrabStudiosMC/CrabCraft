@@ -19,6 +19,7 @@ const STATUS_STYLES: Record<string, { bg: string; text: string; label: string }>
 const ROLE_COLORS: Record<string, string> = {
   admin: "bg-red-500/20 text-red-400",
   moderator: "bg-orange-500/20 text-orange-400",
+  game_master: "bg-violet-500/20 text-violet-400",
   verified: "bg-green-500/20 text-green-400",
   unverified: "bg-zinc-500/20 text-zinc-400",
 };
@@ -84,7 +85,7 @@ export default function AccountTab({
         <Squircle cornerRadius={20} className="bg-[var(--paper-2)] p-4">
           <p className="text-xs font-medium uppercase tracking-wider opacity-60 mb-2">Role</p>
           <span className={`inline-block rounded-full px-3 py-1 text-xs font-medium capitalize ${ROLE_COLORS[role] ?? ROLE_COLORS.unverified}`}>
-            {role}
+            {role === "game_master" ? "Game Master" : role}
           </span>
         </Squircle>
 

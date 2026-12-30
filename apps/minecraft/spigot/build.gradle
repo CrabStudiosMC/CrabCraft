@@ -97,7 +97,7 @@ def regressionTests = [
     eatingHistoryImportRegressionTest: 'crabcraft.net.crabUtilities.awards.EatingHistoryImportRegressionTest',
     globalChatLinkRegressionTest: 'crabcraft.net.crabUtilities.chat.GlobalChatLinkRegressionTest',
     chatMiniMessageRegressionTest: 'crabcraft.net.crabUtilities.chat.ChatMiniMessageRegressionTest',
-    publicChatPublisherRegressionTest: 'crabcraft.net.crabUtilities.chat.PublicChatPublisherRegressionTest',
+    globalChatListenerRegressionTest: 'crabcraft.net.crabUtilities.chat.GlobalChatListenerRegressionTest',
     chatBridgeRegressionTest: 'crabcraft.net.crabUtilities.chat.bridge.ChatBridgeRegressionTest',
     reloadCommandRegressionTest: 'crabcraft.net.crabUtilities.ReloadCommandRegressionTest',
     crabMessagesRegressionTest: 'crabcraft.net.crabUtilities.CrabMessagesRegressionTest',

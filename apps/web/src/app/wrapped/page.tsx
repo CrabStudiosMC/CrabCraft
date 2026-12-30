@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { auth } from "@/lib/auth";
-import { getSeasons, getPlayerSeasons } from "@/lib/queries";
+import { getPlayerSeasons } from "@/lib/queries";
+import { getWrappedSeasons } from "@crabcraft/db/queries/seasons";
 import Squircle from "@/components/Squircle";
 import SeasonTileImage from "@/components/wrapped/SeasonTileImage";
 import type { Season } from "@crabcraft/shared/types";
@@ -14,8 +15,7 @@ export const metadata: Metadata = {
 export default async function WrappedPage() {
   const [session, seasons] = await Promise.all([
     auth(),
-    getSeasons()
-      .then((items) => items.filter((season) => !season.is_current).reverse())
+    getWrappedSeasons()
       .catch(() => [] as Season[]),
   ]);
   const user = session?.user ?? null;

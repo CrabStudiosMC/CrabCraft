@@ -29,7 +29,7 @@ final class TagsDialogLifecycleRegressionTest {
         long second = (long) begin.invoke(dialog, player);
         check(!(boolean) current.invoke(dialog, player, first), "old menu callback can replace a newer menu");
         check((boolean) current.invoke(dialog, player, second), "new menu generation was lost");
-        dialog.onCommand(new PlayerCommandPreprocessEvent(player, "/halloween", Set.of()));
+        dialog.onCommand(new PlayerCommandPreprocessEvent(player, "/afk", Set.of()));
         check(!(boolean) current.invoke(dialog, player, second), "a superseded menu can reopen after an acknowledgement");
         long third = (long) begin.invoke(dialog, player);
         dialog.onQuit(new PlayerQuitEvent(player, (Component) null, PlayerQuitEvent.QuitReason.DISCONNECTED));

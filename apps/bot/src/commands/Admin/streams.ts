@@ -4,7 +4,7 @@ import {
   primaryContainer,
   successContainer,
 } from "../../utils/embeds.js";
-import config from "../../utils/config.js";
+import { isModerator } from "../../utils/discordAccess.js";
 import {
   addStreamChannel,
   removeStreamChannel,
@@ -40,8 +40,7 @@ export default class StreamsCommand extends SlashCommand {
       return;
     }
 
-    const executor = await interaction.guild.members.fetch(interaction.user.id);
-    if (!executor.roles.cache.has(config.MOD_ROLE_ID)) {
+    if (!(await isModerator(interaction))) {
       await interaction.reply({
         components: [errorContainer("**Missing permissions**")],
         flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,

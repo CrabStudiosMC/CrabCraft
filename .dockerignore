@@ -11,6 +11,7 @@ dist
 **/.turbo
 
 # Environment
+apps/bot/config.json
 .env
 .env.*
 !.env.example

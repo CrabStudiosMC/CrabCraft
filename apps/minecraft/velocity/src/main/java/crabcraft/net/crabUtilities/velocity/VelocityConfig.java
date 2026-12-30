@@ -36,12 +36,6 @@ public final class VelocityConfig {
     private final String metricsBind;
     private final int metricsPort;
     private final Set<String> metricsExcludedServers;
-    private final boolean publicChatEnabled;
-    private final String publicChatStream;
-    private final int publicChatReplayMessages;
-    private final int publicChatMaxConnections;
-    private final int publicChatMaxConnectionsPerIp;
-    private final List<String> publicChatAllowedOrigins;
     private final List<String> ignoredServers;
     private final List<String> silentJoinHosts;
     private final String discordWebhookUrl;
@@ -149,15 +143,6 @@ public final class VelocityConfig {
         metricsExcludedServers = Set.copyOf(strings(core.node("metrics", "excluded-servers"),
                 name -> name.strip().toLowerCase(Locale.ROOT)));
 
-        ConfigurationNode publicChat = chat.node("public-chat");
-        publicChatEnabled = publicChat.node("enabled").getBoolean(false);
-        String stream = publicChat.node("stream").getString("");
-        publicChatStream = stream.isBlank() ? "crabcraft:public-chat" : stream;
-        publicChatReplayMessages = Math.clamp(publicChat.node("replay-messages").getInt(6), 1, 20);
-        publicChatMaxConnections = Math.max(1, publicChat.node("max-connections").getInt(64));
-        publicChatMaxConnectionsPerIp = Math.max(1, publicChat.node("max-connections-per-ip").getInt(2));
-        publicChatAllowedOrigins = strings(publicChat.node("allowed-origins"), UnaryOperator.identity());
-
         ConfigurationNode joinLeave = chat.node("join-leave-messages");
         ignoredServers = strings(joinLeave.node("ignored-servers"), name -> name.toLowerCase(Locale.ROOT));
         silentJoinHosts = strings(joinLeave.node("silent-join-hosts"), VelocityConfig::normaliseSilentJoinHost);
@@ -209,12 +194,6 @@ public final class VelocityConfig {
         return !metricsExcludedServers.contains(server.toLowerCase(Locale.ROOT));
     }
     public int getApiPort() { return apiPort; }
-    public boolean isPublicChatEnabled() { return publicChatEnabled; }
-    public String getPublicChatStream() { return publicChatStream; }
-    public int getPublicChatReplayMessages() { return publicChatReplayMessages; }
-    public int getPublicChatMaxConnections() { return publicChatMaxConnections; }
-    public int getPublicChatMaxConnectionsPerIp() { return publicChatMaxConnectionsPerIp; }
-    public List<String> getPublicChatAllowedOrigins() { return publicChatAllowedOrigins; }
     public List<String> getIgnoredServers() { return ignoredServers; }
     static String normaliseSilentJoinHost(String host) {
         if (host == null) return "";

@@ -11,14 +11,18 @@ if (process.env.CRABCRAFT_TEST_LEADERBOARD_CHILD !== "1") {
     expect(result.exitCode).toBe(0);
   });
 } else {
+  const guildId = randomUUID();
   const modRole = randomUUID();
   const targetId = randomUUID();
   const setPlayerAwardsExcluded = mock(async (_id: string, _excluded: boolean) => true);
   mock.module("../src/utils/appDb.js", () => ({ setPlayerAwardsExcluded }));
-  mock.module("../src/utils/config.js", () => ({ default: { MOD_ROLE_ID: modRole } }));
+  mock.module("../src/utils/config.js", () => ({ default: { GUILD_ID: guildId } }));
+  mock.module("@crabcraft/db/queries/access", () => ({
+    getDiscordAccess: async () => ({ moderator_role_id: modRole }),
+  }));
   mock.module("../src/utils/logger.js", () => ({ default: { error: mock() } }));
   mock.module("../src/utils/leaderboard.js", () => ({
-    fetchLeaderboardData: mock(), buildLeaderboardComponents: mock(), DEFAULT_LEADERBOARD_SEASON: 1,
+    fetchLeaderboardComponents: mock(), postLeaderboard: mock(),
   }));
   mock.module("../src/utils/leaderboardState.js", () => ({
     saveLeaderboardState: mock(), loadLeaderboardState: mock(),
@@ -30,7 +34,9 @@ if (process.env.CRABCRAFT_TEST_LEADERBOARD_CHILD !== "1") {
 
   function interaction(subcommand: string, moderator: boolean) {
     return {
-      guild: { members: { fetch: mock(async () => ({ roles: { cache: new Set(moderator ? [modRole] : []) } })) } },
+      guild: { id: guildId },
+      guildId,
+      member: { roles: { cache: new Set(moderator ? [modRole] : []) } },
       user: { id: randomUUID() },
       options: { getSubcommand: () => subcommand, getUser: () => ({ id: targetId }) },
       reply: mock(async (_response: unknown) => {}),

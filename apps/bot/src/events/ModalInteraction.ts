@@ -1,5 +1,6 @@
 import Event from "../structures/Event.js";
 import config from "../utils/config.js";
+import { isModerator } from "../utils/discordAccess.js";
 import {
   errorContainer,
   primaryContainer,
@@ -66,23 +67,23 @@ function retryButtonRow(customId: string) {
 
 /**
  * Buttons shown on the application-submitted message: Accept / Deny (staff)
- * and Edit Application (applicant). The MC username rides along on the
- * accept/deny custom ids.
+ * and Edit Application (applicant). Keep the season on every action.
  */
 function buildApplicationActionRow(
   minecraftUsername: string,
+  seasonId: string,
 ): ActionRowBuilder<ButtonBuilder> {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
-      .setCustomId(`app_accept:${minecraftUsername}`)
+      .setCustomId(`app_accept:${minecraftUsername}:${seasonId}`)
       .setLabel("Accept")
       .setStyle(ButtonStyle.Success),
     new ButtonBuilder()
-      .setCustomId(`app_deny:${minecraftUsername}`)
+      .setCustomId(`app_deny:${minecraftUsername}:${seasonId}`)
       .setLabel("Deny")
       .setStyle(ButtonStyle.Danger),
     new ButtonBuilder()
-      .setCustomId("edit_app")
+      .setCustomId(`edit_app:${seasonId}`)
       .setLabel("Edit Application")
       .setStyle(ButtonStyle.Secondary)
       .setEmoji("✏️"),
@@ -95,10 +96,19 @@ export default class ModalInteractionEvent extends Event {
   }
 
   async execute(interaction: ModalSubmitInteraction) {
-    if (!interaction.isModalSubmit()) return;
+    if (!interaction.isModalSubmit() || interaction.guildId !== config.GUILD_ID) return;
 
     // ── Full Application ──────────────────────────────────────────────
-    if (interaction.customId === "application") {
+    const [action, seasonId, denialSeason] = interaction.customId.split(":");
+    if (((action === "application" || action === "edit-application") && !seasonId)
+      || (action === "deny_modal" && !denialSeason)) {
+      await interaction.reply({
+        components: [errorContainer("This form has expired. Open it again to continue.")],
+        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+      });
+      return;
+    }
+    if (action === "application") {
       const ageInput = interaction.fields.getTextInputValue("age");
       const minecraftUsername =
         interaction.fields.getTextInputValue("minecraft-username");
@@ -164,6 +174,7 @@ export default class ModalInteractionEvent extends Event {
       if (!resolved) {
         storeRetry(interaction.user.id, {
           type: "full",
+          seasonId,
           age,
           joinReason,
           aboutYou,
@@ -192,6 +203,7 @@ export default class ModalInteractionEvent extends Event {
         joinReason,
         aboutYou,
         referralSource,
+        seasonId,
       );
       return;
     }
@@ -247,12 +259,13 @@ export default class ModalInteractionEvent extends Event {
         stored.joinReason,
         stored.aboutYou,
         stored.referralSource,
+        stored.seasonId,
       );
       return;
     }
 
     // ── Edit Application ──────────────────────────────────────────────
-    if (interaction.customId === "edit-application") {
+    if (action === "edit-application") {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
       const minecraftUsername = interaction.fields.getTextInputValue("minecraft-username");
@@ -263,8 +276,8 @@ export default class ModalInteractionEvent extends Event {
         interaction.fields.getStringSelectValues("referral-source")[0] ?? "";
 
       // Verify application is still pending
-      const application = await appDb.getLatestApplication(interaction.user.id);
-      if (!application || application.status !== "pending") {
+      const application = await appDb.getPendingApplication(interaction.user.id, seasonId);
+      if (!application?.season) {
         await interaction.editReply({
           components: [errorContainer("Your application can no longer be edited.")],
           flags: MessageFlags.IsComponentsV2,
@@ -306,7 +319,7 @@ export default class ModalInteractionEvent extends Event {
       // time only — here we just refresh the application row and keep
       // the player's discord_username current.
       try {
-        await appDb.updateApplication(interaction.user.id, {
+        const updated = await appDb.updateApplication(interaction.user.id, application.season, {
           minecraftUsername: minecraftUsername,
           minecraftUuid: resolved.uuid,
           age,
@@ -315,6 +328,13 @@ export default class ModalInteractionEvent extends Event {
           aboutYou,
           referralSource: referralSource || undefined,
         });
+        if (!updated) {
+          await interaction.editReply({
+            components: [errorContainer("Your application can no longer be edited.")],
+            flags: MessageFlags.IsComponentsV2,
+          });
+          return;
+        }
         await appDb.upsertUser({
           discordId: interaction.user.id,
           discordUsername: interaction.user.username,
@@ -358,7 +378,7 @@ export default class ModalInteractionEvent extends Event {
         await interaction.message.edit({
           components: [
             updatedContainer,
-            buildApplicationActionRow(minecraftUsername),
+            buildApplicationActionRow(minecraftUsername, application.season),
           ],
           flags: MessageFlags.IsComponentsV2,
         });
@@ -505,15 +525,23 @@ export default class ModalInteractionEvent extends Event {
       return;
     }
 
-    // ── Deny Modal — supports V2 (deny_modal:username) and legacy (deny_modal) ──
+    // ── Deny Modal ──
     if (
       interaction.customId === "deny_modal" ||
       interaction.customId.startsWith("deny_modal:")
     ) {
+      if (!(await isModerator(interaction))) {
+        await interaction.reply({
+          content: "Only moderators can do this.",
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
       // Acknowledge without a visible reply; disabling the buttons + the
       // denial message in the channel is the confirmation. (The deny modal is
       // always shown from the Deny button, so it is from a message.)
-      if (interaction.isFromMessage()) await interaction.deferUpdate();
+      if (!interaction.isFromMessage()) return;
+      await interaction.deferUpdate();
 
       // The deny modal leads with a preset-reason dropdown and a custom-reason
       // text box. Either may be absent (both are optional), so read each
@@ -542,6 +570,21 @@ export default class ModalInteractionEvent extends Event {
         .catch(() => null);
 
       if (!interaction.guild) return;
+      const applicantId = denyRecord?.applicant_id;
+      const denied = applicantId
+        ? await appDb.denyApplication(applicantId, reason, interaction.user.id, denialSeason)
+          .catch((error) => {
+            logger.error("Failed to deny application:", error);
+            return null;
+          })
+        : null;
+      if (!denied || !applicantId) {
+        await interaction.followUp({
+          components: [errorContainer("Could not deny this application. Check that it is pending for the current season.")],
+          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+        });
+        return;
+      }
       const logChannel = await interaction.guild.channels
         .fetch(config.LOG_CHANNEL_ID)
         .catch(() => null) as TextChannel | null;
@@ -576,7 +619,6 @@ export default class ModalInteractionEvent extends Event {
         }
       }
 
-      const applicantId = denyRecord?.applicant_id;
       try {
         await appChannel.send({
           content: applicationDeniedMessage(reason),
@@ -585,50 +627,20 @@ export default class ModalInteractionEvent extends Event {
         logger.error("Failed to send denial message:", e);
       }
 
-      // Get MC username from modal customId (V2) or fallback to embed fields (legacy)
-      const minecraftUsername = interaction.customId.includes(":")
-        ? interaction.customId.split(":")[1]
-        : interaction.message?.embeds[0]?.fields.find(
-            (field) => field.name === "Minecraft Username",
-          )?.value;
-
       if (logChannel) {
         await logChannel.send({
-          content: logDeny(applicantId ?? "unknown", minecraftUsername, reason, `${interaction.user}`),
+          content: logDeny(applicantId, denied.minecraftUsername, reason, `${interaction.user}`),
           allowedMentions: { parse: [] },
         }).catch(() => null);
-      }
-
-      // Update application status in database
-      if (applicantId) {
-        try {
-          await appDb.denyApplication(applicantId, reason, interaction.user.id);
-        } catch (e) {
-          logger.error("Failed to update deny status in database:", e);
-        }
-      }
-
-      if (logChannel) {
         await saveTranscriptToLog(appChannel, logChannel);
       }
 
       // Schedule deletion: the periodic + startup cleanup scans remove the
       // channel once this passes (restart-safe).
       const denyDeleteAt = Math.floor((Date.now() + CHANNEL_DELETE_DELAY_MS) / 1000);
-      if (denyRecord) {
-        await appDb
-          .setApplicationChannelDeleteAfter(denyRecord.channel_id, denyDeleteAt)
-          .catch(() => null);
-      } else {
-        // No tracking row (anomaly) — fall back to a direct timed deletion so
-        // the channel isn't orphaned (the cleanup scan only sees rows).
-        logger.warn(
-          `Deny: no application_channels row for channel ${appChannel.id}; scheduling direct deletion.`,
-        );
-        setTimeout(() => {
-          appChannel.delete().catch(() => null);
-        }, CHANNEL_DELETE_DELAY_MS);
-      }
+      await appDb
+        .setApplicationChannelDeleteAfter(appChannel.id, denyDeleteAt)
+        .catch(() => null);
       return;
     }
   }
@@ -643,23 +655,17 @@ export default class ModalInteractionEvent extends Event {
     joinReason: string,
     aboutYou: string,
     referralSource: string,
+    seasonId: string,
   ) {
     const channel = interaction.channel as TextChannel;
 
-    // Cancel any stale pending applications (e.g. user left and rejoined)
-    try {
-      await appDb.cancelPendingApplications(interaction.user.id);
-    } catch (e) {
-      logger.error("Failed to cancel pending applications:", e);
-    }
-
-    // Clean up any stale whitelist record from a previous application
-    try {
-      await mysql.query("DELETE FROM discordsrv_accounts WHERE discord = ?", [
-        interaction.user.id,
-      ]);
-    } catch (e) {
-      logger.error("Failed to clean up stale whitelist record:", e);
+    const currentSeason = await appDb.getCurrentSeason().catch(() => null);
+    if (!currentSeason || seasonId !== currentSeason.id) {
+      await interaction.editReply({
+        components: [errorContainer("This season is no longer active. Open a new application for the current season.")],
+        flags: MessageFlags.IsComponentsV2,
+      });
+      return;
     }
 
     // Check MariaDB (already whitelisted)
@@ -710,7 +716,6 @@ export default class ModalInteractionEvent extends Event {
 
     // Persist to database first; only post the application + policy if it
     // saved. The MC link in `players` is claimed at accept time only.
-    const currentSeason = await appDb.getCurrentSeason().catch(() => null);
     let persisted = false;
     try {
       await appDb.upsertUser({
@@ -727,7 +732,7 @@ export default class ModalInteractionEvent extends Event {
         joinReason: joinReason,
         aboutYou,
         referralSource: referralSource || undefined,
-        season: currentSeason?.id ?? null,
+        season: currentSeason.id,
       });
       persisted = true;
     } catch (e) {
@@ -751,7 +756,7 @@ export default class ModalInteractionEvent extends Event {
       .send({
         components: [
           submittedContainer,
-          buildApplicationActionRow(minecraftUsername),
+          buildApplicationActionRow(minecraftUsername, currentSeason.id),
         ],
         flags: MessageFlags.IsComponentsV2,
       })
@@ -774,11 +779,11 @@ export default class ModalInteractionEvent extends Event {
     );
     const policyRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
-        .setCustomId("agree")
+        .setCustomId(`agree:${currentSeason.id}`)
         .setLabel("I Agree")
         .setStyle(ButtonStyle.Success),
       new ButtonBuilder()
-        .setCustomId("disagree")
+        .setCustomId(`disagree:${currentSeason.id}`)
         .setLabel("I Disagree")
         .setStyle(ButtonStyle.Danger),
     );

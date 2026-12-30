@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { fromJsx } from "@takumi-rs/helpers/jsx";
 import { AttachmentBuilder } from "discord.js";
 import sharp from "sharp";
+import { CRABCRAFT_API_URL } from "../src/utils/api.js";
 import { buildPlayerInfoReply, type Season } from "../src/utils/playerInfoView.js";
 import type { PlayerCardStats } from "../src/utils/playerCard.js";
 
@@ -95,10 +96,10 @@ function fixtureFetch(fixture: Fixture): typeof fetch {
     const url = input instanceof Request ? input.url : String(input);
     if (!url.includes(fixture.target.uuid)) throw new Error(`unexpected fetch URL: ${url}`);
 
-    if (url === `https://api.crabcraft.net/players/${fixture.target.uuid}/stats?season=${fixture.seasonId}`) {
+    if (url === `${CRABCRAFT_API_URL}/players/${fixture.target.uuid}/stats?season=${fixture.seasonId}`) {
       return Response.json({ username: fixture.target.username, stats: fixture.stats });
     }
-    if (url === `https://api.crabcraft.net/players/${fixture.target.uuid}/awards?season=${fixture.seasonId}`) {
+    if (url === `${CRABCRAFT_API_URL}/players/${fixture.target.uuid}/awards?season=${fixture.seasonId}`) {
       return Response.json({ username: fixture.target.username, crown: fixture.crown });
     }
     if (url === `https://mc-api.io/render/full/${fixture.target.uuid}`) {

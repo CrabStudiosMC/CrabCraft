@@ -87,7 +87,7 @@ export default function TagDefinitionForm({ tag, roles, catalogues }: {
         )}
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="space-y-1">
-            <span className="block text-xs font-medium opacity-70">Tag ID {tag ? "(permanent)" : "(lowercase, e.g. halloween-2026-pumpkin)"}</span>
+            <span className="block text-xs font-medium opacity-70">Tag ID {tag ? "(permanent)" : "(lowercase, e.g. summer-festival)"}</span>
             <input name="id" required readOnly={!!tag} maxLength={96} pattern="[a-z0-9][a-z0-9_\-]*" value={values.id} onChange={(event) => setValues({ ...values, id: event.target.value })} className={`${INPUT_CLASS} read-only:opacity-60`} />
           </label>
           <label className="space-y-1">

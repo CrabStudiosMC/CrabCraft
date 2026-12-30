@@ -93,7 +93,7 @@ export default function PlayerStatsPage(props: PlayerProps) {
                             <div>
                                 <h1 className="text-3xl lg:text-4xl font-bold text-white flex items-center flex-wrap">
                                     {nicknameRaw ? <ColoredNickname raw={nicknameRaw} contrastBg="#F97316" shadow /> : plainNick}
-                                    {(role === "moderator" || role === "admin") && (
+                                    {role === "moderator" && (
                                         <span className="ml-3 inline-flex items-center group relative cursor-pointer" tabIndex={0} title="Moderator">
                                             <img
                                                 src="/minecraft/item/mace.png"

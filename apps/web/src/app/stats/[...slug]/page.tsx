@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import PlayerStatsPage from "@/components/PlayerStatsPage";
+import { getDiscordPermissions } from "@/lib/discord";
+import { leaderboardApiUrl } from "@/lib/leaderboardApi";
 import {
   getAltOwner,
   getJoinedSeason,
@@ -27,7 +29,7 @@ interface ProxyPlayerAwards {
 
 async function fetchAwardDefinitions(): Promise<ProxyAward[]> {
   try {
-    const res = await fetch("https://api.crabcraft.net/awards", { next: { revalidate: 60 } });
+    const res = await fetch(leaderboardApiUrl("/awards"), { next: { revalidate: 60 } });
     if (!res.ok) return [];
     const data = await res.json();
     return data.awards ?? [];
@@ -38,7 +40,7 @@ async function fetchAwardDefinitions(): Promise<ProxyAward[]> {
 
 async function fetchPlayerAwards(uuid: string): Promise<ProxyPlayerAwards | null> {
   try {
-    const res = await fetch(`https://api.crabcraft.net/players/${uuid}/awards`, { next: { revalidate: 30 } });
+    const res = await fetch(leaderboardApiUrl(`/players/${uuid}/awards`), { next: { revalidate: 30 } });
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -54,7 +56,7 @@ interface PlayerAdvancementsData {
 
 async function fetchPlayerAdvancements(uuid: string): Promise<PlayerAdvancementsData | null> {
   try {
-    const res = await fetch(`https://api.crabcraft.net/players/${uuid}/advancements`, {
+    const res = await fetch(leaderboardApiUrl(`/players/${uuid}/advancements`), {
       next: { revalidate: 30 },
     });
     if (!res.ok) return null;
@@ -128,7 +130,7 @@ export default async function StatsPage({ params }: Props) {
     silver: 0,
     bronze: 0,
     found: Boolean(dbUser?.minecraft_uuid && dbUser?.minecraft_username),
-    role: dbUser?.role ?? "unverified",
+    role: dbUser ? (await getDiscordPermissions(dbUser.discord_id)).staffRole ?? "unverified" : "unverified",
     joinedSeason: null as string | null,
   };
 

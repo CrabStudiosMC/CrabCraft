@@ -1,6 +1,7 @@
 import SlashCommand from "../../structures/SlashCommand.js";
 import { errorContainer, primaryContainer } from "../../utils/embeds.js";
 import config from "../../utils/config.js";
+import { getCurrentSeason } from "../../utils/appDb.js";
 import {
   fetchOnlinePlayers,
   generatePlayerListImage,
@@ -23,7 +24,10 @@ export default class PlayerListCommand extends SlashCommand {
   async execute(interaction: ChatInputCommandInteraction) {
     await interaction.deferReply();
 
-    const players = await fetchOnlinePlayers(config.CRABCRAFT_API_URL);
+    const [players, season] = await Promise.all([
+      fetchOnlinePlayers(config.CRABCRAFT_API_URL),
+      getCurrentSeason().catch(() => null),
+    ]);
     if (!players) {
       await interaction.editReply({
         components: [
@@ -42,7 +46,7 @@ export default class PlayerListCommand extends SlashCommand {
       return;
     }
 
-    const image = await generatePlayerListImage(players);
+    const image = await generatePlayerListImage(players, { seasonName: season?.name });
     const file = new AttachmentBuilder(image, { name: "Tablist.png" });
 
     await interaction.editReply({

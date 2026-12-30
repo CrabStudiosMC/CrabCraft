@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { FaDiscord } from "react-icons/fa";
 import Squircle from "@/components/Squircle";
+import { getOnlinePlayers } from "@/lib/leaderboardApi";
 
 const title = "How to join CrabCraft – Minecraft Java SMP (17+)";
 const description =
@@ -18,12 +19,7 @@ export const metadata: Metadata = {
 };
 
 async function OnlinePlayers() {
-  const response = await fetch("https://api.crabcraft.net/players", {
-    next: { revalidate: 30 },
-    signal: AbortSignal.timeout(5000),
-  }).catch(() => null);
-  if (!response?.ok) return null;
-  const data = await response.json().catch(() => null);
+  const data = await getOnlinePlayers().catch(() => null);
   if (typeof data?.count !== "number") return null;
 
   return (

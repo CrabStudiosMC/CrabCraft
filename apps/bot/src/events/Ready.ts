@@ -10,11 +10,7 @@ import { start } from "../index.js";
 import { commands } from "../index.js";
 import config from "../utils/config.js";
 import { loadLeaderboardState } from "../utils/leaderboardState.js";
-import {
-  fetchLeaderboardData,
-  buildLeaderboardComponents,
-  DEFAULT_LEADERBOARD_SEASON,
-} from "../utils/leaderboard.js";
+import { fetchLeaderboardComponents } from "../utils/leaderboard.js";
 import {
   LEADERBOARD_REFRESH_MS,
   APPLICATION_REMINDER_DELAY_MS,
@@ -22,7 +18,6 @@ import {
   APPLICATION_INACTIVE_DELETE_MS,
   TICKET_CLEANUP_INTERVAL_MS,
 } from "../utils/constants.js";
-import { syncLeaderboardEmojis } from "../utils/playerEmoji.js";
 import * as appDb from "../utils/appDb.js";
 import { primaryContainer } from "../utils/embeds.js";
 import {
@@ -39,7 +34,6 @@ import { startTagSync } from "../utils/tagSync.js";
 import { startBotPlayerStatus } from "../utils/botStatus.js";
 import { startGallerySync } from "../utils/gallerySync.js";
 import { startBingoService } from "../utils/bingoService.js";
-import { startHalloweenService } from "../utils/halloweenService.js";
 import { syncPlayerDiscordMembership } from "../utils/discordMembershipSync.js";
 
 export default class ReadyEvent extends Event {
@@ -69,9 +63,8 @@ export default class ReadyEvent extends Event {
     // channels into the application_channels table so in-flight applications
     // keep working after this deploy.
     try {
-      for (const [, guild] of client.guilds.cache) {
-        await backfillApplicationChannels(guild);
-      }
+      const guild = await client.guilds.fetch(config.GUILD_ID);
+      await backfillApplicationChannels(guild);
     } catch (error) {
       logger.error("Error backfilling application channels:", error);
     }
@@ -112,11 +105,8 @@ export default class ReadyEvent extends Event {
             .catch(() => null) as TextChannel | null;
           if (!channel) return;
 
-          const season = state.season ?? DEFAULT_LEADERBOARD_SEASON;
-          const data = await fetchLeaderboardData(season);
-          if (!data) return;
-
-          const emojiMap = await syncLeaderboardEmojis(client, data.topPlayers);
+          const components = await fetchLeaderboardComponents(client, state.season);
+          if (!components) return;
 
           const message = await channel.messages
             .fetch(state.messageId)
@@ -124,7 +114,7 @@ export default class ReadyEvent extends Event {
           if (!message) return;
 
           await message.edit({
-            components: buildLeaderboardComponents(data, emojiMap, season),
+            components,
             flags: MessageFlags.IsComponentsV2,
           });
         } catch (error) {
@@ -238,7 +228,6 @@ export default class ReadyEvent extends Event {
 
     // Weekly card publication, durable Paper completion intake and milestone delivery.
     startBingoService(client);
-    startHalloweenService(client);
 
     // Deploy slash commands on every startup
     if (!client.user) return;

@@ -156,17 +156,16 @@ public final class ModuleConfigManagerRegressionTest {
     }
 
     private static void verifyPathOwnership() {
-        check(moduleName("bingo.source-backend").equals("events")
-                        && moduleName("halloween.enabled").equals("events"),
-                "seasonal events are not loaded by the events module");
+        check(moduleName("bingo.source-backend").equals("events"),
+                "Bingo path was routed to the wrong module");
         check(moduleName("media.providers.ffmpeg-path").equals("media"),
                 "media path was routed to the wrong module");
         check(moduleName("mod-protocols.jade.enabled").equals("integrations"),
                 "Jade path was routed to the wrong module");
         check(moduleName("bluemap.sign-markers.enabled").equals("integrations"),
                 "BlueMap path was routed to the wrong module");
-        check(moduleName("public-chat.enabled").equals("chat"),
-                "public chat path was routed to the wrong module");
+        check(moduleName("global-chat.enabled").equals("chat"),
+                "global chat path was routed to the wrong module");
         check(moduleName("restricted-area.enabled").equals("gameplay"),
                 "restricted area path was routed to the wrong module");
         check(moduleName("tweaks.view-distance.enabled").equals("tweaks"),

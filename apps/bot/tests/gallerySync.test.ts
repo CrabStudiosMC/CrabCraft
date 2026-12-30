@@ -817,14 +817,18 @@ describe("gallery backfill arguments", () => {
       "--season",
       "6",
       "--season=7",
+      "--season=8",
+      "--season=103",
     ]);
     expect(parsed.dryRun).toBe(true);
-    expect([...parsed.seasonIds]).toEqual(["6", "7"]);
+    expect([...parsed.seasonIds]).toEqual(["6", "7", "8", "103"]);
   });
 
   test("rejects invalid seasons", () => {
-    expect(() => parseBackfillArguments(["--season", "8"])).toThrow(
-      "from 1 to 7",
-    );
+    for (const value of ["", "0", "-1", "01", "2.5", "s8", "2147483648"]) {
+      expect(() => parseBackfillArguments(["--season", value])).toThrow(
+        "positive season number",
+      );
+    }
   });
 });

@@ -18,14 +18,3 @@ private-messages:
     sound: "minecraft:entity.experience_orb.pickup"
     volume: 1.0
     pitch: 1.0
-
-# Website chat. Match the stream on each publishing Paper server.
-public-chat:
-  enabled: false
-  stream: "crabcraft:public-chat"
-  replay-messages: 6
-  max-connections: 64
-  max-connections-per-ip: 2
-  allowed-origins:
-    - "https://crabcraft.net"
-    - "https://www.crabcraft.net"

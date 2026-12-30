@@ -13,6 +13,7 @@
       ],
       "env": [
         "DATABASE_URL",
+        "CRABCRAFT_API_URL",
         "GALLERY_MEDIA_BASE_URL",
         "NODE_ENV",
         "NEXT_PUBLIC_*"
@@ -20,6 +21,13 @@
     },
     "dev": {
       "dependsOn": ["^build"],
+      "passThroughEnv": ["GALLERY_MEDIA_BASE_URL"],
+      "persistent": true,
+      "cache": false
+    },
+    "@crabcraft/bot#dev": {
+      "dependsOn": ["^build"],
+      "passThroughEnv": ["GALLERY_MEDIA_BASE_URL", "GALLERY_S3_*", "GALLERY_CLOUDFLARE_*"],
       "persistent": true,
       "cache": false
     },
@@ -38,6 +46,8 @@
   ],
   "globalPassThroughEnv": [
     "DISCORD_BOT_TOKEN",
+    "DISCORD_GUILD_ID",
+    "DISCORD_ADMIN_ROLE_ID",
     "DISCORD_DATABASE_URL",
     "CRABCRAFT_API_URL",
     "YOUTUBE_API_KEY",

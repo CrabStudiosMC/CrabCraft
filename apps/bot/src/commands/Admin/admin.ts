@@ -1,6 +1,7 @@
 import SlashCommand from "../../structures/SlashCommand.js";
 import { errorContainer, primaryContainer, logAccept, logAdminWipe } from "../../utils/embeds.js";
 import config from "../../utils/config.js";
+import { getSeasonAccess, isModerator } from "../../utils/discordAccess.js";
 import mysql from "../../utils/database.js";
 import * as appDb from "../../utils/appDb.js";
 import { resolveUsername, fetchPlayerName } from "../../utils/mojang.js";
@@ -10,18 +11,9 @@ import {
   buildApplicationHubContainer,
 } from "../../utils/applicationChannel.js";
 import { buildTriggerButtons, buildTriggerEmbed } from "../../utils/ticket.js";
-import { buildSeasonAccessMessage } from "../../utils/seasonAccess.js";
+import { buildSeasonAccessMessage, SEASON_SETUP_ERROR } from "../../utils/seasonAccess.js";
 import { buildRulesInfoComponents } from "../../utils/rulesInfo.js";
-import {
-  fetchLeaderboardData,
-  buildLeaderboardComponents,
-  DEFAULT_LEADERBOARD_SEASON,
-} from "../../utils/leaderboard.js";
-import {
-  saveLeaderboardState,
-  loadLeaderboardState,
-} from "../../utils/leaderboardState.js";
-import { syncLeaderboardEmojis } from "../../utils/playerEmoji.js";
+import { postLeaderboard } from "../../utils/leaderboard.js";
 import {
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
@@ -29,11 +21,22 @@ import {
   ChannelType,
   PermissionFlagsBits,
   MessageFlags,
-  type GuildMember,
+  type Guild,
   type NewsChannel,
   type TextChannel,
 } from "discord.js";
 
+async function removeSeasonRole(guild: Guild, userId: string): Promise<string> {
+  const season = await getSeasonAccess(guild);
+  if (!season) return `\nCould not remove the season role. ${SEASON_SETUP_ERROR}`;
+  try {
+    const member = await guild.members.fetch(userId);
+    await member.roles.remove(season.roleId);
+    return "";
+  } catch {
+    return `\nCould not confirm removal of the ${season.name} role. Check the member in Discord.`;
+  }
+}
 
 export default class AdminCommand extends SlashCommand {
   constructor() {
@@ -54,10 +57,7 @@ export default class AdminCommand extends SlashCommand {
       return;
     }
 
-    const executor = await interaction.guild!.members.fetch(
-      interaction.user.id,
-    );
-    if (!executor.roles.cache.has(config.MOD_ROLE_ID)) {
+    if (!(await isModerator(interaction))) {
       await interaction.reply({
         components: [errorContainer("**Missing permissions**")],
         flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
@@ -68,15 +68,15 @@ export default class AdminCommand extends SlashCommand {
     const sub = interaction.options.getSubcommand(true);
     switch (sub) {
       case "whitelist":
-        await this.handleWhitelist(interaction, executor);
+        await this.handleWhitelist(interaction);
         break;
 
       case "wipe-discord":
-        await this.handleWipeDiscord(interaction, executor);
+        await this.handleWipeDiscord(interaction);
         break;
 
       case "wipe-minecraft":
-        await this.handleWipeMinecraft(interaction, executor);
+        await this.handleWipeMinecraft(interaction);
         break;
 
       case "send":
@@ -94,7 +94,6 @@ export default class AdminCommand extends SlashCommand {
 
   private async handleWhitelist(
     interaction: ChatInputCommandInteraction,
-    executor: GuildMember,
   ) {
     const targetUser = interaction.options.getUser("user", true);
     const minecraftUsername = interaction.options
@@ -151,6 +150,15 @@ export default class AdminCommand extends SlashCommand {
       // Fallthrough
     }
 
+    const season = await getSeasonAccess(interaction.guild!);
+    if (!season) {
+      await interaction.reply({
+        components: [errorContainer(SEASON_SETUP_ERROR)],
+        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
     try {
       await mysql.query(
         "INSERT INTO discordsrv_accounts (uuid, discord) VALUES (?, ?)",
@@ -168,12 +176,7 @@ export default class AdminCommand extends SlashCommand {
       return;
     }
 
-    // Membership itself lives in the whitelist database; the only role a new
-    // member needs is the current season's (the same one the season access
-    // button hands out).
-    if (config.CURRENT_SEASON_ROLE_ID) {
-      await applicant.roles.add(config.CURRENT_SEASON_ROLE_ID).catch(() => null);
-    }
+    const roleGranted = await applicant.roles.add(season.roleId).catch(() => null);
 
     await appDb.upsertUser({
       discordId: applicant.id,
@@ -187,7 +190,7 @@ export default class AdminCommand extends SlashCommand {
       .catch(() => null) as TextChannel | null;
     if (logChannel) {
       await logChannel.send({
-        content: logAccept(applicant.id, minecraftUsername, `${executor}`),
+        content: logAccept(applicant.id, minecraftUsername, `${interaction.user}`),
         allowedMentions: { parse: [] },
       });
     }
@@ -195,7 +198,7 @@ export default class AdminCommand extends SlashCommand {
     await interaction.reply({
       components: [
         primaryContainer(
-          `## User Whitelisted\nSuccessfully whitelisted <@${applicant.id}> as \`${minecraftUsername}\`.`,
+          `## User Whitelisted\nSuccessfully whitelisted <@${applicant.id}> as \`${minecraftUsername}\`.${roleGranted ? "" : `\nCould not grant the ${season.name} role. Check the bot's role permissions.`}`,
         ),
       ],
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
@@ -204,7 +207,6 @@ export default class AdminCommand extends SlashCommand {
 
   private async handleWipeDiscord(
     interaction: ChatInputCommandInteraction,
-    executor: GuildMember,
   ) {
     const targetUser = interaction.options.getUser("user", true);
 
@@ -261,26 +263,21 @@ export default class AdminCommand extends SlashCommand {
       // Non-critical — continue with wipe
     }
 
-    const member = await interaction
-      .guild!.members.fetch(targetUser.id)
-      .catch(() => null);
-    if (member && config.CURRENT_SEASON_ROLE_ID) {
-      await member.roles.remove(config.CURRENT_SEASON_ROLE_ID).catch(() => null);
-    }
+    const roleWarning = await removeSeasonRole(interaction.guild!, targetUser.id);
 
     const logChannel = await interaction.guild!.channels
       .fetch(config.LOG_CHANNEL_ID)
       .catch(() => null) as TextChannel | null;
     if (logChannel) {
       await logChannel.send({
-        content: logAdminWipe(`<@${targetUser.id}>`, playerName, `${executor}`),
+        content: logAdminWipe(`<@${targetUser.id}>`, playerName, `${interaction.user}`),
       });
     }
 
     await interaction.reply({
       components: [
         primaryContainer(
-          `## Wipe Complete\nData wiped for <@${targetUser.id}>. Removed linked Minecraft account \`${playerName}\` from the database.`,
+          `## Wipe Complete\nData wiped for <@${targetUser.id}>. Removed linked Minecraft account \`${playerName}\` from the database.${roleWarning}`,
         ),
       ],
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
@@ -289,7 +286,6 @@ export default class AdminCommand extends SlashCommand {
 
   private async handleWipeMinecraft(
     interaction: ChatInputCommandInteraction,
-    executor: GuildMember,
   ) {
     const minecraftUsername = interaction.options
       .getString("username", true)
@@ -355,14 +351,9 @@ export default class AdminCommand extends SlashCommand {
       // Non-critical — continue with wipe
     }
 
-    if (linkedDiscordId) {
-      const member = await interaction
-        .guild!.members.fetch(linkedDiscordId)
-        .catch(() => null);
-      if (member && config.CURRENT_SEASON_ROLE_ID) {
-        await member.roles.remove(config.CURRENT_SEASON_ROLE_ID).catch(() => null);
-      }
-    }
+    const roleWarning = linkedDiscordId
+      ? await removeSeasonRole(interaction.guild!, linkedDiscordId)
+      : "";
 
     const logChannel = await interaction.guild!.channels
       .fetch(config.LOG_CHANNEL_ID)
@@ -372,7 +363,7 @@ export default class AdminCommand extends SlashCommand {
         content: logAdminWipe(
           linkedDiscordId ? `<@${linkedDiscordId}>` : `\`${minecraftUsername}\``,
           minecraftUsername,
-          `${executor}`,
+          `${interaction.user}`,
           linkedDiscordId ? `Linked Discord <@${linkedDiscordId}> removed.` : undefined,
         ),
       });
@@ -381,7 +372,7 @@ export default class AdminCommand extends SlashCommand {
     await interaction.reply({
       components: [
         primaryContainer(
-          `## Wipe Complete\nData wiped for Minecraft user \`${minecraftUsername}\`${linkedDiscordId ? ` (Linked Discord: <@${linkedDiscordId}>)` : ""}.`,
+          `## Wipe Complete\nData wiped for Minecraft user \`${minecraftUsername}\`${linkedDiscordId ? ` (Linked Discord: <@${linkedDiscordId}>)` : ""}.${roleWarning}`,
         ),
       ],
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
@@ -413,7 +404,7 @@ export default class AdminCommand extends SlashCommand {
     // The leaderboard is stateful (its message is tracked + auto-updated),
     // so it has its own flow.
     if (which === "leaderboard") {
-      await this.sendLeaderboard(interaction, textChannel);
+      await postLeaderboard(interaction, textChannel);
       return;
     }
 
@@ -431,14 +422,23 @@ export default class AdminCommand extends SlashCommand {
           label = "Application hub";
           break;
 
-        case "season_access":
+        case "season_access": {
+          const season = await getSeasonAccess(interaction.guild!);
+          if (!season) {
+            await interaction.reply({
+              components: [errorContainer(SEASON_SETUP_ERROR)],
+              flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+            });
+            return;
+          }
           await textChannel.send({
-            ...buildSeasonAccessMessage(config.CURRENT_SEASON_ROLE_ID),
+            ...buildSeasonAccessMessage(season),
             // Ping @everyone, but render the season role without pinging it.
             allowedMentions: { parse: ["everyone"] },
           });
           label = "Season access panel";
           break;
+        }
 
         case "rules_info":
           await textChannel.send({
@@ -477,62 +477,6 @@ export default class AdminCommand extends SlashCommand {
       components: [primaryContainer(`${label} posted.`)],
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
     });
-  }
-
-  /** Post a fresh leaderboard message and register it for auto-updates. */
-  private async sendLeaderboard(
-    interaction: ChatInputCommandInteraction,
-    channel: TextChannel | NewsChannel,
-  ) {
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-    const prior = await loadLeaderboardState();
-    const season =
-      interaction.options.getInteger("season") ??
-      prior.season ??
-      DEFAULT_LEADERBOARD_SEASON;
-
-    const data = await fetchLeaderboardData(season);
-    if (!data) {
-      await interaction.editReply({
-        components: [errorContainer("Failed to fetch leaderboard data.")],
-        flags: MessageFlags.IsComponentsV2,
-      });
-      return;
-    }
-
-    try {
-      const emojiMap = await syncLeaderboardEmojis(
-        interaction.client,
-        data.topPlayers,
-      );
-      const message = await channel.send({
-        components: buildLeaderboardComponents(data, emojiMap, season),
-        flags: MessageFlags.IsComponentsV2,
-      });
-      await saveLeaderboardState({
-        channelId: channel.id,
-        messageId: message.id,
-        season,
-      });
-      await interaction.editReply({
-        components: [
-          primaryContainer(
-            `## Leaderboard Created\nLeaderboard posted in <#${channel.id}> showing season ${season}. It will update every 5 minutes.`,
-          ),
-        ],
-        flags: MessageFlags.IsComponentsV2,
-      });
-    } catch {
-      await interaction.editReply({
-        components: [
-          errorContainer(
-            "Failed to send the leaderboard message. Check bot permissions.",
-          ),
-        ],
-        flags: MessageFlags.IsComponentsV2,
-      });
-    }
   }
 
   async build(): Promise<RESTPostAPIApplicationCommandsJSONBody> {
@@ -599,7 +543,7 @@ export default class AdminCommand extends SlashCommand {
             opt
               .setName("season")
               .setDescription(
-                "Season ID for the leaderboard panel (default: last used)",
+                "Pin the leaderboard to a season ID. Leave blank to follow the current season.",
               )
               .setMinValue(1),
           ),

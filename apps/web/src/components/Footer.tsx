@@ -6,6 +6,7 @@ const exploreLinks = [
   { name: "Gallery", url: "/gallery" },
   { name: "Leaderboard", url: "/leaderboard" },
   { name: "Advancements", url: "/leaderboard/advancements" },
+  { name: "Head Hunters", url: "/leaderboard/headhunters" },
   { name: "Awards", url: "/awards" },
   { name: "Wrapped", url: "/wrapped" },
   { name: "Search players", url: "/search" },
@@ -77,29 +78,49 @@ export default function Footer() {
               </ul>
             </nav>
 
-            <nav aria-label="Community">
-              <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-orange-500">
-                Community
-              </h2>
-              <ul className="mt-4 space-y-2.5">
-                {communityLinks.map((link) => (
-                  <li key={link.url}>
-                    <a
-                      href={link.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      data-umami-event="community-link-opened"
-                      data-umami-event-destination={link.name}
-                      data-umami-event-location="footer"
-                      className="text-sm text-gray-600 transition-colors hover:text-orange-500 dark:text-gray-400"
-                    >
-                      {link.name}
-                      <span className="sr-only"> (opens in a new tab)</span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </nav>
+            <div className="space-y-8">
+              <nav aria-label="Community">
+                <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-orange-500">
+                  Community
+                </h2>
+                <ul className="mt-4 space-y-2.5">
+                  {communityLinks.map((link) => (
+                    <li key={link.url}>
+                      <a
+                        href={link.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-umami-event="community-link-opened"
+                        data-umami-event-destination={link.name}
+                        data-umami-event-location="footer"
+                        className="text-sm text-gray-600 transition-colors hover:text-orange-500 dark:text-gray-400"
+                      >
+                        {link.name}
+                        <span className="sr-only"> (opens in a new tab)</span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+
+              <nav aria-label="Games">
+                <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-orange-500">
+                  Games
+                </h2>
+                <ul className="mt-4 space-y-2.5">
+                  {config.navbar.games.map((game) => (
+                    <li key={game.url}>
+                      <Link
+                        href={game.url}
+                        className="text-sm text-gray-600 transition-colors hover:text-orange-500 dark:text-gray-400"
+                      >
+                        {game.name}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            </div>
 
             <nav aria-label="Information">
               <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-orange-500">

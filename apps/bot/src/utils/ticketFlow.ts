@@ -10,6 +10,7 @@ import {
 } from "discord.js";
 
 import config from "./config.js";
+import { getModeratorRoleId } from "./discordAccess.js";
 import logger from "./logger.js";
 import * as appDb from "./appDb.js";
 import type { Ticket, TicketCategory } from "./appDb.js";
@@ -120,10 +121,18 @@ export async function openTicket(params: OpenTicketParams): Promise<void> {
     username: interaction.user.username,
   };
   const onBehalf = opener.id !== interaction.user.id;
+  const moderatorRoleId = await getModeratorRoleId(interaction.guildId);
+  if (!moderatorRoleId) {
+    await interaction.editReply({
+      components: [errorContainer("The moderator role is unavailable. Please contact an administrator.")],
+      flags: MessageFlags.IsComponentsV2,
+    });
+    return;
+  }
   const staffRoleIds =
-    meta.category === "council"
-      ? [config.MOD_ROLE_ID, config.COUNCIL_ROLE_ID]
-      : [config.MOD_ROLE_ID];
+    meta.category === "council" && config.COUNCIL_ROLE_ID !== moderatorRoleId
+      ? [moderatorRoleId, config.COUNCIL_ROLE_ID]
+      : [moderatorRoleId];
 
   // Resolve the ticket category. Each ticket is its own text channel created
   // beneath this category.

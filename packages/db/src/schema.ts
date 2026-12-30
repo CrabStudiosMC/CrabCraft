@@ -97,10 +97,26 @@ export const seasons = pgTable("seasons", {
   name: text("name").notNull(),
   start_date: text("start_date"),
   end_date: text("end_date"),
+  discord_role_id: text("discord_role_id"),
   is_current: boolean("is_current").notNull().default(false),
+  activated_at: bigint("activated_at", { mode: "number" }),
   created_at: integer("created_at")
     .notNull()
     .$defaultFn(() => Math.floor(Date.now() / 1000)),
+}, (table) => [
+  uniqueIndex("seasons_one_current").on(table.is_current).where(sql`${table.is_current}`),
+]);
+
+export const seasonGalleryChannels = pgTable("season_gallery_channels", {
+  channel_id: text("channel_id").primaryKey(),
+  season_id: text("season_id").notNull().references(() => seasons.id),
+});
+
+export const discordAccess = pgTable("discord_access", {
+  guild_id: text("guild_id").primaryKey(),
+  admin_role_id: text("admin_role_id"),
+  moderator_role_id: text("moderator_role_id"),
+  game_master_role_id: text("game_master_role_id"),
 });
 
 // ── player_season_stats ─────────────────────────────────────────
@@ -266,6 +282,20 @@ export const streamChannels = pgTable(
     ),
   ],
 );
+
+// Monthly snapshots (YYYY-MM) retain final hunter points and carry bounties forward.
+export const headHuntersScores = pgTable("headhunters_scores", {
+  season: text("season").notNull(),
+  minecraft_uuid: text("minecraft_uuid").notNull(),
+  month: text("month").notNull(),
+  hunter_points: integer("hunter_points").notNull().default(0),
+  // NULL inherits the last bounty set this season. Zero explicitly clears it.
+  bounty_points: integer("bounty_points"),
+}, (table) => [
+  primaryKey({ name: "headhunters_scores_pkey", columns: [table.season, table.minecraft_uuid, table.month] }),
+  check("headhunters_scores_hunter_points_check", sql`${table.hunter_points} >= 0`),
+  check("headhunters_scores_bounty_points_check", sql`${table.bounty_points} >= 0`),
+]);
 
 // ── block_gradient_shares ─────────────────────────────────────
 // Immutable, public snapshots created by the Block Gradient web tool.
@@ -462,28 +492,6 @@ export const bingoPlayerMilestones = pgTable(
     ),
   ],
 );
-
-// ── Halloween challenge ───────────────────────────────────────
-export const halloweenEvents = pgTable("halloween_events", {
-  id: text("id").primaryKey(),
-  starts_at: integer("starts_at").notNull(),
-  ends_at: integer("ends_at").notNull(),
-  guild_id: text("guild_id").notNull(),
-  role_id: text("role_id").notNull(),
-});
-
-export const halloweenPlayerProgress = pgTable("halloween_player_progress", {
-  event_id: text("event_id").notNull().references(() => halloweenEvents.id, { onDelete: "cascade" }),
-  minecraft_uuid: text("minecraft_uuid").notNull(),
-  hunt_mask: integer("hunt_mask").notNull().default(0),
-  trick_or_treat: boolean("trick_or_treat").notNull().default(false),
-  back_from_the_dead: boolean("back_from_the_dead").notNull().default(false),
-  last_stream_id: text("last_stream_id").notNull().default("0-0"),
-  completed_at: integer("completed_at"),
-  role_awarded_at: integer("role_awarded_at"),
-}, (table) => [
-  primaryKey({ columns: [table.event_id, table.minecraft_uuid] }),
-]);
 
 // ── starboard_posts ────────────────────────────────────────────
 // Every Discord message reposted to the starboard. Used to dedupe

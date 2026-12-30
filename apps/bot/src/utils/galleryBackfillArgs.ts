@@ -1,3 +1,5 @@
+import { isSeasonNumber } from "@crabcraft/shared/seasons";
+
 export interface BackfillArguments {
   dryRun: boolean;
   help: boolean;
@@ -33,8 +35,8 @@ export function parseBackfillArguments(argv: readonly string[]): BackfillArgumen
       throw new Error(`Unknown argument: ${argument}`);
     }
 
-    if (!seasonId || !/^[1-7]$/.test(seasonId)) {
-      throw new Error("--season must be a numeric value from 1 to 7.");
+    if (!seasonId || !isSeasonNumber(seasonId)) {
+      throw new Error("--season must be a positive season number.");
     }
     result.seasonIds.add(seasonId);
   }

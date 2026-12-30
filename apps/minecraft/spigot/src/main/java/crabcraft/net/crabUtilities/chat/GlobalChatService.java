@@ -14,16 +14,12 @@ import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.JedisPool;
-import redis.clients.jedis.params.XAddParams;
 
 import java.net.URI;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -45,9 +41,6 @@ public class GlobalChatService {
     private final CrabUtilities plugin;
 
     private final boolean enabled;
-    private final boolean publicChatEnabled;
-    private final String publicChatStream;
-    private final long publicChatMaxMessages;
     private final MentionProcessor mentionProcessor;
     private final boolean soundEnabled;
     private final Sound mentionSound;
@@ -63,14 +56,6 @@ public class GlobalChatService {
         this.plugin = plugin;
 
         this.enabled = plugin.getConfig().getBoolean("global-chat.enabled", false);
-        this.publicChatEnabled = plugin.getConfig().getBoolean("public-chat.enabled", false);
-        String configuredPublicChatStream = plugin.getConfig()
-                .getString("public-chat.stream", "crabcraft:public-chat");
-        this.publicChatStream = configuredPublicChatStream == null || configuredPublicChatStream.isBlank()
-                ? "crabcraft:public-chat"
-                : configuredPublicChatStream;
-        this.publicChatMaxMessages = Math.max(1L,
-                plugin.getConfig().getLong("public-chat.max-messages", 500L));
 
         boolean mentionsEnabled = plugin.getConfig().getBoolean("global-chat.mentions.enabled", true);
         String prefix = plugin.getConfig().getString("global-chat.mentions.prefix", "@");
@@ -87,20 +72,15 @@ public class GlobalChatService {
     }
 
     public void start() {
-        if (!enabled && !publicChatEnabled) {
-            plugin.getLogger().info("Global and public chat are disabled for this server; chat stays local.");
+        if (!enabled) {
+            plugin.getLogger().info("Global chat is disabled for this server. Chat stays local.");
             return;
         }
 
         jedisPool = RedisPools.open(plugin.getConfig(), 4);
-
-        // Servers outside global chat still need the pool when their public
-        // feed is enabled, but must not display the network's global chat.
-        if (enabled) {
-            subscription = new RedisSubscription(jedisPool, plugin.getLogger(), this::handleIncoming, CHANNEL);
-        }
-        plugin.getLogger().info("Chat Redis started (global=" + enabled + ", public=" + publicChatEnabled
-                + ", serverId=" + serverId + "); Redis will be retried asynchronously if unavailable.");
+        subscription = new RedisSubscription(jedisPool, plugin.getLogger(), this::handleIncoming, CHANNEL);
+        plugin.getLogger().info("Global chat Redis started (serverId=" + serverId
+                + "). Redis will be retried asynchronously if unavailable.");
     }
 
     public boolean isEnabled() {
@@ -176,7 +156,6 @@ public class GlobalChatService {
             RenderedLine rendered = renderLine(displayName, username, rawMessage, senderUuid);
 
             deliverLocally(rendered.line(), rendered.mentioned());
-            publishPublicChat(senderUuid, username, rawMessage);
             publish(senderUuid, username, displayName, rawMessage);
         });
     }
@@ -225,46 +204,6 @@ public class GlobalChatService {
                 plugin.getLogger().warning("Global chat publish failed: " + e.getMessage());
             }
         });
-    }
-
-    /** Publishes the accepted message as plain visible text for public consumers. */
-    public void publishPublicChat(UUID senderUuid, String username, String rawMessage) {
-        runOnMain(() -> publishPublicChatOnMain(senderUuid, username, rawMessage));
-    }
-
-    private void publishPublicChatOnMain(UUID senderUuid, String username, String rawMessage) {
-        if (!publicChatEnabled || stopped) return;
-        Player player = Bukkit.getPlayer(senderUuid);
-        if (player == null || !player.isOnline() || plugin.isVanished(player)) return;
-
-        JedisPool pool = jedisPool;
-        if (pool == null || pool.isClosed()) return;
-        Map<String, String> fields = publicChatFields(senderUuid, username, rawMessage);
-
-        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
-            try (Jedis jedis = pool.getResource()) {
-                jedis.xadd(publicChatStream,
-                        XAddParams.xAddParams()
-                                .maxLen(publicChatMaxMessages)
-                                .approximateTrimming(),
-                        fields);
-            } catch (Exception e) {
-                plugin.getLogger().warning("Public chat publish failed: " + e.getMessage());
-            }
-        });
-    }
-
-    static Map<String, String> publicChatFields(UUID senderUuid, String username, String rawMessage) {
-        Map<String, String> fields = new LinkedHashMap<>();
-        fields.put("uuid", senderUuid.toString());
-        fields.put("username", username);
-        fields.put("message", visiblePlainText(rawMessage));
-        return fields;
-    }
-
-    static String visiblePlainText(String rawMessage) {
-        return PlainTextComponentSerializer.plainText().serialize(
-                SafeChatMiniMessage.deserialize(rawMessage));
     }
 
     /** Parses an inbound envelope, drops our own echoes, then renders + delivers it. */

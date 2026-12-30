@@ -1,6 +1,7 @@
 import type { Client } from "discord.js";
 import logger from "./logger.js";
 import config from "./config.js";
+import { assertAutomatedRole } from "./discordAccess.js";
 import {
   getStreamChannelPollCandidates,
   removeStreamChannel,
@@ -81,6 +82,7 @@ export async function initStreamMonitor(client: Client): Promise<void> {
       }
     }
 
+    await assertAutomatedRole(guild, config.LIVE_ROLE_ID);
     await syncRoles([...youtube, ...twitch.eligible, ...tiktok.eligible], updates);
   });
 

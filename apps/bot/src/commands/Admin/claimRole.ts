@@ -9,7 +9,8 @@ import {
   type RESTPostAPIApplicationCommandsJSONBody,
 } from "discord.js";
 import SlashCommand from "../../structures/SlashCommand.js";
-import { CLAIM_ROLE_PREFIX, isClaimableRole } from "../../utils/claimRole.js";
+import { CLAIM_ROLE_PREFIX, getClaimableRole } from "../../utils/claimRole.js";
+import { isModerator } from "../../utils/discordAccess.js";
 
 export default class ClaimRoleCommand extends SlashCommand {
   constructor() {
@@ -22,10 +23,10 @@ export default class ClaimRoleCommand extends SlashCommand {
     if (!interaction.inCachedGuild()) return;
 
     const { member, guild } = interaction;
-    const role = interaction.options.getRole("role", true);
+    const selected = interaction.options.getRole("role", true);
     if (
       !member.permissions.has(PermissionFlagsBits.ManageRoles) ||
-      (member.id !== guild.ownerId && member.roles.highest.comparePositionTo(role) <= 0)
+      !(await isModerator(interaction))
     ) {
       await interaction.reply({
         content: "You need permission to manage that role.",
@@ -34,7 +35,8 @@ export default class ClaimRoleCommand extends SlashCommand {
       return;
     }
 
-    if (!isClaimableRole(role)) {
+    const claim = await getClaimableRole(guild, selected.id);
+    if (!claim || (member.id !== guild.ownerId && member.roles.highest.comparePositionTo(claim.role) <= 0)) {
       await interaction.reply({
         content: "Choose a non-staff role that I can assign. My highest role must be above it.",
         flags: MessageFlags.Ephemeral,
@@ -42,10 +44,11 @@ export default class ClaimRoleCommand extends SlashCommand {
       return;
     }
 
+    const { role, seasonId } = claim;
     // Discord limits button labels to 80 characters, including "Claim " and " role".
     const name = role.name.length > 69 ? `${role.name.slice(0, 68)}…` : role.name;
     const button = new ButtonBuilder()
-      .setCustomId(`${CLAIM_ROLE_PREFIX}${role.id}`)
+      .setCustomId(`${CLAIM_ROLE_PREFIX}${role.id}${seasonId ? `:${seasonId}` : ""}`)
       .setLabel(`Claim ${name} role`)
       .setStyle(ButtonStyle.Primary);
     await interaction.reply({

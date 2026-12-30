@@ -18,6 +18,7 @@ import {
   seedBingoCard,
 } from "@crabcraft/db/queries/bingo";
 import config from "./config.js";
+import { assertAutomatedRole } from "./discordAccess.js";
 import logger from "./logger.js";
 import { PREPARED_BINGO_CARDS, SUPPORTED_BINGO_TASK_IDS } from "./bingoDefinitions.js";
 import { generateBingoCardImage } from "./bingoView.js";
@@ -25,6 +26,9 @@ import { generateBingoCardImage } from "./bingoView.js";
 const RECONCILE_INTERVAL_MS = 30_000;
 const REDIS_BLOCK_MS = 10_000;
 const REDIS_RECONNECT_MS = 3_000;
+const BINGO_REDIS_STREAM = "crabcraft:bingo:completions";
+const BINGO_REDIS_GROUP = "crabcraft-bot-bingo";
+const BINGO_ACTIVE_CARD_KEY = "crabcraft:bingo:active-card";
 const NEXT_CARD_START_WINDOW_SECONDS = 86_400;
 
 interface CompletionEvent {
@@ -136,7 +140,7 @@ async function publishActiveCard(redis: Redis, client: Client): Promise<void> {
   const now = Math.floor(Date.now() / 1_000);
   let card = await getActiveBingoCard(now);
   if (!card) {
-    await redis.del(config.BINGO_ACTIVE_CARD_KEY);
+    await redis.del(BINGO_ACTIVE_CARD_KEY);
     return;
   }
   validateCard(card);
@@ -146,11 +150,11 @@ async function publishActiveCard(redis: Redis, client: Client): Promise<void> {
     card = await getActiveBingoCard(now);
   }
   if (!card?.announcement_message_id) {
-    await redis.del(config.BINGO_ACTIVE_CARD_KEY);
+    await redis.del(BINGO_ACTIVE_CARD_KEY);
     return;
   }
   await redis.set(
-    config.BINGO_ACTIVE_CARD_KEY,
+    BINGO_ACTIVE_CARD_KEY,
     JSON.stringify({
       id: card.id,
       number: card.number,
@@ -175,6 +179,7 @@ async function deliverRole(
     return;
   }
   const guild = await client.guilds.fetch(row.guildId);
+  await assertAutomatedRole(guild, roleId);
   const member = await guild.members.fetch(row.discordId);
   if (!member.roles.cache.has(roleId)) {
     await member.roles.add(roleId, `Bingo #${row.cardNumber} ${kind}`);
@@ -252,7 +257,7 @@ async function processEntries(
       } else {
         logger.warn(`Ignoring malformed bingo completion event ${id}`);
       }
-      await redis.xack(config.BINGO_REDIS_STREAM, config.BINGO_REDIS_GROUP, id);
+      await redis.xack(BINGO_REDIS_STREAM, BINGO_REDIS_GROUP, id);
     }
   }
   return processed;
@@ -260,7 +265,7 @@ async function processEntries(
 
 async function ensureGroup(redis: Redis): Promise<void> {
   try {
-    await redis.xgroup("CREATE", config.BINGO_REDIS_STREAM, config.BINGO_REDIS_GROUP, "0", "MKSTREAM");
+    await redis.xgroup("CREATE", BINGO_REDIS_STREAM, BINGO_REDIS_GROUP, "0", "MKSTREAM");
   } catch (error) {
     if (!(error as Error).message.includes("BUSYGROUP")) throw error;
   }
@@ -275,16 +280,16 @@ function startCompletionConsumer(client: Client): void {
       try {
         if (redis.status === "wait") await redis.connect();
         await ensureGroup(redis);
-        logger.info(`Bingo completion consumer started as ${config.BINGO_REDIS_GROUP}/${consumer}`);
+        logger.info(`Bingo completion consumer started as ${BINGO_REDIS_GROUP}/${consumer}`);
         while (true) {
           const pending = await (redis.xreadgroup as (...args: unknown[]) => Promise<unknown>)(
-            "GROUP", config.BINGO_REDIS_GROUP, consumer, "COUNT", 25,
-            "STREAMS", config.BINGO_REDIS_STREAM, "0",
+            "GROUP", BINGO_REDIS_GROUP, consumer, "COUNT", 25,
+            "STREAMS", BINGO_REDIS_STREAM, "0",
           ) as RedisStreamReadResponse | null;
           if (await processEntries(redis, client, pending)) continue;
           const fresh = await (redis.xreadgroup as (...args: unknown[]) => Promise<unknown>)(
-            "GROUP", config.BINGO_REDIS_GROUP, consumer, "BLOCK", REDIS_BLOCK_MS, "COUNT", 25,
-            "STREAMS", config.BINGO_REDIS_STREAM, ">",
+            "GROUP", BINGO_REDIS_GROUP, consumer, "BLOCK", REDIS_BLOCK_MS, "COUNT", 25,
+            "STREAMS", BINGO_REDIS_STREAM, ">",
           ) as RedisStreamReadResponse | null;
           await processEntries(redis, client, fresh);
         }

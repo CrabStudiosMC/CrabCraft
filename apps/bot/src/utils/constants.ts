@@ -7,6 +7,9 @@ export const LEADERBOARD_REFRESH_MS = 5 * 60 * 1000;
 /** Interval between Discord/Minecraft username syncs (24 hours). */
 export const IDENTITY_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
+/** Poll the season settings for gallery channel changes each minute. */
+export const GALLERY_CHANNEL_REFRESH_MS = 60 * 1000;
+
 /** Interval between complete Discord gallery reconciliations (6 hours). */
 export const GALLERY_RECONCILE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 

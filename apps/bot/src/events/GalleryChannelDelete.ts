@@ -5,6 +5,7 @@ import * as appDb from "../utils/appDb.js";
 import {
   allocateGallerySyncRevision,
   getGalleryChannelConfig,
+  isGalleryParentChannel,
 } from "../utils/gallerySync.js";
 
 export default class GalleryChannelDeleteEvent extends Event {
@@ -13,7 +14,7 @@ export default class GalleryChannelDeleteEvent extends Event {
   }
 
   async execute(channel: Channel) {
-    if (!getGalleryChannelConfig(channel.id)) return;
+    if (!getGalleryChannelConfig(channel.id) || !isGalleryParentChannel(channel)) return;
     try {
       const revision = await allocateGallerySyncRevision();
       const deletedAt = Math.floor(Date.now() / 1000);

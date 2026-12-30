@@ -1,23 +1,16 @@
 {
-  "guildId": "",
   "roles": {
-    "mod": "",
     "council": "",
     "punished": "",
     "bingoLine": "",
     "bingoBlackout": "",
     "bingoPing": "",
-    "halloween": "",
-    "live": "",
-    "currentSeason": ""
+    "live": ""
   },
   "redis": {
     "host": "localhost",
     "port": 6379,
-    "password": "",
-    "bingoStream": "crabcraft:bingo:completions",
-    "bingoGroup": "crabcraft-bot-bingo",
-    "bingoActiveCardKey": "crabcraft:bingo:active-card"
+    "password": ""
   },
   "channels": {
     "applicationCategory": "",
@@ -29,15 +22,6 @@
     "counting": "",
     "bingo": "",
     "ticketCategory": ""
-  },
-  "gallery": {
-    "channels": []
-  },
-  "halloween": {
-    "enabled": true,
-    "eventId": "halloween-2026",
-    "startsAt": 1790204400,
-    "endsAt": 1793491200
   },
   "bingo": {
     "ownerUserId": "866686984587313173",

@@ -3,6 +3,7 @@ import Discord from "next-auth/providers/discord";
 import { cache } from "react";
 import { getUserForAuth, updateOnLogin } from "@crabcraft/db/queries/auth";
 import { fetchPlayerName } from "@crabcraft/shared/mojang";
+import { getDiscordPermissions } from "@/lib/discord";
 
 declare module "next-auth" {
   interface Session {
@@ -15,6 +16,7 @@ declare module "next-auth" {
       minecraftUsername: string | null;
       minecraftNickname: string | null;
       role: string;
+      discordStaffRole: "moderator" | "game_master" | null;
     };
   }
 }
@@ -25,7 +27,7 @@ declare module "@auth/core/jwt" {
     minecraftUuid?: string | null;
     minecraftUsername?: string | null;
     minecraftNickname?: string | null;
-    role?: string;
+    verified?: boolean;
   }
 }
 
@@ -33,12 +35,12 @@ function clearLocalIdentity(token: {
   minecraftUuid?: string | null;
   minecraftUsername?: string | null;
   minecraftNickname?: string | null;
-  role?: string;
+  verified?: boolean;
 }) {
   token.minecraftUuid = null;
   token.minecraftUsername = null;
   token.minecraftNickname = null;
-  token.role = "unverified";
+  token.verified = false;
 }
 
 const {
@@ -76,7 +78,7 @@ const {
             token.minecraftUuid = user.minecraft_uuid;
             token.minecraftUsername = mcName;
             token.minecraftNickname = user.nickname;
-            token.role = user.role;
+            token.verified = user.role !== "unverified";
             await updateOnLogin(
               profile.id as string,
               profile.username as string,
@@ -90,19 +92,19 @@ const {
           clearLocalIdentity(token);
         }
       } else if (token.discordId) {
-        // Refresh linked identity and permissions on every later request.
+        // Refresh linked identity and verification on every later request.
         try {
           const user = await getUserForAuth(token.discordId);
           if (user) {
             token.minecraftUuid = user.minecraft_uuid;
             token.minecraftUsername = user.minecraft_username;
             token.minecraftNickname = user.nickname;
-            token.role = user.role;
+            token.verified = user.role !== "unverified";
           } else {
             clearLocalIdentity(token);
           }
         } catch (err) {
-          console.error("[auth] JWT role refresh failed:", err);
+          console.error("[auth] Identity refresh failed:", err);
           clearLocalIdentity(token);
         }
       }
@@ -114,7 +116,10 @@ const {
       session.user.minecraftUuid = token.minecraftUuid ?? null;
       session.user.minecraftUsername = token.minecraftUsername ?? null;
       session.user.minecraftNickname = token.minecraftNickname ?? null;
-      session.user.role = token.role ?? "unverified";
+      // A Discord admin can also have a Moderator or Game Master role for Head Hunters.
+      const { isAdmin, staffRole } = await getDiscordPermissions(session.user.discordId);
+      session.user.discordStaffRole = staffRole;
+      session.user.role = isAdmin ? "admin" : staffRole ?? (token.verified ? "verified" : "unverified");
       return session;
     },
   },

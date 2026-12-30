@@ -8,14 +8,12 @@ import {
   createTag, getAdminTags, getTagGlyphCatalogues, getTagPlayerDetails, grantPlayerTag, revokePlayerTag, searchTagPlayers,
   TagAdminError, updateTag, validateTagDefinition, validateTagPlayerUuid, type TagDefinitionInput,
 } from "../src/queries/tag-admin";
-import {
-  getHalloweenTagSourceKey, grantTagInTransaction, HALLOWEEN_2026_TAG_ID, storeTagGlyphCatalogue, syncRoleTags,
-} from "../src/queries/tags";
+import { grantTagInTransaction, storeTagGlyphCatalogue, syncRoleTags } from "../src/queries/tags";
 
 const url = process.env.CRABCRAFT_TEST_DATABASE_URL;
 const namespace = `tag_admin_test_${crypto.randomUUID().replaceAll("-", "")}`;
 const tag: TagDefinitionInput = {
-  id: HALLOWEEN_2026_TAG_ID, name: "Halloween 2026", description: "Completed all three challenges",
+  id: "test-pumpkin", name: "Pumpkin", description: "Completed all three challenges",
   glyph_id: "pumpkin", sort_order: 10, enabled: true,
   discord_role_id: null, role_permanent: false,
 };
@@ -30,7 +28,7 @@ test("catalogue validation matches Java definition bounds and rejects unsafe typ
   expect(validateTagDefinition({ ...tag, id: "a".repeat(96), glyph_id: "g".repeat(128), name: "n".repeat(160), description: "d".repeat(1024), sort_order: -2147483648 })).toBeDefined();
   expect(validateTagDefinition({ ...tag, sort_order: 2147483647 })).toBeDefined();
   for (const invalid of [
-    { id: "a".repeat(97) }, { id: "Halloween" }, { id: "<tag>" }, { glyph_id: "g".repeat(129) }, { glyph_id: "nexo:pumpkin" },
+    { id: "a".repeat(97) }, { id: "Pumpkin" }, { id: "<tag>" }, { glyph_id: "g".repeat(129) }, { glyph_id: "nexo:pumpkin" },
     { name: " " }, { name: "n".repeat(161) }, { description: "d".repeat(1025) }, { name: "hello\u0000" }, { description: "line\nbreak" },
     { sort_order: 0.5 }, { sort_order: NaN }, { sort_order: Infinity }, { sort_order: 2147483648 }, { sort_order: -2147483649 },
     { sort_order: "10" }, { enabled: "true" },
@@ -313,11 +311,11 @@ describe.skipIf(!url)("Website tag administration in disposable PostgreSQL schem
     expect(details.tags.length).toBe(Number(mixed.filter(Boolean).length % 2 === 1));
   });
 
-  test("revocation preserves automatic award receipts so Halloween replays cannot restore ownership", async () => {
+  test("revocation preserves automatic award receipts so replays cannot restore ownership", async () => {
     const uuid = crypto.randomUUID();
     const automatic = {
-      minecraftUuid: uuid, tagId: tag.id, grantedAt: 1_790_300_000, actor: "system:halloween",
-      source: "halloween:halloween-2026", reason: "Completed challenges", sourceKey: getHalloweenTagSourceKey("halloween-2026", uuid),
+      minecraftUuid: uuid, tagId: tag.id, grantedAt: 1_790_300_000, actor: "system:test",
+      source: "test", reason: "Completed challenges", sourceKey: `test:${uuid}:${tag.id}`,
     };
     await database.transaction((tx) => grantTagInTransaction(tx, automatic));
     await revokePlayerTag(mutation(uuid), database);

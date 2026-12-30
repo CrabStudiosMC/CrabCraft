@@ -56,6 +56,22 @@ cp apps/bot/config.example.json apps/bot/config.json
 Fill in the local connection details and Discord IDs, then run `bun run dev`.
 Keep tokens, production configs and `.infisical.json` out of Git.
 
+### Shared settings
+
+The shared section in both `.env.example` files uses the same values. In
+Infisical, supply `/shared` alongside `/web` or `/bot`.
+The Pterodactyl launcher reads the project root by default. If using folders,
+import `/shared` and `/bot` into that root. Web Compose reads `apps/web/.env`.
+
+Set `DISCORD_GUILD_ID` and the fixed `DISCORD_ADMIN_ROLE_ID` in both apps.
+Use **Admin → Permissions** for staff roles and **Admin → Seasons** for the
+current season, its player role and gallery channels. See the
+[upgrade and rollover guide](docs/seasons-and-access.md) before switching versions.
+
+Keep the Redis host, port and password together in `apps/bot/config.json`,
+alongside bot-only roles and channels. Both apps use `CRABCRAFT_API_URL`
+and default to `https://api.crabcraft.net`.
+
 <details>
 <summary><strong>Build, test and database commands</strong></summary>
 
@@ -113,8 +129,9 @@ pair from `apps/minecraft/jars/` on the same network.
 
 A fresh start creates the files under `plugins/CrabUtilities/` on Paper and
 `plugins/crabutilities/` on Velocity. Set the same Redis connection on both.
-Configure PostgreSQL on the proxy and choose a season on each participating backend.
-A blank season disables stats, awards and advancement sync.
+Configure PostgreSQL on the proxy. Set `stats-push.enabled` to `true` only on
+the current survival server. Velocity uses **Admin → Seasons → Set Current**
+for player statistics, awards and advancements. Keep other publishers disabled.
 
 Leave `backend-name: auto` in Paper's `config.yml` for metrics, cross-server
 voice chat and Bingo. Every 10 seconds Velocity pings each registered backend
@@ -135,12 +152,12 @@ name keeps metrics enabled. A blank one keeps them disabled.
 
 | File | Paper | Velocity |
 | --- | --- | --- |
-| `config.yml` | Redis, season, stats, metrics and updates | Redis, database, API, metrics and updates |
+| `config.yml` | Redis, stats, metrics and updates | Redis, database, API, metrics and updates |
 | `messages.yml` | Chat, sleep, mute reminders and punishment dialogs | Chat, announcements, moderation, staff logs and maintenance |
-| `modules/chat.yml` | Global chat, mentions and the website feed | Staff chat, DMs, join and leave rules, Discord and the website feed |
+| `modules/chat.yml` | Global chat and mentions | Staff chat, DMs, join and leave rules and Discord |
 | `modules/voicechat.yml` | Cross-server groups and CrabFM | Cross-server player routing |
 | `modules/moderation.yml` |   | Private staff webhook |
-| `modules/events.yml` | Bingo and Halloween |   |
+| `modules/events.yml` | Bingo |   |
 | `modules/gameplay.yml` | Phantoms and restricted areas |   |
 | `modules/integrations.yml` | Client mods, accurate placement and BlueMap |   |
 | `modules/media.yml` | Music discs, horns and media providers |   |
@@ -148,7 +165,7 @@ name keeps metrics enabled. A blank one keeps them disabled.
 
 Run `/crabutilities reload` on Paper or `/crabutilitiesproxy reload` on Velocity.
 On Paper, append `core`, `messages` or a module name to reload just that file.
-For example, `/crabutilities reload events` refreshes Bingo and Halloween.
+For example, `/crabutilities reload events` refreshes Bingo.
 The command reports settings that still need a restart.
 
 </details>
@@ -388,7 +405,7 @@ TPS covers one minute. Velocity polls registered servers every five seconds.
 After 20 seconds without a fresh sample, only backend availability and last
 seen remain. Check `crabcraft_redis_up` before treating this as a server
 outage. Redis timings measure the snapshot read and PostgreSQL timings
-measure a pooled `SELECT 1` every 30 seconds. API timings exclude chat streams.
+measure a pooled `SELECT 1` every 30 seconds.
 Use `rate(crabcraft_chat_messages_total[1m])` for accepted messages per second.
 
 </details>

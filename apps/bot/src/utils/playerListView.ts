@@ -63,6 +63,7 @@ interface FontContext {
 }
 
 export interface PlayerListImageOptions {
+  seasonName?: string;
   showAvatar?: boolean;
   showPing?: boolean;
   maxPlayers?: number;
@@ -97,7 +98,6 @@ const TITLE_MIN_PADDING = 128;
 const HEADER_RULE_MIN_SPACES = 6;
 const FOOTER_RULE_MIN_SPACES = 18;
 const CRABCRAFT_TITLE = "<#fca800>ᴄʀᴀʙᴄʀᴀғᴛ";
-const SEASON_LINE = "&7sᴇᴀsᴏɴ ᴠɪɪ";
 
 const NONLATIN_GLYPHS = new Map<number, [number, number]>([
   [0x026a, [12, 9]],
@@ -193,7 +193,7 @@ export async function generatePlayerListImage(
   const listWidth = ((masterOffsetX + 2) * columnCount) + 2;
   const listHeight = playersPerColumn * 18 + 2;
 
-  const { headerLines, footerLines } = getDecorationLines(data.count, listWidth, font);
+  const { headerLines, footerLines } = getDecorationLines(data.count, listWidth, font, options.seasonName);
   const decorationWidths = [...headerLines, ...footerLines].map((line) => measureText(line, font));
   const imageWidth = Math.max(listWidth, ...decorationWidths.map((width) => width + 4));
   const listY = headerLines.length > 0 ? headerLines.length * 18 + 2 : 0;
@@ -868,7 +868,7 @@ function gradientColor(colors: Rgba[], index: number, total: number) {
   });
 }
 
-function getDecorationLines(count: number, listWidth: number, font: FontContext) {
+function getDecorationLines(count: number, listWidth: number, font: FontContext, seasonName?: string) {
   const footerStatus = `&7&o( ${count} players currently connected )`;
   const titleWidth = measureText(parseMinecraftText(CRABCRAFT_TITLE), font);
   const footerWidth = measureText(parseMinecraftText(footerStatus), font);
@@ -884,7 +884,7 @@ function getDecorationLines(count: number, listWidth: number, font: FontContext)
     headerLines: [
       "",
       getHeaderRuleLine(headerRuleSpaces),
-      SEASON_LINE,
+      ...(seasonName ? [`&7${seasonName}`] : []),
       "",
     ].map(parseMinecraftText),
     footerLines: [

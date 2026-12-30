@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { leaderboardApiUrl } from "@/lib/leaderboardApi";
 
 interface AwardsResponse {
   awards?: Array<{
@@ -11,7 +12,7 @@ interface AwardsResponse {
 
 export async function GET() {
   try {
-    const response = await fetch("https://api.crabcraft.net/awards", {
+    const response = await fetch(leaderboardApiUrl("/awards"), {
       next: { revalidate: 300 },
     });
     if (!response.ok) throw new Error(`Awards API returned ${response.status}`);

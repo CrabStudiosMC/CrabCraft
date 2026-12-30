@@ -16,12 +16,27 @@ and Redis instances and remove external webhooks and tokens from copied
 configs. A separate Redis instance matters because the stats channel
 (`crabutilities:stats-push`) is shared across servers.
 
-Check `season` in each Paper server's `plugins/CrabUtilities/config.yml`.
-Only the backend with the authoritative player saves should publish to a
-given season. Leave `season: ""` on lobbies and other backends that should
-not publish. A second world's snapshot can overwrite the first world's
-statistics for the same player. After correcting the settings, use
-`/crabutilities reload core` on the authoritative backend to rescan its saves.
+## Publishing seasonal statistics
+
+Enable `stats-push.enabled` in `plugins/CrabUtilities/config.yml` on **one**
+Paper server, the one holding the current world's player saves. Leave it off
+on lobbies and archived worlds. On upgrade, Paper enables publishing wherever
+the old `season` setting was non-empty unless the toggle already exists.
+Check every backend before starting it. The old ID no longer selects a season.
+
+Upgrade Velocity and Paper before changing seasons. Keep the Paper and database
+clocks synchronised. Velocity checks the website's current season for each
+snapshot and skips scans started before the switch. Older Paper versions
+omit the scan time and their updates are skipped after the first switch.
+
+1. Stop the old publisher before changing seasons. A fresh scan of an old
+   world could overwrite the new world's statistics, awards and advancements.
+2. In **Admin → Seasons**, create the season and choose **Set Current**.
+3. Start the new world's publisher. Verify a player's statistics and
+   advancements on the website.
+
+If no season was current when Paper published, set one and run
+`/crabutilities reload core` on the publisher to rescan all saves.
 
 ## Changes from 26.3
 
@@ -111,8 +126,8 @@ cd apps/minecraft
 ```
 
 Install `jars/CrabUtilities.jar` on each Paper backend and
-`jars/CrabUtilities-Velocity.jar` on Velocity. The Bingo and Halloween test
-plugins are for isolated test servers only. Optional integrations are installed
+`jars/CrabUtilities-Velocity.jar` on Velocity. The Bingo test plugin
+is for isolated test servers only. Optional integrations are installed
 separately. Compile-time API versions alone cannot establish runtime support.
 
 If you use custom discs, horns or CrabFM, review the

@@ -10,9 +10,3 @@ global-chat:
       key: "minecraft:block.note_block.pling"
       volume: 1.0
       pitch: 1.0
-
-# Notify players before publishing chat to the website.
-public-chat:
-  enabled: false
-  stream: "crabcraft:public-chat"
-  max-messages: 500

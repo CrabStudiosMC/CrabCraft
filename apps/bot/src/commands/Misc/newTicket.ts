@@ -6,7 +6,7 @@ import {
   type RESTPostAPIApplicationCommandsJSONBody,
 } from "discord.js";
 
-import config from "../../utils/config.js";
+import { isCouncilMember, isModerator } from "../../utils/discordAccess.js";
 import logger from "../../utils/logger.js";
 import { errorContainer } from "../../utils/embeds.js";
 import {
@@ -46,13 +46,9 @@ export default class NewTicketCommand extends SlashCommand {
     }
 
     // Council members can open council tickets for someone else.
-    const executor = await interaction.guild.members
-      .fetch(interaction.user.id)
-      .catch(() => null);
     const canOpenForOthers =
-      executor?.roles.cache.has(config.MOD_ROLE_ID) ||
-      (meta.category === "council" &&
-        executor?.roles.cache.has(config.COUNCIL_ROLE_ID));
+      (meta.category === "council" && isCouncilMember(interaction)) ||
+      await isModerator(interaction);
     if (!canOpenForOthers) {
       await this.replyError(
         interaction,

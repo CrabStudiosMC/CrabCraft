@@ -10,13 +10,14 @@ import {
   TextDisplayBuilder,
   type MessageActionRowComponentBuilder,
 } from "discord.js";
+import config from "./config.js";
 
 const RULES_BANNER_URL = "https://crabcraft.net/rules-info.png";
 
 const TICKET_CHANNEL_URL =
-  "https://discord.com/channels/1215756131671212163/1397191941782896670";
+  `https://discord.com/channels/${config.GUILD_ID}/1397191941782896670`;
 const FAQS_CHANNEL_URL =
-  "https://discord.com/channels/1215756131671212163/1377256699496366191";
+  `https://discord.com/channels/${config.GUILD_ID}/1377256699496366191`;
 const MODPACK_URL = "https://modrinth.com/modpack/crabcraft-modpack";
 
 /** A divider separator with small spacing (matches the source layout). */

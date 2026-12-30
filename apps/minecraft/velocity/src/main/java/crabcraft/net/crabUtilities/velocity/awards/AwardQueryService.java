@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.zaxxer.hikari.HikariDataSource;
 import crabcraft.net.crabUtilities.velocity.api.LeaderboardIdentity;
+import crabcraft.net.crabUtilities.velocity.db.CurrentSeason;
 import org.slf4j.Logger;
 
 import java.sql.Connection;
@@ -23,29 +24,12 @@ public final class AwardQueryService {
         this.logger = logger;
     }
 
-    public String getCurrentSeason() {
-        try (Connection conn = dataSource.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(
-                 "SELECT id FROM seasons WHERE is_current = true LIMIT 1");
-             ResultSet rs = stmt.executeQuery()) {
-            return rs.next() ? rs.getString("id") : null;
-        } catch (SQLException e) {
-            logger.error("Failed to resolve current season", e);
-            return null;
-        }
-    }
-
-    public String resolveSeason(String seasonParam) {
-        if (seasonParam != null && !seasonParam.isEmpty()) return seasonParam;
-        return getCurrentSeason();
-    }
-
     public JsonObject getAllAwards(String seasonParam) {
         return getAllAwards(seasonParam, false);
     }
 
     public JsonObject getAllAwards(String seasonParam, boolean showHidden) {
-        String season = resolveSeason(seasonParam);
+        String season = CurrentSeason.forQuery(dataSource, logger, seasonParam);
         if (season == null) return null;
 
         JsonArray awardsArray = new JsonArray();
@@ -145,7 +129,7 @@ public final class AwardQueryService {
 
     public JsonObject getAwardLeaderboard(String awardId, String seasonParam,
                                            int limit, int offset, boolean showHidden) {
-        String season = resolveSeason(seasonParam);
+        String season = CurrentSeason.forQuery(dataSource, logger, seasonParam);
         if (season == null) return null;
         if (limit <= 0 || limit > 100) limit = 100;
         if (offset < 0) offset = 0;
@@ -253,7 +237,7 @@ public final class AwardQueryService {
     }
 
     public JsonObject getCrownLeaderboard(String seasonParam, int limit, int offset, boolean showHidden) {
-        String season = resolveSeason(seasonParam);
+        String season = CurrentSeason.forQuery(dataSource, logger, seasonParam);
         if (season == null) return null;
         if (limit <= 0 || limit > 100) limit = 100;
         if (offset < 0) offset = 0;
@@ -375,7 +359,7 @@ public final class AwardQueryService {
     }
 
     public JsonObject getPlayerAwards(String uuid, String seasonParam) {
-        String season = resolveSeason(seasonParam);
+        String season = CurrentSeason.forQuery(dataSource, logger, seasonParam);
         if (season == null) return null;
 
         try (Connection conn = dataSource.getConnection()) {

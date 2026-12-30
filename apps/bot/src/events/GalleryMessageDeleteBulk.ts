@@ -5,10 +5,7 @@ import type {
 } from "discord.js";
 import Event from "../structures/Event.js";
 import logger from "../utils/logger.js";
-import {
-  isConfiguredGalleryThread,
-  queueGalleryPostDeletion,
-} from "../utils/gallerySync.js";
+import { queueGalleryPostDeletion } from "../utils/gallerySync.js";
 
 export default class GalleryMessageDeleteBulkEvent extends Event {
   constructor() {
@@ -20,9 +17,8 @@ export default class GalleryMessageDeleteBulkEvent extends Event {
     channel: GuildTextBasedChannel,
   ) {
     if (!channel.isThread() || !messages.has(channel.id)) return;
-    if (!isConfiguredGalleryThread(channel)) return;
     try {
-      await queueGalleryPostDeletion(channel.id);
+      await queueGalleryPostDeletion(channel);
     } catch (error) {
       logger.error(
         `[gallery] Failed to unpublish bulk-deleted starter ${channel.id}: ${String(error)}`,

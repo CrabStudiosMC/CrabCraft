@@ -1,15 +1,26 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
-import { getOverviewStats, getSeasons, getAdminUsers, getAllApplications } from "@crabcraft/db/queries/web";
+import {
+  BOOTSTRAP_ADMIN_ROLE_ID,
+  DISCORD_GUILD_ID,
+  getDiscordTagRoles,
+  listDiscordGalleryChannels,
+  listDiscordRoles,
+  listDiscordSeasonRoles,
+} from "@/lib/discord";
+import { getDiscordAccess } from "@crabcraft/db/queries/access";
+import { getAdminSeasons, getSeasons } from "@crabcraft/db/queries/seasons";
+import { getOverviewStats, getAdminUsers, getAllApplications } from "@crabcraft/db/queries/web";
 import OverviewTab from "@/components/admin/OverviewTab";
 import SeasonsTab from "@/components/admin/SeasonsTab";
 import PlayersTab from "@/components/admin/PlayersTab";
 import ApplicationsTab from "@/components/admin/ApplicationsTab";
 import TagsTab from "@/components/admin/TagsTab";
-import { getDiscordTagRoles } from "@/lib/discord";
+import PermissionsTab from "@/components/admin/PermissionsTab";
 import { getAdminTags, getTagGlyphCatalogues, getTagPlayerDetails, searchTagPlayers, TagAdminError } from "@crabcraft/db/queries/tag-admin";
 
-const TABS = ["overview", "seasons", "players", "applications", "tags"] as const;
+const TABS = ["overview", "seasons", "players", "applications", "tags", "permissions"] as const;
 type Tab = (typeof TABS)[number];
 
 export default async function AdminPage({
@@ -19,7 +30,8 @@ export default async function AdminPage({
 }) {
   const [params, session] = await Promise.all([searchParams, auth()]);
   const isAdmin = session?.user?.role === "admin";
-  const tabs = TABS.filter((tab) => tab !== "tags" || isAdmin);
+  if (!isAdmin && session?.user?.role !== "moderator") redirect("/");
+  const tabs = TABS.filter((tab) => isAdmin || (tab !== "tags" && tab !== "permissions"));
   const activeTab = (tabs.includes(params.tab as Tab) ? params.tab : "overview") as Tab;
   const page = Math.max(1, parseInt(params.page ?? "1", 10) || 1);
 
@@ -51,6 +63,7 @@ export default async function AdminPage({
           <ApplicationsContent status={params.status} season={params.season} />
         )}
         {activeTab === "tags" && <TagsContent search={params.q} player={params.player} />}
+        {isAdmin && activeTab === "permissions" && <PermissionsContent />}
       </div>
     </div>
   );
@@ -81,8 +94,23 @@ async function OverviewContent() {
 }
 
 async function SeasonsContent({ isAdmin }: { isAdmin: boolean }) {
-  const seasons = await getSeasons();
-  return <SeasonsTab seasons={seasons} isAdmin={isAdmin} />;
+  const [seasons, roles, channels] = await Promise.all([
+    getAdminSeasons(),
+    isAdmin ? listDiscordSeasonRoles().catch(() => null) : null,
+    isAdmin ? listDiscordGalleryChannels().catch(() => null) : null,
+  ]);
+  return <SeasonsTab seasons={seasons} isAdmin={isAdmin} roles={roles} channels={channels} />;
+}
+
+async function PermissionsContent() {
+  const [access, roles] = await Promise.all([
+    getDiscordAccess(DISCORD_GUILD_ID).catch(() => null),
+    listDiscordRoles().catch(() => null),
+  ]);
+  if (!access || !roles) {
+    return <p role="alert">Couldn’t load Discord permissions. Refresh to try again.</p>;
+  }
+  return <PermissionsTab access={access} roles={roles} bootstrapRoleId={BOOTSTRAP_ADMIN_ROLE_ID} />;
 }
 
 async function PlayersContent({ search, page, isAdmin }: { search?: string; page: number; isAdmin: boolean }) {

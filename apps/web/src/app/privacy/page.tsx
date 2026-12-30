@@ -12,7 +12,7 @@ export default function PrivacyPage() {
       <header className="mb-10">
         <p className="mb-3 text-xs font-bold uppercase tracking-widest text-orange-500">Information</p>
         <h1 className="text-3xl font-bold sm:text-4xl">Privacy policy</h1>
-        <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">Last updated 2 December 2026</p>
+        <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">Last updated 30 December 2026</p>
       </header>
 
       <div className="space-y-8 text-sm leading-7 text-gray-700 dark:text-gray-300 [&_h2]:mb-2 [&_h2]:text-lg [&_h2]:font-bold [&_h2]:text-gray-900 dark:[&_h2]:text-gray-100 [&_a]:underline [&_a]:underline-offset-4 [&_a]:decoration-orange-500/60">
@@ -34,9 +34,9 @@ export default function PrivacyPage() {
             answers and moderation records are restricted to authorised people.
           </p>
           <p className="mt-3">
-            Public community pages display player names, statistics, awards, gallery
-            posts and recent public in-game chat. Hosting and security services process
-            connection information; player search uses temporary IP-based rate limits.
+            Public community pages display player names, statistics, awards and gallery
+            posts. Hosting and security services process connection information.
+            Player search uses temporary IP-based rate limits.
             We use this information to provide requested services and for our legitimate
             interests in running, protecting and moderating the community.
           </p>

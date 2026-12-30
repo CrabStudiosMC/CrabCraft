@@ -11,7 +11,7 @@
                 "icon": "Home"
             },
             {
-                "name": "Leaderboard",
+                "name": "Leaderboards",
                 "url": "/leaderboard",
                 "icon": "BarChart3"
             },
