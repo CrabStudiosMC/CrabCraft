@@ -33,24 +33,53 @@ function ScoringGuide() {
       <dialog
         ref={dialog}
         aria-labelledby="scoring-title"
-        className="m-auto w-[min(32rem,92vw)] rounded-3xl bg-paper p-6 text-left text-sm leading-relaxed text-foreground shadow-xl backdrop:bg-black/60 sm:p-8"
+        className="themed-scrollbar m-auto max-h-[90dvh] w-[min(40rem,92vw)] overflow-y-auto overscroll-contain rounded-3xl bg-paper px-4 pb-6 text-left text-sm leading-relaxed text-foreground shadow-xl backdrop:bg-black/60 sm:px-8 sm:pb-8"
       >
-        <div className="mb-4 flex items-center justify-between">
+        <div className="sticky top-0 flex items-center justify-between bg-paper pt-4 pb-3 sm:pt-6">
           <h2 id="scoring-title" className="text-xl font-bold">How to play</h2>
           <button type="button" aria-label="Close" onClick={() => dialog.current?.close()} className="cursor-pointer rounded-lg p-2 hover:bg-paper-2">
             <X size={20} />
           </button>
         </div>
-        <p>Finish the month with the most hunter points to become Headmaster and earn a Discord role and an in-game skull badge.</p>
+        <p>Message <strong>@GamingSplosion</strong> on Discord to join. Start hunting once you’re on the leaderboard and your entry has been announced.</p>
         <h3 className="mt-5 mb-1 flex items-center gap-2 font-bold text-orange-600 dark:text-orange-400">
-          <Swords size={18} /> Hunter points
+          <Swords size={18} /> Scoring a kill
         </h3>
-        <p>Each kill earns you the victim’s bounty plus 1 point. Kill the current leader, the Headleader, for their bounty plus 2 instead. That total is the kill value.</p>
-        <p className="mt-2">Everyone tied for the lead with a positive score is a Headleader. Hunter points reset at the end of the month (UTC).</p>
-        <h3 className="mt-5 mb-1 flex items-center gap-2 font-bold text-red-600 dark:text-red-400">
-          <Crosshair size={18} /> Bounty points
+        <p>A solo kill adds the target’s <strong>kill value</strong> to your monthly hunter points.</p>
+        <table className="my-3 w-full rounded-xl bg-paper-2 text-xs tabular-nums sm:text-sm">
+          <thead>
+            <tr className="border-b border-line">
+              <th className="p-2 sm:px-3">Target</th>
+              <th className="py-2">Hunter points</th>
+              <th className="p-2 text-right sm:px-3">Your bounty</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            <tr>
+              <th scope="row" className="p-2 text-left font-medium sm:px-3">Hunter</th>
+              <td className="py-2">Their bounty +&nbsp;1</td>
+              <td className="px-2 text-right sm:px-3">+1</td>
+            </tr>
+            <tr>
+              <th scope="row" className="p-2 text-left font-medium sm:px-3">Headleader</th>
+              <td className="py-2">Their bounty +&nbsp;2</td>
+              <td className="px-2 text-right sm:px-3">+2</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>You’re a <strong>Headleader</strong> if you hold or share first place with a positive hunter score.</p>
+        <p className="mt-2">For a team kill, subtract 2 from the kill value, then split the remaining points between the attackers.</p>
+        <p className="mt-2">Your bounty carries over each month. It can only drop if another player kills you or you receive a penalty.</p>
+        <h3 className="mt-5 mb-1 flex items-center gap-2 font-bold text-orange-600 dark:text-orange-400">
+          <Skull size={18} /> Logging kills
         </h3>
-        <p>Your bounty rises by 1 for a hunter kill or 2 for a Headleader kill. Staying alive can also raise it. Bounties carry over each month and only fall through deaths or penalties.</p>
+        <p>Drop the victim’s head in the Head Hunters crab at spawn or provide a screenshot of the death message. @GamingSplosion counts verified kills daily (GMT).</p>
+        <p className="mt-2">Hunt outside safe zones. Never kill AFK hunters or enter a safe zone to escape a fight.</p>
+        <h3 className="mt-5 mb-1 flex items-center gap-2 font-bold text-orange-600 dark:text-orange-400">
+          <Crown size={18} /> Winning
+        </h3>
+        <p>Finish the month with the most hunter points to earn the <strong>Headmaster</strong> Discord role and in-game badge. Hunter points then reset to zero.</p>
+        <p className="mt-2">At season end, your <strong>current hunter points and bounty</strong> are added together. The highest total wins a £10 gift card of the winner’s choice or equivalent.</p>
       </dialog>
     </>
   );
@@ -89,8 +118,8 @@ export default function HeadHuntersLeaderboard({ month, months, season, players,
     };
   });
   const highlights = [
-    { leaders: standings.filter((p) => p.leader), points: topHunter, title: "Headleader", stat: "hunter", icon: Crown, image: "use_totem" },
-    { leaders: standings.filter((p) => topBounty > 0 && p.bounty === topBounty), points: topBounty, title: "Highest bounty", stat: "bounty", icon: Crosshair, image: "target_hit" },
+    { leaders: standings.filter((p) => p.leader), points: topHunter, title: "Headleader", stat: "hunter", icon: Crown },
+    { leaders: standings.filter((p) => topBounty > 0 && p.bounty === topBounty), points: topBounty, title: "Highest bounty", stat: "bounty", icon: Crosshair },
   ] as const;
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<(typeof columns)[number]["key"]>("hunter");
@@ -112,7 +141,7 @@ export default function HeadHuntersLeaderboard({ month, months, season, players,
       </div>
 
       <div className="mb-6 grid gap-3 sm:mb-8 md:grid-cols-2 md:gap-4 lg:gap-6">
-        {highlights.map(({ leaders, points, title, stat, icon: Icon, image }, index) => (
+        {highlights.map(({ leaders, points, title, stat, icon: Icon }, index) => (
           <Squircle
             key={stat}
             cornerRadius={28}
@@ -123,11 +152,19 @@ export default function HeadHuntersLeaderboard({ month, months, season, players,
               className={`absolute inset-0 -z-10 bg-cover bg-center opacity-55 mix-blend-luminosity ${stat === "hunter" ? "bg-[url(/wrapped/6.webp)]" : "bg-[url(/wrapped/5.webp)]"}`}
             />
             <div className={`absolute inset-0 -z-10 bg-linear-to-r to-transparent ${stat === "hunter" ? "from-[#9a3504] via-[#c44800]/85" : "from-[#630d20] via-[#b12027]/90"}`} />
-            <img
-              src={`/awards/icons/${image}.png`}
-              alt=""
-              className="pixelated absolute top-1/2 right-[7%] w-[26%] max-w-20 -translate-y-1/2 drop-shadow-[0_6px_0_rgba(0,0,0,0.2)] sm:max-w-28 lg:max-w-32"
-            />
+            <div aria-hidden className="absolute top-1/2 right-[7%] w-[26%] max-w-20 -translate-y-1/2 drop-shadow-[0_6px_0_rgba(0,0,0,0.2)] sm:max-w-28 lg:max-w-32">
+              {stat === "hunter" ? (
+                <>
+                  <img src="/awards/icons/damage_dealt.png" alt="" className="pixelated absolute inset-0 w-full -scale-x-100 brightness-80" />
+                  <img src="/awards/icons/damage_dealt.png" alt="" className="pixelated relative w-full" />
+                </>
+              ) : (
+                <>
+                  <Crosshair strokeWidth={0.6} className="absolute -inset-[8%] size-[116%] text-white/60" />
+                  <img src="/awards/icons/death.png" alt="" className="pixelated w-full -scale-x-100 brightness-125" />
+                </>
+              )}
+            </div>
             <h2 className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest sm:text-xs lg:text-sm">
               <Icon size={18} /> {stat === "hunter" && leaders.length > 1 ? "Headleaders" : title}
             </h2>
