@@ -3,7 +3,7 @@ staff-chat:
   format: "<dark_gray>[<aqua>SC</aqua>]</dark_gray> <gray><sender></gray> <dark_gray>></dark_gray> <white><message></white>"
 
 vanish:
-  chat-blocked: "<red>You're vanished. You can only use staff chat (/sc)."
+  chat-blocked: "<red>Public chat is blocked while vanished. Use /msg, /r or staff chat (/sc)."
 
 private-messages:
   outgoing-format: "<gold>(to <target>) <white><message>"

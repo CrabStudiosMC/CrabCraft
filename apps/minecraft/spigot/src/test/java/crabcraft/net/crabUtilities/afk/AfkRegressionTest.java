@@ -81,6 +81,8 @@ final class AfkRegressionTest {
             check(blocked.command(reply, false).isCancelled() && blocked.sent == 0
                     && blocked.manager.isAfk(PLAYER), "muted reply counted as activity");
             blocked.setVanished(true);
+            check(blocked.command(reply, false).isCancelled() && blocked.sent == 0,
+                    "vanish allowed a muted player to reply");
             check(blocked.command("/sc " + UUID.randomUUID(), false).isCancelled() && blocked.sent == 0,
                     "vanish allowed a muted player to send staff chat");
 
@@ -175,8 +177,7 @@ final class AfkRegressionTest {
         fixture.setVanished(true);
         String text = UUID.randomUUID().toString();
         String target = UUID.randomUUID().toString().substring(0, 12);
-        for (String input : List.of(text, "# " + text, "/msg " + target + " " + text,
-                "/minecraft:tell " + target + " " + text, "/r " + text, "/say " + text)) {
+        for (String input : List.of(text, "# " + text, "/minecraft:tell " + target + " " + text, "/say " + text)) {
             boolean cancelled = input.startsWith("/")
                     ? fixture.command(input, false).isCancelled() : fixture.chat(input, false).isCancelled();
             check(cancelled && fixture.messages.equals(List.of(fixture.warning)),
@@ -194,10 +195,14 @@ final class AfkRegressionTest {
         check(fixture.sent == 2 && fixture.messages.size() == 1, "vanish granted staff chat permission");
         fixture.messages.clear();
         fixture.staffPermission = true;
+        for (String input : List.of("/msg " + target + " " + text, "/r " + text)) {
+            check(fixture.command(input, false).isCancelled(), "private command escaped the bridge");
+        }
+        check(fixture.sent == 4 && fixture.messages.isEmpty(), "vanished private messages did not reach Velocity");
         fixture.setVanished(false);
         check(!fixture.chat(text, false).isCancelled(), "public chat stayed blocked after unvanish");
         fixture.command("/r " + text, false);
-        check(fixture.sent == 3 && fixture.messages.isEmpty(), "private replies stayed blocked after unvanish");
+        check(fixture.sent == 5 && fixture.messages.isEmpty(), "private replies stayed blocked after unvanish");
     }
 
     /** Applies Bukkit's cancellation rule when invoking the actual listener methods. */

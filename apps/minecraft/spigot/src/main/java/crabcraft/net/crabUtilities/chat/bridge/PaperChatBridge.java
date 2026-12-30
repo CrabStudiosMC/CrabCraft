@@ -78,10 +78,10 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
                 || state.expiresAt() != null && state.expiresAt() <= Instant.now().getEpochSecond());
     }
 
-    private boolean denyChat(Player player, String command, boolean staffChat) {
+    private boolean denyChat(Player player, String command, boolean allowedInVanish) {
         var state = muteStates.get(player.getUniqueId());
         boolean muted = !allowsSpeech(state);
-        if (!muted && (staffChat || !vanish.isVanished(player))) return false;
+        if (!muted && (allowedInVanish || !vanish.isVanished(player))) return false;
         if (command != null && !isChatCommand(command)) return false;
 
         if (state == null) {
@@ -112,7 +112,12 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onCommand(PlayerCommandPreprocessEvent event) {
         ChatCommandParser.Parsed command = ChatCommandParser.parse(event.getMessage());
-        if (denyChat(event.getPlayer(), event.getMessage(), command.type() == ChatCommandParser.Type.STAFF)) {
+        boolean allowedInVanish = switch (command.type()) {
+            case PRIVATE, REPLY -> !vanish.isPending(event.getPlayer());
+            case STAFF -> true;
+            case NONE -> false;
+        };
+        if (denyChat(event.getPlayer(), event.getMessage(), allowedInVanish)) {
             event.setCancelled(true);
             return;
         }

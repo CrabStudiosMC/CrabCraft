@@ -30,7 +30,7 @@ public final class VanishManager {
 
     private final CrabUtilitiesVelocity plugin;
     // Ping samples use UUIDs, but only the current proxy login owns its vanish state.
-    private final ConcurrentHashMap<UUID, Player> vanishedPlayers = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, Vanish> vanishedPlayers = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Player, Session> sessions = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Player, PendingSession> pendingSessions = new ConcurrentHashMap<>();
     private final AtomicLong revision = new AtomicLong();
@@ -62,13 +62,26 @@ public final class VanishManager {
     }
 
     public boolean isVanished(Player player) {
-        return vanishedPlayers.get(player.getUniqueId()) == player;
+        Vanish vanish = vanishedPlayers.get(player.getUniqueId());
+        return vanish != null && vanish.owner == player;
+    }
+
+    public boolean canReplyToVanished(Player sender, Player target) {
+        Vanish vanish = vanishedPlayers.get(target.getUniqueId());
+        return vanish != null && vanish.owner == target && vanish.recipients.get(sender.getUniqueId()) == sender;
+    }
+
+    public void recordPrivateMessage(Player sender, Player recipient) {
+        Vanish vanish = vanishedPlayers.get(sender.getUniqueId());
+        if (vanish != null && vanish.owner == sender) {
+            vanish.recipients.put(recipient.getUniqueId(), recipient);
+        }
     }
 
     public synchronized void setVanished(Player player, boolean vanished) {
         if (isVanished(player) == vanished) return;
-        if (vanished) vanishedPlayers.put(player.getUniqueId(), player);
-        else vanishedPlayers.remove(player.getUniqueId(), player);
+        if (vanished) vanishedPlayers.put(player.getUniqueId(), new Vanish(player, new ConcurrentHashMap<>()));
+        else vanishedPlayers.remove(player.getUniqueId());
         player.getCurrentServer().ifPresent(connection -> {
             Session session = new Session(connection, revision.incrementAndGet(), vanished, false);
             sessions.put(player, session);
@@ -169,7 +182,8 @@ public final class VanishManager {
     @Subscribe(order = PostOrder.LAST)
     public synchronized void onDisconnect(DisconnectEvent event) {
         Player player = event.getPlayer();
-        vanishedPlayers.remove(player.getUniqueId(), player);
+        if (isVanished(player)) vanishedPlayers.remove(player.getUniqueId());
+        vanishedPlayers.values().forEach(vanish -> vanish.recipients.remove(player.getUniqueId(), player));
         sessions.remove(player);
         pendingSessions.remove(player);
     }
@@ -190,6 +204,10 @@ public final class VanishManager {
                         .map(this::isVisible).orElse(true))
                 .toList();
         event.setPing(builder.clearSamplePlayers().samplePlayers(filteredSample).build());
+    }
+
+    // A fresh vanish starts with no contacts. Backend switches retain the same proxy logins.
+    private record Vanish(Player owner, ConcurrentHashMap<UUID, Player> recipients) {
     }
 
     private record Session(ServerConnection connection, long revision, boolean vanished, boolean acknowledged) {

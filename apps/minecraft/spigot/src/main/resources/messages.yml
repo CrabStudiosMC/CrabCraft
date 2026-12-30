@@ -5,7 +5,7 @@ global-chat:
     highlight: "<yellow><name></yellow>"
 
 vanish:
-  chat-blocked: "<red>You're vanished. You can only use staff chat (/sc)."
+  chat-blocked: "<red>Public chat is blocked while vanished. Use /msg, /r or staff chat (/sc)."
 
 # The group message also accepts <count>.
 tweaks:
