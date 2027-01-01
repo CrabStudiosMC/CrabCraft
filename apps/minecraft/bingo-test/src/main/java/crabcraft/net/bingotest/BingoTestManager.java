@@ -81,20 +81,20 @@ final class BingoTestManager {
 
         BingoTask task = tasks.get(number - 1);
         boolean complete = progressFor(player).isComplete(task);
-        player.sendMessage(CrabMessages.highlight(number + ". " + task.description())
+        player.sendMessage(CrabMessages.accent(number + ". " + task.description())
                 .decorate(TextDecoration.BOLD));
         if (!task.detail().isBlank()) {
             player.sendMessage(CrabMessages.text(task.detail()));
         }
-        player.sendMessage(complete
-                ? CrabMessages.success("Status: complete")
-                : CrabMessages.warning("Status: incomplete"));
-        player.sendMessage(CrabMessages.muted("Detector ID: " + task.id()));
+        player.sendMessage(CrabMessages.label("Status", complete
+                ? CrabMessages.success("complete")
+                : CrabMessages.warning("incomplete")));
+        player.sendMessage(CrabMessages.label("Detector ID", task.id()));
     }
 
     void reset(Player player) {
         progressByPlayer.remove(player.getUniqueId());
-        player.sendMessage(CrabMessages.warning(
+        player.sendMessage(CrabMessages.success(
                 "Your checklist and detector state have been reset."));
     }
 

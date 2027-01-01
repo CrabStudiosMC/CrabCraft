@@ -1,7 +1,6 @@
 package crabcraft.net.crabUtilities.spectator;
 
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
+import crabcraft.net.crabUtilities.CrabMessages;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.command.Command;
@@ -38,24 +37,21 @@ public final class SpectatorBackCommand implements CommandExecutor, Listener {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(Component.text("Only players can use /specback.", NamedTextColor.RED));
+            sender.sendMessage(CrabMessages.error("Only players can use /specback."));
             return true;
         }
         if (args.length != 0) {
-            player.sendMessage(Component.text("Usage: ", NamedTextColor.RED)
-                    .append(Component.text("/specback", NamedTextColor.GOLD)));
+            player.sendMessage(CrabMessages.error("Usage: /specback"));
             return true;
         }
         if (player.getGameMode() != GameMode.SPECTATOR) {
-            player.sendMessage(Component.text(
-                    "You must be in spectator mode to use /specback.", NamedTextColor.RED));
+            player.sendMessage(CrabMessages.error("Switch to spectator mode first."));
             return true;
         }
 
         Location startingLocation = startingLocations.get(player.getUniqueId());
         if (startingLocation == null) {
-            player.sendMessage(Component.text(
-                    "No spectator starting location is recorded.", NamedTextColor.RED));
+            player.sendMessage(CrabMessages.error("No spectator start point saved."));
             return true;
         }
 
@@ -64,12 +60,11 @@ public final class SpectatorBackCommand implements CommandExecutor, Listener {
                 return;
             }
             if (error != null || !Boolean.TRUE.equals(success)) {
-                player.sendMessage(Component.text(
-                        "Could not return you to your spectator starting location.", NamedTextColor.RED));
+                player.sendMessage(CrabMessages.error(
+                        "Couldn't return to your spectator start point."));
                 return;
             }
-            player.sendMessage(Component.text(
-                    "Returned to your spectator starting location.", NamedTextColor.GREEN));
+            player.sendMessage(CrabMessages.success("Returned to your spectator start point."));
         });
         return true;
     }

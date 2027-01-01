@@ -5,7 +5,7 @@ global-chat:
     highlight: "<yellow><name></yellow>"
 
 vanish:
-  chat-blocked: "<red>Public chat is blocked while vanished. Use /msg, /r or staff chat (/sc)."
+  chat-blocked: "<#F77069>Chat blocked while vanished. Use /msg, /r or /sc."
 
 # The group message also accepts <count>.
 tweaks:
@@ -18,14 +18,14 @@ punishments:
   appeal: '<click:open_url:"https://discord.crabcraft.net">discord.crabcraft.net</click>'
   mute-reminder:
     temporary: |-
-      <#F97316>You can use text and voice chat again in <remaining>.
-      <#FDBA74><reason>
-      <gray>Appeal at <appeal>
+      <#F77069>You can use text and voice chat again in <#FCD05C><remaining></#FCD05C>.
+      <#F4F1EA><reason>
+      <#B0B0B0>Appeal at <appeal>
     permanent: |-
-      <#F97316>You can't use text or voice chat.
-      <#FDBA74><reason>
-      <gray>Appeal at <appeal>
-  chat-connecting: "<red>Chat is still connecting. Please try again."
+      <#F77069>You can't use text or voice chat.
+      <#F4F1EA><reason>
+      <#B0B0B0>Appeal at <appeal>
+  chat-connecting: "<#F77069>Chat is still connecting. Please try again."
 
   # /history
   history:
@@ -50,7 +50,7 @@ punishments:
     hint: >-
       Leave the duration blank to keep the expiry.
       Enter a new duration from now (e.g. 1d30m) or permanent.
-    invalid-input: "<red>Enter a reason and check the length of your changes."
+    invalid-input: "<#F77069>Enter a reason and check the length of your changes."
   undo:
     title: "Undo <type> <gold>#<id></gold>?"
     player: "Player"

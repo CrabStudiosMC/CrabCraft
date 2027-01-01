@@ -39,11 +39,11 @@ public class OfflinePlayerInventoryStore {
         byte[] original = Files.exists(path) ? Files.readAllBytes(path) : null;
         // Use Paper's normal player data conversion and .dat_old recovery before decoding items.
         CompoundTag root = server.getPlayerList().playerIo.load(new NameAndId(playerId, playerName))
-                .orElseThrow(() -> new IOException("No readable player data is stored on this server."));
+                .orElseThrow(() -> new IOException("No readable player data on this server."));
         requireUnchanged(path, original);
         int currentVersion = SharedConstants.getCurrentVersion().dataVersion().version();
         if (root.getIntOr("DataVersion", -1) > currentVersion) {
-            throw new IOException("Player data was saved by a newer Minecraft version.");
+            throw new IOException("Save requires a newer Minecraft version.");
         }
         root.putInt("DataVersion", currentVersion);
         return new Snapshot(playerId, playerName, enderChest, path, original, root,
@@ -82,7 +82,7 @@ public class OfflinePlayerInventoryStore {
             throw new IllegalStateException("Offline inventories must be accessed on the server thread.");
         }
         if (Bukkit.getPlayer(playerId) != null) {
-            throw new IOException("The player has come online; reopen their inventory.");
+            throw new IOException("Player now online. Reopen their inventory.");
         }
     }
 
@@ -93,7 +93,7 @@ public class OfflinePlayerInventoryStore {
         for (Tag entry : slotList(root, enderChest ? "EnderItems" : "Inventory")) {
             ItemStackWithSlot saved = decode(ItemStackWithSlot.CODEC, operations, entry);
             int slot = inventorySlot(saved.slot(), enderChest);
-            if (seen[slot]) throw new IOException("Player inventory contains a duplicate slot: " + slot);
+            if (seen[slot]) throw new IOException("Duplicate slot: " + slot);
             seen[slot] = true;
             contents[slot] = CraftItemStack.asBukkitCopy(saved.stack());
         }
@@ -151,7 +151,7 @@ public class OfflinePlayerInventoryStore {
 
     static int inventorySlot(int savedSlot, boolean enderChest) throws IOException {
         if (savedSlot < 0 || savedSlot >= (enderChest ? 27 : 36)) {
-            throw new IOException("Player inventory contains an unsupported slot: " + savedSlot);
+            throw new IOException("Unsupported slot: " + savedSlot);
         }
         return savedSlot;
     }
@@ -227,7 +227,7 @@ public class OfflinePlayerInventoryStore {
             current = null;
         }
         if (!Arrays.equals(expectedBytes, current)) {
-            throw new SnapshotConflictException("Player data changed while the inventory was open; reopen it before editing.");
+            throw new SnapshotConflictException("Player data changed. Reopen before editing.");
         }
     }
 

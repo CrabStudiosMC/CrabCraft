@@ -7,10 +7,10 @@ import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ServerConnection;
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
+import crabcraft.net.crabUtilities.CrabMessages;
 import crabcraft.net.crabUtilities.chatbridge.ChatBridgeProtocol;
 import crabcraft.net.crabUtilities.velocity.CrabUtilitiesVelocity;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 
 import java.util.Optional;
@@ -110,9 +110,7 @@ public final class VelocityChatBridge {
         if (plugin.getMessageManager().denyMutedSender(player)) return;
         if (!plugin.getStaffChatManager().hasPermission(player)) {
             plugin.getMessageManager().deliver(player,
-                    Component.text(
-                            "You do not have permission to use staff chat.",
-                            NamedTextColor.RED));
+                    CrabMessages.error("You don't have permission to use staff chat."));
             return;
         }
 

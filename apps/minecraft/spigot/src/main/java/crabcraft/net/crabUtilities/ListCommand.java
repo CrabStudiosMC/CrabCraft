@@ -50,8 +50,7 @@ final class ListCommand implements CommandExecutor {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (args.length != 0) return false;
-        sender.sendMessage(render(sender));
+        sender.sendMessage(args.length == 0 ? render(sender) : CrabMessages.error("Usage: " + command.getUsage()));
         return true;
     }
 

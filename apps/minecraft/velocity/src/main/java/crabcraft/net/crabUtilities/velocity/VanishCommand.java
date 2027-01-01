@@ -4,8 +4,7 @@ import com.mojang.brigadier.tree.LiteralCommandNode;
 import com.velocitypowered.api.command.BrigadierCommand;
 import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.proxy.Player;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
+import crabcraft.net.crabUtilities.CrabMessages;
 
 /** Proxy command so the same state follows staff to every backend. */
 public final class VanishCommand {
@@ -30,10 +29,9 @@ public final class VanishCommand {
 
     private static int update(CrabUtilitiesVelocity plugin, Player player, boolean vanished) {
         plugin.getVanishManager().setVanished(player, vanished);
-        player.sendMessage(Component.text(vanished
-                        ? "Vanish enabled. Staff can still see you."
-                        : "Vanish disabled.",
-                vanished ? NamedTextColor.GREEN : NamedTextColor.YELLOW));
+        player.sendMessage(CrabMessages.success(vanished
+                ? "Vanish enabled. Staff can still see you."
+                : "Vanish disabled."));
         return 1;
     }
 }

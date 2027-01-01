@@ -55,7 +55,7 @@ public final class TagsDialog implements Listener {
     public void open(Player player) {
         service.runOnMain(() -> {
             if (service.isSelecting(player.getUniqueId())) {
-                player.sendMessage(CrabMessages.muted("Your tag is still saving, please wait a moment."));
+                player.sendMessage(CrabMessages.muted("Your tag is still saving."));
                 return;
             }
             // Keep Settings active until the reply so Done can still cancel navigation.
@@ -67,7 +67,7 @@ public final class TagsDialog implements Listener {
                 } else {
                     dismiss(player);
                     player.closeDialog();
-                    player.sendMessage(CrabMessages.error("Tags are temporarily unavailable. Please try /tags again."));
+                    player.sendMessage(CrabMessages.error("Tags unavailable. Try /tags again."));
                 }
             });
         });
@@ -86,7 +86,7 @@ public final class TagsDialog implements Listener {
         if (entry == null) {
             dismiss(player);
             player.closeDialog();
-            player.sendMessage(CrabMessages.error("Your tags need refreshing. Please open /tags again."));
+            player.sendMessage(CrabMessages.error("Reopen /tags to refresh your tags."));
             return;
         }
         TagSnapshot snapshot = entry.snapshot();
@@ -152,7 +152,7 @@ public final class TagsDialog implements Listener {
             if (response.timedOut()) {
                 dismiss(player);
                 player.closeDialog();
-                player.sendMessage(CrabMessages.warning("Your tag change is unconfirmed. Reopen /tags to check before trying again."));
+                player.sendMessage(CrabMessages.warning("Change unconfirmed. Check /tags before retrying."));
                 return;
             }
             switch (response.status()) {
@@ -161,17 +161,17 @@ public final class TagsDialog implements Listener {
                     show(player, page);
                 }
                 case STALE_STATE -> {
-                    player.sendMessage(CrabMessages.warning("Your tags changed while this menu was open. Please choose again."));
+                    player.sendMessage(CrabMessages.warning("Your tags changed. Choose again."));
                     show(player, page);
                 }
                 case NOT_OWNED, DISABLED, UNKNOWN_TAG -> {
-                    player.sendMessage(CrabMessages.error("That tag is no longer available to select."));
+                    player.sendMessage(CrabMessages.error("That tag is no longer available."));
                     show(player, page);
                 }
                 case UNAVAILABLE -> {
                     dismiss(player);
                     player.closeDialog();
-                    player.sendMessage(CrabMessages.error("Your tag could not be saved. Please try /tags again."));
+                    player.sendMessage(CrabMessages.error("Couldn't save your tag. Try /tags again."));
                 }
             }
         });

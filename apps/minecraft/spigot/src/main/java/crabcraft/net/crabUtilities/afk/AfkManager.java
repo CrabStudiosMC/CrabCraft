@@ -61,7 +61,7 @@ public final class AfkManager implements Listener, CommandExecutor {
             return true;
         }
         if (!sender.hasPermission("crabutilities.afk")) {
-            sender.sendMessage(CrabMessages.error("You do not have permission to use /afk."));
+            sender.sendMessage(CrabMessages.NO_PERMISSION);
             return true;
         }
         if (args.length != 0) {

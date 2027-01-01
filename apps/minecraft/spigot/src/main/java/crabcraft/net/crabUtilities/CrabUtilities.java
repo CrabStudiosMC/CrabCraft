@@ -19,6 +19,7 @@ import crabcraft.net.crabUtilities.chat.bridge.PaperChatBridge;
 import crabcraft.net.crabUtilities.config.MessageTemplates;
 import crabcraft.net.crabUtilities.config.ModuleConfigManager;
 import crabcraft.net.crabUtilities.coordinates.CoordinateHelperCommand;
+import crabcraft.net.crabUtilities.coordinates.DeathCoordinatesListener;
 import crabcraft.net.crabUtilities.enderman.EndermanGriefListener;
 import crabcraft.net.crabUtilities.endportals.EndPortalBlockerListener;
 import crabcraft.net.crabUtilities.happyghast.HappyGhastSpeedManager;
@@ -185,6 +186,7 @@ public final class CrabUtilities extends JavaPlugin {
         Bukkit.getPluginManager().registerEvents(new CauldronRecipeListener(this), this);
         Bukkit.getPluginManager().registerEvents(new EndermanGriefListener(this), this);
         Bukkit.getPluginManager().registerEvents(new ShulkerShellListener(this), this);
+        Bukkit.getPluginManager().registerEvents(new DeathCoordinatesListener(), this);
         Bukkit.getPluginManager().registerEvents(new PlayerHeadDropsListener(this), this);
         Bukkit.getPluginManager().registerEvents(new PersistentHeadsListener(this), this);
         Bukkit.getPluginManager().registerEvents(new ExperienceClumpListener(this), this);
@@ -309,7 +311,7 @@ public final class CrabUtilities extends JavaPlugin {
         // grouped voice across backends via Redis.
         // Soft dependency — skipped silently if the SVC plugin isn't installed.
         getCommand("staffvc").setExecutor((sender, command, label, args) -> {
-            sender.sendMessage(CrabMessages.error("Staff voice chat is unavailable on this server."));
+            sender.sendMessage(CrabMessages.error("Staff voice chat is unavailable."));
             return true;
         });
         if (Bukkit.getPluginManager().getPlugin("voicechat") != null) {

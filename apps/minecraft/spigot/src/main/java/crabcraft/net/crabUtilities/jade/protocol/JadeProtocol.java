@@ -1,5 +1,6 @@
 package crabcraft.net.crabUtilities.jade.protocol;
 
+import crabcraft.net.crabUtilities.CrabMessages;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -193,7 +194,8 @@ public class JadeProtocol {
             return;
         }
         if (!payload.protocolVersion().equals(PROTOCOL_VERSION)) {
-            player.sendSystemMessage(Component.literal("You are using a different version of Jade than the server. Please update Jade or report to the server operator").withColor(0xff0000));
+            player.sendSystemMessage(Component.literal("Jade version mismatch. Update Jade or contact staff.")
+                    .withColor(CrabMessages.ERROR.value()));
             return;
         }
         sendHandshake(player);

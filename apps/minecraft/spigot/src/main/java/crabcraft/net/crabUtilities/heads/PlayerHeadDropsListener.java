@@ -48,7 +48,7 @@ public class PlayerHeadDropsListener implements Listener {
                 .append(Component.text("'s Head", NamedTextColor.GOLD))
                 .decoration(TextDecoration.ITALIC, false));
         final Component killerName = NicknameComponentResolver.forPlayer(killer);
-        meta.lore(List.of(Component.text("Killed by ", NamedTextColor.GRAY)
+        meta.lore(List.of(Component.text("Killed by: ", NamedTextColor.GRAY)
                 .append(killerName != null ? killerName : Component.text(killer.getName(), NamedTextColor.GRAY))
                 .decoration(TextDecoration.ITALIC, false),
                 Component.text("Killed on: " + formatDate(LocalDate.now()), NamedTextColor.GRAY)

@@ -5,10 +5,9 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.velocitypowered.api.command.BrigadierCommand;
 import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.proxy.Player;
+import crabcraft.net.crabUtilities.CrabMessages;
 import crabcraft.net.crabUtilities.velocity.CrabUtilitiesVelocity;
 import crabcraft.net.crabUtilities.velocity.messaging.PlayerLookup;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
 
 /** Registers the network-wide player voice-call command. */
 public final class CallCommand {
@@ -23,7 +22,7 @@ public final class CallCommand {
                         .executes(ctx -> {
                             if (!(ctx.getSource() instanceof Player caller)) return playerOnly(ctx.getSource());
                             var target = PlayerLookup.resolve(plugin, ctx.getArgument("target", String.class));
-                            if (target.isEmpty()) return error(caller, "Player not found or not online.");
+                            if (target.isEmpty()) return error(caller, "Player not found.");
                             var manager = plugin.getCallManager();
                             if (manager == null) return unavailable(caller);
                             manager.invite(caller, target.get());
@@ -55,11 +54,11 @@ public final class CallCommand {
     }
 
     private static int unavailable(Player player) {
-        return error(player, "Voice calls are not available right now.");
+        return error(player, "Voice calls are unavailable.");
     }
 
     private static int error(CommandSource source, String message) {
-        source.sendMessage(Component.text(message, NamedTextColor.RED));
+        source.sendMessage(CrabMessages.error(message));
         return 0;
     }
 }

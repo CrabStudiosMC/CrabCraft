@@ -1,10 +1,10 @@
 package crabcraft.net.crabUtilities.restrictedarea;
 
+import crabcraft.net.crabUtilities.CrabMessages;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.event.ClickEvent;
-import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 
 import java.util.ArrayList;
@@ -28,7 +28,7 @@ public final class VerificationReminderRegressionTest {
         reminder.send(first, player);
         check(messages.size() == 1, "first blocked action did not send a reminder");
         Component message = messages.getFirst();
-        check(NamedTextColor.RED.equals(message.color()), "reminder is not red");
+        check(CrabMessages.ERROR.equals(message.color()), "reminder must use the error colour");
         check(((TextComponent) message).content().contains("complete the short form"),
                 "reminder does not explain how to get verified");
         Component link = message.children().getFirst();

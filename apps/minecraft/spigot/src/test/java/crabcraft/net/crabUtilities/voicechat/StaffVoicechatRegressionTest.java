@@ -73,8 +73,9 @@ final class StaffVoicechatRegressionTest {
         check(fixture.apiReads == 0, "console command accessed a player connection");
 
         fixture.permitted = true;
-        check(!fixture.command().onCommand(fixture.player, null, "staffvc", new String[]{"someone"}),
-                "unexpected arguments were accepted");
+        check(fixture.command().onCommand(fixture.player, null, "staffvc", new String[]{"someone"})
+                        && fixture.lastMessage().equals("Usage: /staffvc"),
+                "unexpected arguments did not show the staff voice chat usage");
         check(fixture.apiReads == 0, "invalid arguments changed a voice connection");
 
         new StaffVoicechatCommand(() -> null).onCommand(fixture.player, null, "staffvc", new String[0]);

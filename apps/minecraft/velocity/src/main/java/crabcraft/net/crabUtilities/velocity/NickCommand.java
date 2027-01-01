@@ -12,9 +12,9 @@ import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.command.PlayerAvailableCommandsEvent;
 import com.velocitypowered.api.permission.Tristate;
 import com.velocitypowered.api.proxy.Player;
+import crabcraft.net.crabUtilities.CrabMessages;
 import crabcraft.net.crabUtilities.velocity.db.PostgresStatsWriter.NicknamePlayer;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
 
 import java.util.List;
 import java.util.Locale;
@@ -44,7 +44,7 @@ public final class NickCommand {
                         .executes(context -> execute(context.getSource(),
                                 context.getArgument("nickname-or-player", String.class))))
                 .executes(context -> {
-                    error(context.getSource(), "Usage: /nick <nickname|off> or /nick <player> <nickname|off>");
+                    error(context.getSource(), "Usage: /nick [player] <nickname|off>");
                     return 0;
                 }).build();
     }
@@ -52,12 +52,12 @@ public final class NickCommand {
     private int execute(CommandSource source, String input) {
         String[] arguments = input.strip().split("\\s+", 3);
         if (arguments.length < 1 || arguments.length > 2) {
-            error(source, "Usage: /nick <nickname|off> or /nick <player> <nickname|off>");
+            error(source, "Usage: /nick [player] <nickname|off>");
             return 0;
         }
         boolean other = arguments.length == 2;
         if (!canChange(source, other)) {
-            error(source, "You do not have permission to change " + (other ? "other players' nicknames." : "your nickname."));
+            error(source, "You don't have permission to change " + (other ? "other players' nicknames." : "your nickname."));
             return 0;
         }
         if (!other && !(source instanceof Player)) {
@@ -67,7 +67,7 @@ public final class NickCommand {
         String raw = arguments[arguments.length - 1];
         String nickname = isReset(raw) ? "" : raw;
         if (!nickname.isEmpty() && !isValidNickname(nickname)) {
-            error(source, "Nicknames must contain 1–32 visible characters without spaces or control characters.");
+            error(source, "Nicknames must be 1–32 visible characters without spaces.");
             return 0;
         }
         boolean queued = plugin.runDatabaseTask("nickname-command", () -> {
@@ -82,27 +82,26 @@ public final class NickCommand {
                     target = new NicknamePlayer(player.getUniqueId(), player.getUsername());
                 }
                 if (target == null) {
-                    error(source, "No registered player was found with that account name.");
+                    error(source, "Player not found.");
                     return;
                 }
                 if (!plugin.getNicknameListener().changeNickname(target.uuid(), nickname)) {
-                    error(source, "The nickname could not be saved. Check the player's linked profile and try again.");
+                    error(source, "Couldn't save the nickname. Check the linked profile.");
                     return;
                 }
                 Component confirmation = confirmation(nickname);
                 if (source instanceof Player player && player.getUniqueId().equals(target.uuid())) {
                     source.sendMessage(confirmation);
                 } else {
-                    source.sendMessage(Component.text(target.username() + ": ", NamedTextColor.GREEN)
-                            .append(confirmation));
+                    source.sendMessage(CrabMessages.label(target.username(), confirmation));
                     plugin.getServer().getPlayer(target.uuid()).ifPresent(player -> player.sendMessage(confirmation));
                 }
             } catch (Exception e) {
                 plugin.getLogger().error("Nickname command failed", e);
-                error(source, "The nickname could not be saved. Please try again.");
+                error(source, "Couldn't save the nickname. Try again.");
             }
         });
-        if (!queued) error(source, "Nickname changes are temporarily unavailable. Please try again.");
+        if (!queued) error(source, "Nickname changes are unavailable. Try again later.");
         return queued ? 1 : 0;
     }
 
@@ -149,13 +148,14 @@ public final class NickCommand {
     }
 
     private static Component confirmation(String nickname) {
-        return nickname.isEmpty() ? Component.text("Your nickname has been reset.", NamedTextColor.GREEN)
-                : Component.text("Your nickname is now ", NamedTextColor.GREEN)
-                        .append(NicknameComponentParser.parse(nickname)).append(Component.text(".", NamedTextColor.GREEN));
+        return nickname.isEmpty() ? CrabMessages.success("Your nickname has been reset.")
+                : CrabMessages.success("Your nickname is now ")
+                        .append(NicknameComponentParser.parse(nickname).colorIfAbsent(CrabMessages.HIGHLIGHT))
+                        .append(CrabMessages.success("."));
     }
 
     private static void error(CommandSource source, String message) {
-        source.sendMessage(Component.text(message, NamedTextColor.RED));
+        source.sendMessage(CrabMessages.error(message));
     }
 
     @Subscribe(order = PostOrder.LAST)

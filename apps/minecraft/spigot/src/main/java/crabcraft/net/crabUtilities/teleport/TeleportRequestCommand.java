@@ -59,34 +59,37 @@ public final class TeleportRequestCommand implements TabExecutor, Listener {
         switch (command.getName()) {
             case "tpa", "tpahere" -> {
                 if (!player.hasPermission(PERMISSION)) {
-                    player.sendMessage(CrabMessages.error("You don't have permission to send teleport requests."));
+                    player.sendMessage(CrabMessages.NO_PERMISSION);
                 } else if (args.length != 1) {
-                    return false;
+                    player.sendMessage(CrabMessages.error("Usage: " + command.getUsage()));
                 } else {
                     request(player, args[0], command.getName().equals("tpahere"));
                 }
             }
             case "tpaccept", "tpdeny" -> {
-                if (args.length > 1) return false;
+                if (args.length > 1) {
+                    player.sendMessage(CrabMessages.error("Usage: " + command.getUsage()));
+                    return true;
+                }
                 var matches = incoming(player)
                         .filter(request -> args.length == 0 || request.sender().getName().equalsIgnoreCase(args[0]))
                         .toList();
                 if (matches.isEmpty()) {
                     player.sendMessage(CrabMessages.error("No matching teleport request."));
                 } else if (matches.size() > 1) {
-                    player.sendMessage(CrabMessages.warning("You have multiple requests. Use /" + label + " <player>."));
+                    player.sendMessage(CrabMessages.warning("Use /" + label + " <player>."));
                 } else {
                     respond(matches.getFirst(), command.getName().equals("tpaccept"));
                 }
             }
             case "tpauto" -> {
-                if (args.length != 0) return false;
-                if (autoAccept.remove(player.getUniqueId())) {
-                    player.sendMessage(CrabMessages.text("You now need to accept each /tpa request."));
+                if (args.length != 0) {
+                    player.sendMessage(CrabMessages.error("Usage: " + command.getUsage()));
+                } else if (autoAccept.remove(player.getUniqueId())) {
+                    player.sendMessage(CrabMessages.success("You are no longer automatically accepting teleport requests."));
                 } else {
                     autoAccept.add(player.getUniqueId());
-                    player.sendMessage(CrabMessages.success("New /tpa requests will be accepted automatically until you leave. "
-                            + "Use /tpauto to turn this off. /tpahere still needs your approval."));
+                    player.sendMessage(CrabMessages.success("You are now automatically accepting teleport requests."));
                 }
             }
         }
@@ -119,10 +122,8 @@ public final class TeleportRequestCommand implements TabExecutor, Listener {
         pending.add(request);
         sender.sendMessage(CrabMessages.success("Teleport request sent to " + recipient.getName() + "."));
         String action = here ? " wants you to teleport to them." : " wants to teleport to you.";
-        recipient.sendMessage(CrabMessages.highlight(sender.getName()).append(CrabMessages.text(action))
-                .append(CrabMessages.muted(" Expires in " + LIFETIME.toSeconds() + " seconds.\n"))
-                .append(CrabMessages.success("[Accept]").clickEvent(button(request, true)))
-                .append(CrabMessages.error(" [Deny]").clickEvent(button(request, false))));
+        recipient.sendMessage(CrabMessages.invitation(sender.getName(), action, LIFETIME.toSeconds(),
+                button(request, true), button(request, false)));
     }
 
     // Bind each button to its original request, even if the same player asks again.
@@ -148,8 +149,8 @@ public final class TeleportRequestCommand implements TabExecutor, Listener {
             return;
         }
         if (!accept) {
-            sender.sendMessage(CrabMessages.text(recipient.getName() + " denied your teleport request."));
-            recipient.sendMessage(CrabMessages.text("Denied the teleport request from " + sender.getName() + "."));
+            sender.sendMessage(CrabMessages.error(recipient.getName() + " declined your teleport request."));
+            recipient.sendMessage(CrabMessages.success("Declined the teleport request from " + sender.getName() + "."));
         } else if (request.here()) {
             teleport(recipient, sender);
         } else {

@@ -3,12 +3,9 @@ package crabcraft.net.crabUtilities.velocity;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import com.velocitypowered.api.command.BrigadierCommand;
 import com.velocitypowered.api.command.CommandSource;
+import crabcraft.net.crabUtilities.CrabMessages;
 import crabcraft.net.crabUtilities.velocity.tags.TagCommand;
-import crabcraft.net.crabUtilities.update.ReleaseInfo;
 import crabcraft.net.crabUtilities.velocity.update.UpdateService;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
-
 
 public class ReloadCommand {
 
@@ -25,11 +22,11 @@ public class ReloadCommand {
                                 plugin.reload();
                             } catch (VelocityConfig.LoadException e) {
                                 plugin.getLogger().warn("Reload cancelled. {}", e.getMessage());
-                                ctx.getSource().sendMessage(Component.text(e.getMessage(), NamedTextColor.RED));
+                                ctx.getSource().sendMessage(CrabMessages.error(e.getMessage()));
                                 return 0;
                             }
-                            ctx.getSource().sendMessage(Component.text(
-                                    "CrabUtilities Velocity config reloaded.", NamedTextColor.GREEN));
+                            ctx.getSource().sendMessage(CrabMessages.success(
+                                    "CrabUtilities Velocity config reloaded."));
                             return 1;
                         })
                 )
@@ -38,11 +35,11 @@ public class ReloadCommand {
                         .then(BrigadierCommand.literalArgumentBuilder("start")
                                 .executes(ctx -> {
                                     if (plugin.getWebServer().start()) {
-                                        ctx.getSource().sendMessage(Component.text(
-                                                "Web API started.", NamedTextColor.GREEN));
+                                        ctx.getSource().sendMessage(CrabMessages.success(
+                                                "Web API started."));
                                     } else {
-                                        ctx.getSource().sendMessage(Component.text(
-                                                "Web API is already running or failed to start. Check console for details.", NamedTextColor.RED));
+                                        ctx.getSource().sendMessage(CrabMessages.error(
+                                                "Web API already running or failed to start. Check the console."));
                                     }
                                     return 1;
                                 })
@@ -51,18 +48,18 @@ public class ReloadCommand {
                                 .executes(ctx -> {
                                     if (plugin.getWebServer().isRunning()) {
                                         plugin.getWebServer().stop();
-                                        ctx.getSource().sendMessage(Component.text(
-                                                "Web API stopped.", NamedTextColor.GREEN));
+                                        ctx.getSource().sendMessage(CrabMessages.success(
+                                                "Web API stopped."));
                                     } else {
-                                        ctx.getSource().sendMessage(Component.text(
-                                                "Web API is not running.", NamedTextColor.RED));
+                                        ctx.getSource().sendMessage(CrabMessages.error(
+                                                "Web API is not running."));
                                     }
                                     return 1;
                                 })
                         )
                         .executes(ctx -> {
-                            ctx.getSource().sendMessage(Component.text(
-                                    "Usage: /crabutilitiesproxy webapi <start|stop>", NamedTextColor.RED));
+                            ctx.getSource().sendMessage(CrabMessages.error(
+                                    "Usage: /crabutilitiesproxy webapi <start|stop>"));
                             return 0;
                         })
                 )
@@ -78,16 +75,15 @@ public class ReloadCommand {
                                     return 1;
                                 }))
                         .executes(ctx -> {
-                            ctx.getSource().sendMessage(Component.text(
-                                    "Usage: /crabutilitiesproxy update <check|download|status>",
-                                    NamedTextColor.RED));
+                            ctx.getSource().sendMessage(CrabMessages.error(
+                                    "Usage: /crabutilitiesproxy update <check|download|status>"));
                             return 0;
                         })
                 )
                 .then(TagCommand.tree(plugin))
                 .executes(ctx -> {
-                    ctx.getSource().sendMessage(Component.text(
-                            "Usage: /crabutilitiesproxy <reload|webapi|update|tags>", NamedTextColor.RED));
+                    ctx.getSource().sendMessage(CrabMessages.error(
+                            "Usage: /crabutilitiesproxy <reload|webapi|update|tags>"));
                     return 0;
                 })
                 .build();
@@ -98,12 +94,11 @@ public class ReloadCommand {
     private static int runCheck(CrabUtilitiesVelocity plugin, CommandSource source, boolean download) {
         UpdateService svc = plugin.getUpdateService();
         if (svc == null) {
-            source.sendMessage(Component.text("Update service is disabled.", NamedTextColor.RED));
+            source.sendMessage(CrabMessages.error("Update service is disabled."));
             return 0;
         }
-        source.sendMessage(Component.text(
-                download ? "Checking and downloading..." : "Checking for updates...",
-                NamedTextColor.GRAY));
+        source.sendMessage(CrabMessages.text(
+                download ? "Checking and downloading..." : "Checking for updates..."));
         plugin.getServer().getScheduler().buildTask(plugin, () ->
                 svc.runCheck(download, source::sendMessage)
         ).schedule();
@@ -113,24 +108,9 @@ public class ReloadCommand {
     private static void sendStatus(CrabUtilitiesVelocity plugin, CommandSource source) {
         UpdateService svc = plugin.getUpdateService();
         if (svc == null) {
-            source.sendMessage(Component.text("Update service is disabled.", NamedTextColor.RED));
+            source.sendMessage(CrabMessages.error("Update service is disabled."));
             return;
         }
-        UpdateService.State s = svc.getState();
-        ReleaseInfo seen = svc.getLastSeen();
-        String err = svc.getLastError();
-
-        source.sendMessage(Component.text("CrabUtilities (Velocity) update status", NamedTextColor.GOLD));
-        source.sendMessage(Component.text("Running: " + BuildInfo.VERSION, NamedTextColor.GRAY));
-        source.sendMessage(Component.text("State: " + s.name().toLowerCase(), NamedTextColor.GRAY));
-        source.sendMessage(Component.text(
-                "Last check: " + svc.lastCheckAgo(), NamedTextColor.GRAY));
-        if (seen != null) {
-            source.sendMessage(Component.text("Latest seen: " + seen.tag()
-                    + (seen.prerelease() ? " (pre-release)" : ""), NamedTextColor.GRAY));
-        }
-        if (err != null) {
-            source.sendMessage(Component.text("Last error: " + err, NamedTextColor.RED));
-        }
+        svc.sendStatus(source, "CrabUtilities (Velocity) update status");
     }
 }

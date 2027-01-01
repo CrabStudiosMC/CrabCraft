@@ -5,10 +5,10 @@ import com.mojang.brigadier.tree.LiteralCommandNode;
 import com.velocitypowered.api.command.BrigadierCommand;
 import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.proxy.Player;
+import crabcraft.net.crabUtilities.CrabMessages;
 import crabcraft.net.crabUtilities.velocity.CrabUtilitiesVelocity;
 import crabcraft.net.crabUtilities.velocity.staffchat.StaffChatManager;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
 
 import java.util.List;
 
@@ -42,8 +42,7 @@ public final class MsgCommand {
     }
 
     private static Component status(String label, boolean enabled) {
-        return enabled ? Component.text(label + " enabled.", NamedTextColor.GREEN)
-                : Component.text(label + " disabled.", NamedTextColor.RED);
+        return CrabMessages.success(label + (enabled ? " enabled." : " disabled."));
     }
 
     static LiteralCommandNode<CommandSource> buildNode(
@@ -64,9 +63,8 @@ public final class MsgCommand {
                         )
                 )
                 .executes(ctx -> {
-                    ctx.getSource().sendMessage(Component.text(
-                            "Usage: /" + commandName + " <player> <message>",
-                            NamedTextColor.RED));
+                    ctx.getSource().sendMessage(CrabMessages.error(
+                            "Usage: /" + commandName + " <player> <message>"));
                     return 0;
                 })
                 .build();

@@ -24,8 +24,7 @@ public final class ViewDistanceCommand {
 
     public boolean handle(CommandSender sender, String[] args) {
         if (!sender.hasPermission(PERMISSION)) {
-            sender.sendMessage(CrabMessages.error(
-                    "You don't have permission to manage adaptive view distance."));
+            sender.sendMessage(CrabMessages.NO_PERMISSION);
             return true;
         }
 
@@ -179,7 +178,7 @@ public final class ViewDistanceCommand {
                         + kind.displayName + " distance to " + distance + "."));
         if (!manager.isPaused()) {
             sender.sendMessage(CrabMessages.warning(
-                    "Dynamic adjustment is still running and may change this value."));
+                    "Dynamic adjustment may override this value."));
         }
         return true;
     }
@@ -199,7 +198,7 @@ public final class ViewDistanceCommand {
             return true;
         }
         sender.sendMessage(CrabMessages.success(
-                "Paused dynamic view-distance adjustment; current world values will remain fixed."));
+                "Paused dynamic view-distance adjustment."));
         return true;
     }
 

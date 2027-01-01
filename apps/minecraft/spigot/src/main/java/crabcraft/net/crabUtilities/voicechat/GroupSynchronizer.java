@@ -1,5 +1,6 @@
 package crabcraft.net.crabUtilities.voicechat;
 
+import crabcraft.net.crabUtilities.CrabMessages;
 import crabcraft.net.crabUtilities.CrabUtilities;
 import de.maxhenkel.voicechat.api.Group;
 import de.maxhenkel.voicechat.api.VoicechatServerApi;
@@ -271,8 +272,7 @@ final class GroupSynchronizer {
         if (event.getConnection() == null) return;
         Object player = event.getConnection().getPlayer().getPlayer();
         if (player instanceof Player bukkitPlayer) {
-            bukkitPlayer.sendMessage("Could not create that voice group because its password "
-                    + "could not be secured across servers. Please contact an administrator.");
+            bukkitPlayer.sendMessage(CrabMessages.error("Could not secure the group password across servers. Contact an admin."));
         }
     }
 

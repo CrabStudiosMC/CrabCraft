@@ -56,8 +56,8 @@ public final class SlimeCommand implements CommandExecutor, TabCompleter {
         Chunk chunk = player.getChunk();
         boolean slimeChunk = chunk.isSlimeChunk();
         String message = slimeChunk
-                ? "You are standing in a slime chunk "
-                : "You are not standing in a slime chunk ";
+                ? "Slime chunk "
+                : "Not a slime chunk ";
 
         Component result = slimeChunk
                 ? CrabMessages.success(message)
@@ -71,13 +71,11 @@ public final class SlimeCommand implements CommandExecutor, TabCompleter {
     }
 
     private static void sendUsage(Player player) {
-        player.sendMessage(CrabMessages.error("Usage: ")
-                .append(CrabMessages.highlight("/slime <map|chunk>")));
+        player.sendMessage(CrabMessages.error("Usage: /slime <map|chunk>"));
     }
 
     private static void sendNoPermission(Player player) {
-        player.sendMessage(CrabMessages.error(
-                "You do not have permission to use that slime command."));
+        player.sendMessage(CrabMessages.NO_PERMISSION);
     }
 
     @Override

@@ -50,7 +50,7 @@ final class StaffVoicechatCommand implements CommandExecutor, TabCompleter {
         Group committed = updated == null ? null : updated.getGroup();
         if (updated == null || committed != null && GROUP_ID.equals(committed.getId())) return false;
 
-        player.sendMessage(CrabMessages.error("Removed from staff voice chat because you no longer have permission."));
+        player.sendMessage(CrabMessages.error("Removed from staff voice chat. Permission lost."));
         return true;
     }
 
@@ -62,30 +62,33 @@ final class StaffVoicechatCommand implements CommandExecutor, TabCompleter {
         if (player instanceof Player bukkitPlayer && canJoin(bukkitPlayer, group.getId())) return;
         event.cancel();
         if (player instanceof Player bukkitPlayer) {
-            bukkitPlayer.sendMessage(CrabMessages.error("You do not have permission to join staff voice chat."));
+            bukkitPlayer.sendMessage(CrabMessages.error("You don't have permission to join staff voice chat."));
         }
     }
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!sender.hasPermission(PERMISSION)) {
-            sender.sendMessage(CrabMessages.error("You do not have permission to use staff voice chat."));
+            sender.sendMessage(CrabMessages.NO_PERMISSION);
             return true;
         }
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(CrabMessages.error("Use /staffvc in-game to join staff voice chat."));
+            sender.sendMessage(CrabMessages.error("Only players can use /staffvc."));
             return true;
         }
-        if (args.length != 0) return false;
+        if (args.length != 0) {
+            player.sendMessage(CrabMessages.error("Usage: /staffvc"));
+            return true;
+        }
 
         VoicechatServerApi api = apiSupplier.get();
         if (api == null) {
-            player.sendMessage(CrabMessages.error("Staff voice chat is unavailable on this server."));
+            player.sendMessage(CrabMessages.error("Staff voice chat is unavailable."));
             return true;
         }
         VoicechatConnection connection = api.getConnectionOf(player.getUniqueId());
         if (connection == null || !connection.isConnected()) {
-            player.sendMessage(CrabMessages.error("Connect to Simple Voice Chat before using /staffvc."));
+            player.sendMessage(CrabMessages.error("Connect to Simple Voice Chat first."));
             return true;
         }
 
@@ -93,7 +96,7 @@ final class StaffVoicechatCommand implements CommandExecutor, TabCompleter {
         boolean leaving = current != null && GROUP_ID.equals(current.getId());
         Group target = leaving ? null : api.getGroup(GROUP_ID);
         if (!leaving && target == null) {
-            player.sendMessage(CrabMessages.error("Staff voice chat is unavailable on this server."));
+            player.sendMessage(CrabMessages.error("Staff voice chat is unavailable."));
             return true;
         }
         connection.setGroup(target);
@@ -103,12 +106,12 @@ final class StaffVoicechatCommand implements CommandExecutor, TabCompleter {
         Group committed = updated == null ? null : updated.getGroup();
         if (updated == null || !Objects.equals(leaving ? null : GROUP_ID,
                 committed == null ? null : committed.getId())) {
-            player.sendMessage(CrabMessages.error("Staff voice chat could not be changed. Please try again."));
+            player.sendMessage(CrabMessages.error("You could not switch voice groups. Try again."));
             return true;
         }
         player.sendMessage(CrabMessages.success(leaving
                 ? "Left staff voice chat."
-                : "Joined staff voice chat. Use /staffvc again to leave."));
+                : "Joined staff voice chat."));
         return true;
     }
 
