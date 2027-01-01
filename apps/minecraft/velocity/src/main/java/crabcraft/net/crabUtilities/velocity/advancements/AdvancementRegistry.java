@@ -45,13 +45,6 @@ public final class AdvancementRegistry {
         return advancements.size();
     }
 
-    public int getTotalForCategory(String category) {
-        String prefix = "minecraft:" + category + "/";
-        return (int) advancements.keySet().stream()
-                .filter(id -> id.startsWith(prefix))
-                .count();
-    }
-
     private static final java.util.Set<String> VALID_CATEGORIES =
             java.util.Set.of("story", "nether", "end", "adventure", "husbandry");
 

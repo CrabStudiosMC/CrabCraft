@@ -1,15 +1,21 @@
 package crabcraft.net.crabUtilities.tags;
 
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /** Display metadata for an earned cosmetic, independent of its ownership. */
 public record TagDefinition(String id, String name, String description, String glyphId,
                             int sortOrder, boolean enabled) {
+    private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9_-]{0,95}");
+    private static final Pattern GLYPH = Pattern.compile("[a-z0-9][a-z0-9_-]{0,127}");
+
+    static void validateId(String id) {
+        if (id == null || !ID.matcher(id).matches()) throw new IllegalArgumentException("Invalid tag ID");
+    }
+
     public TagDefinition {
-        if (id == null || !id.matches("[a-z0-9][a-z0-9_-]{0,95}")) {
-            throw new IllegalArgumentException("Invalid tag ID");
-        }
-        if (glyphId == null || !glyphId.matches("[a-z0-9][a-z0-9_-]{0,127}")) {
+        validateId(id);
+        if (glyphId == null || !GLYPH.matcher(glyphId).matches()) {
             throw new IllegalArgumentException("Invalid glyph ID");
         }
         Objects.requireNonNull(name, "name");

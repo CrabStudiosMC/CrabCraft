@@ -1,41 +1,20 @@
-import type { BlockHuntClue, BlockHuntPuzzle } from "@/lib/blockHunt";
+import { clueTemplate, type ClueTexts, type HuntPuzzle } from "@/lib/huntClues";
 
-type MobHuntPuzzle = Omit<BlockHuntPuzzle, "texture">;
+const cluesFor = clueTemplate(
+  ["data", "Disposition"],
+  ["behaviour", "General behaviour"],
+  ["shape", "Physical profile"],
+  ["data", "Distinctive trait"],
+  ["behaviour", "Distinctive behaviour"],
+  ["world", "Identity"],
+);
 
-const clueKinds: readonly BlockHuntClue["kind"][] = [
-  "data",
-  "behaviour",
-  "shape",
-  "data",
-  "behaviour",
-  "world",
-];
-
-const clueLabels = [
-  "Disposition",
-  "General behaviour",
-  "Physical profile",
-  "Distinctive trait",
-  "Distinctive behaviour",
-  "Identity",
-] as const;
-
-function mobPuzzle(
-  answer: string,
-  clues: readonly [string, string, string, string, string, string],
-): MobHuntPuzzle {
-  return {
-    answer,
-    clues: clues.map((text, index) => ({
-      kind: clueKinds[index],
-      label: clueLabels[index],
-      text,
-    })),
-  };
+function mobPuzzle(answer: string, texts: ClueTexts): HuntPuzzle {
+  return { answer, clues: cluesFor(texts) };
 }
 
 // Facts are curated from the corresponding current Java Edition pages on Minecraft Wiki.
-export const MOB_HUNT_PUZZLES: readonly MobHuntPuzzle[] = [
+export const MOB_HUNT_PUZZLES: readonly HuntPuzzle[] = [
   mobPuzzle("Shulker", [
     "This mob is classified as hostile.",
     "Its combat includes a ranged attack.",

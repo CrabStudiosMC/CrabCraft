@@ -65,3 +65,19 @@ function player(username: string, server: string) {
     server,
   };
 }
+
+test("gradient spacing counts visible Unicode characters and preserves style boundaries", () => {
+  const parsed = parseMinecraftText("<gradient:#000000:#fefefe>&lA👾&rB</gradient>C");
+  expect(parsed.map(({ text, color, bold }) => [text, color, bold])).toEqual([
+    ["A", "#000000", true],
+    ["👾", "#7f7f7f", true],
+    ["B", "#fefefe", false],
+    ["C", "#ffffff", false],
+  ]);
+});
+
+test("mixed expanded colour markers do not swallow the unrecognised prefix", () => {
+  const parsed = parseMinecraftText("§x§1&2§3§4§5§6test");
+  expect(parsed.map(segment => segment.text).join("")).toBe("§xtest");
+  expect(parsed.at(-1)?.color).toBe("#ffaa00");
+});

@@ -25,10 +25,7 @@ public final class VanishCommand {
                 .then(BrigadierCommand.literalArgumentBuilder("off")
                         .executes(context -> update(plugin, (Player) context.getSource(), false)))
                 .build();
-        BrigadierCommand command = new BrigadierCommand(node);
-        plugin.getServer().getCommandManager().register(
-                plugin.getServer().getCommandManager().metaBuilder(command)
-                        .aliases("v").plugin(plugin).build(), command);
+        plugin.registerCommand(node, "v");
     }
 
     private static int update(CrabUtilitiesVelocity plugin, Player player, boolean vanished) {

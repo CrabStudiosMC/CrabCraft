@@ -127,7 +127,6 @@ export default function PlayerAdvancements({
           const group = grouped[cat];
           if (!group || group.total === 0) return null;
 
-          const isComplete = group.completed === group.total;
           const items = [...group.done, ...group.notDone];
 
           return (

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import { toolInfo } from "../toolInfo";
 import dynamic from "next/dynamic";
 import { notFound } from "next/navigation";
 import { getBlockGradientShare } from "@crabcraft/db/queries/web";
@@ -11,48 +11,19 @@ import {
 
 const BlockGradient = dynamic(() => import("@/components/BlockGradient"));
 
-export const metadata: Metadata = {
+const tool = toolInfo({
+  slug: "block-gradient",
   title: "Minecraft Block Gradient Generator",
-  description:
-    "Create smooth Minecraft block gradients for building. Pick colours or blocks, adjust randomness, and preview a wall of blocks with accurate OkLAB colour matching — free online tool.",
-  alternates: {
-    canonical: "https://www.crabcraft.net/tools/block-gradient",
-  },
-  openGraph: {
-    title: "Minecraft Block Gradient Generator - CrabCraft",
-    description:
-      "Create smooth Minecraft block gradients for building. Pick colours or blocks and generate a gradient palette.",
-    url: "https://www.crabcraft.net/tools/block-gradient",
-    images: ["/logo.png"],
-  },
+  description: "Create smooth Minecraft block gradients for building. Pick colours or blocks, adjust randomness, and preview a wall of blocks with accurate OkLAB colour matching — free online tool.",
+  social: "Create smooth Minecraft block gradients for building. Pick colours or blocks and generate a gradient palette.",
+  schema: "Create smooth Minecraft block gradients for building. Pick colours or blocks, adjust randomness, and preview a wall of blocks with accurate colour matching.",
   keywords: [
-    "Minecraft",
-    "block gradient",
-    "gradient generator",
-    "building",
-    "palette",
-    "blocks",
-    "colour matching",
-    "OkLAB",
-    "wall gradient",
+    "block gradient", "gradient generator", "building", "palette",
+    "blocks", "colour matching", "OkLAB", "wall gradient",
   ],
-};
+});
 
-const jsonLd = {
-  "@context": "https://schema.org",
-  "@type": "WebApplication",
-  name: "Minecraft Block Gradient Generator",
-  description:
-    "Create smooth Minecraft block gradients for building. Pick colours or blocks, adjust randomness, and preview a wall of blocks with accurate colour matching.",
-  url: "https://www.crabcraft.net/tools/block-gradient",
-  applicationCategory: "GameApplication",
-  operatingSystem: "Any",
-  offers: {
-    "@type": "Offer",
-    price: "0",
-    priceCurrency: "USD",
-  },
-};
+export const metadata = tool.metadata;
 
 export default async function BlockGradientPage({
   searchParams,
@@ -80,10 +51,7 @@ export default async function BlockGradientPage({
 
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-      />
+      {tool.script}
       <BlockGradientPageContent>
         <BlockGradient
           initialState={initialState}

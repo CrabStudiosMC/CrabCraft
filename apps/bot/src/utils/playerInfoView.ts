@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from "./http.js";
 import {
   ActionRowBuilder,
   AttachmentBuilder,
@@ -34,22 +35,18 @@ interface SeasonsResponse {
   seasons?: Season[];
 }
 
-interface FetchResult<T> {
-  ok: boolean;
-  data: T | null;
-  threw: boolean;
-}
+type FetchResult<T> =
+  | { status: "ok"; data: T }
+  | { status: "http-error" | "unreachable"; data: null };
 
 async function fetchJson<T>(url: string): Promise<FetchResult<T>> {
   try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 5000);
-    const res = await fetch(url, { signal: ctrl.signal }).finally(() => clearTimeout(t));
-    if (!res.ok) return { ok: false, data: null, threw: false };
-    return { ok: true, data: (await res.json()) as T, threw: false };
+    const res = await fetchWithTimeout(url, {}, 5000);
+    if (!res.ok) return { status: "http-error", data: null };
+    return { status: "ok", data: await res.json() };
   } catch (err) {
     logger.warn(`playerinfo: fetch failed for ${url}: ${(err as Error).message}`);
-    return { ok: false, data: null, threw: true };
+    return { status: "unreachable", data: null };
   }
 }
 
@@ -82,11 +79,11 @@ export async function buildPlayerInfoReply(
     fetchJson<CrownResponse>(`${API}/players/${target.uuid}/awards${seasonQuery}`),
   ]);
 
-  if (stats.threw && awards.threw) {
+  if (stats.status === "unreachable" && awards.status === "unreachable") {
     return { error: "Could not reach the CrabCraft API. Try again in a bit." };
   }
 
-  const crown = awards.data?.crown ?? null;
+  const { rank, crown_score, gold, silver, bronze } = awards.data?.crown ?? {};
   const displayName =
     target.username || stats.data?.username || awards.data?.username || target.uuid.slice(0, 8);
 
@@ -94,11 +91,7 @@ export async function buildPlayerInfoReply(
     uuid: target.uuid,
     username: displayName,
     discordUsername: target.discordUsername,
-    rank: crown?.rank ?? 0,
-    points: crown?.crown_score ?? 0,
-    gold: crown?.gold ?? 0,
-    silver: crown?.silver ?? 0,
-    bronze: crown?.bronze ?? 0,
+    rank: rank ?? 0, points: crown_score ?? 0, gold: gold ?? 0, silver: silver ?? 0, bronze: bronze ?? 0,
     season: seasonName,
     stats: stats.data?.stats ?? null,
   });
@@ -134,9 +127,6 @@ export function pickInitialSeason(
   seasons: Season[],
   current: Season | null,
 ): { id: string; name: string | null } {
-  if (current && seasons.some((s) => s.id === current.id)) {
-    return { id: current.id, name: current.name };
-  }
-  if (seasons.length > 0) return { id: seasons[0].id, name: seasons[0].name };
-  return { id: current?.id ?? "", name: current?.name ?? null };
+  const selected = current && seasons.some(s => s.id === current.id) ? current : seasons[0] ?? current;
+  return { id: selected?.id ?? "", name: selected?.name ?? null };
 }

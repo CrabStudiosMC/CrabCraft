@@ -1,8 +1,8 @@
 import SlashCommand from "../../structures/SlashCommand.js";
-import { errorContainer, primaryContainer, logAccept, logAdminWipe } from "../../utils/embeds.js";
+import { primaryContainer, logAccept, logAdminWipe, privateError, privateMessage } from "../../utils/embeds.js";
 import config from "../../utils/config.js";
-import { getSeasonAccess, isModerator } from "../../utils/discordAccess.js";
-import mysql from "../../utils/database.js";
+import { getSeasonAccess, requireModerator } from "../../utils/discordAccess.js";
+import mysql, { findDiscordAccount } from "../../utils/database.js";
 import * as appDb from "../../utils/appDb.js";
 import { resolveUsername, fetchPlayerName } from "../../utils/mojang.js";
 import { deleteAllAltsForUser } from "../../utils/appDb.js";
@@ -47,23 +47,7 @@ export default class AdminCommand extends SlashCommand {
   }
 
   async execute(interaction: ChatInputCommandInteraction) {
-    if (!interaction.guild) {
-      await interaction.reply({
-        components: [
-          errorContainer("**Error!** This command can only be used in a server"),
-        ],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-      });
-      return;
-    }
-
-    if (!(await isModerator(interaction))) {
-      await interaction.reply({
-        components: [errorContainer("**Missing permissions**")],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-      });
-      return;
-    }
+    if (!await requireModerator(interaction)) return;
 
     const sub = interaction.options.getSubcommand(true);
     switch (sub) {
@@ -84,10 +68,7 @@ export default class AdminCommand extends SlashCommand {
         break;
 
       default:
-        await interaction.reply({
-          components: [errorContainer("**Error!** Unknown subcommand")],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
+        await interaction.reply(privateError("**Error!** Unknown subcommand"));
         break;
     }
   }
@@ -102,14 +83,9 @@ export default class AdminCommand extends SlashCommand {
 
     const resolved = await resolveUsername(minecraftUsername);
     if (!resolved) {
-      await interaction.reply({
-        components: [
-          errorContainer(
-            `**Sorry**, the provided username: \`${minecraftUsername}\` is not a valid Minecraft Java username.`,
-          ),
-        ],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-      });
+      await interaction.reply(privateError(
+        `**Sorry**, the provided username: \`${minecraftUsername}\` is not a valid Minecraft Java username.`,
+      ));
       return;
     }
 
@@ -117,14 +93,7 @@ export default class AdminCommand extends SlashCommand {
       .guild!.members.fetch(targetUser.id)
       .catch(() => null);
     if (!applicant) {
-      await interaction.reply({
-        components: [
-          errorContainer(
-            "**Error!** The specified Discord user is not in this server.",
-          ),
-        ],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-      });
+      await interaction.reply(privateError("**Error!** The specified Discord user is not in this server."));
       return;
     }
 
@@ -136,14 +105,7 @@ export default class AdminCommand extends SlashCommand {
         [UUID, targetUser.id],
       );
       if (existing.length > 0) {
-        await interaction.reply({
-          components: [
-            errorContainer(
-              "**Error!** This Discord user or Minecraft account is already linked/whitelisted.",
-            ),
-          ],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
+        await interaction.reply(privateError("**Error!** This Discord user or Minecraft account is already linked/whitelisted."));
         return;
       }
     } catch {
@@ -152,10 +114,7 @@ export default class AdminCommand extends SlashCommand {
 
     const season = await getSeasonAccess(interaction.guild!);
     if (!season) {
-      await interaction.reply({
-        components: [errorContainer(SEASON_SETUP_ERROR)],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-      });
+      await interaction.reply(privateError(SEASON_SETUP_ERROR));
       return;
     }
 
@@ -165,14 +124,7 @@ export default class AdminCommand extends SlashCommand {
         [UUID, targetUser.id],
       );
     } catch {
-      await interaction.reply({
-        components: [
-          errorContainer(
-            "**Error!** Unable to add this user to the whitelist. They may already be whitelisted.",
-          ),
-        ],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-      });
+      await interaction.reply(privateError("**Error!** Unable to add this user to the whitelist. They may already be whitelisted."));
       return;
     }
 
@@ -195,14 +147,9 @@ export default class AdminCommand extends SlashCommand {
       });
     }
 
-    await interaction.reply({
-      components: [
-        primaryContainer(
-          `## User Whitelisted\nSuccessfully whitelisted <@${applicant.id}> as \`${minecraftUsername}\`.${roleGranted ? "" : `\nCould not grant the ${season.name} role. Check the bot's role permissions.`}`,
-        ),
-      ],
-      flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-    });
+    await interaction.reply(privateMessage(
+      primaryContainer(`## User Whitelisted\nSuccessfully whitelisted <@${applicant.id}> as \`${minecraftUsername}\`.${roleGranted ? "" : `\nCould not grant the ${season.name} role. Check the bot's role permissions.`}`),
+    ));
   }
 
   private async handleWipeDiscord(
@@ -210,25 +157,13 @@ export default class AdminCommand extends SlashCommand {
   ) {
     const targetUser = interaction.options.getUser("user", true);
 
-    let rows: any[] = [];
-    try {
-      rows = await mysql.query(
-        "SELECT * FROM discordsrv_accounts WHERE discord = ?",
-        [targetUser.id],
-      );
-    } catch {
-      // ignore
-    }
-
-    if (rows.length === 0) {
-      await interaction.reply({
-        components: [errorContainer("No data found for that Discord user.")],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-      });
+    const account = await findDiscordAccount(targetUser.id).catch(() => undefined);
+    if (!account) {
+      await interaction.reply(privateError("No data found for that Discord user."));
       return;
     }
 
-    const playerName = await fetchPlayerName(rows[0].uuid as string);
+    const playerName = await fetchPlayerName(account.uuid);
 
     try {
       await mysql.query(
@@ -236,14 +171,7 @@ export default class AdminCommand extends SlashCommand {
         [targetUser.id],
       );
     } catch {
-      await interaction.reply({
-        components: [
-          errorContainer(
-            "**Error!** Failed to wipe data for that Discord user.",
-          ),
-        ],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-      });
+      await interaction.reply(privateError("**Error!** Failed to wipe data for that Discord user."));
       return;
     }
 
@@ -274,14 +202,9 @@ export default class AdminCommand extends SlashCommand {
       });
     }
 
-    await interaction.reply({
-      components: [
-        primaryContainer(
-          `## Wipe Complete\nData wiped for <@${targetUser.id}>. Removed linked Minecraft account \`${playerName}\` from the database.${roleWarning}`,
-        ),
-      ],
-      flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-    });
+    await interaction.reply(privateMessage(
+      primaryContainer(`## Wipe Complete\nData wiped for <@${targetUser.id}>. Removed linked Minecraft account \`${playerName}\` from the database.${roleWarning}`),
+    ));
   }
 
   private async handleWipeMinecraft(
@@ -293,14 +216,9 @@ export default class AdminCommand extends SlashCommand {
 
     const resolved = await resolveUsername(minecraftUsername);
     if (!resolved) {
-      await interaction.reply({
-        components: [
-          errorContainer(
-            `**Sorry**, the provided username: \`${minecraftUsername}\` is not a valid Minecraft Java username.`,
-          ),
-        ],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-      });
+      await interaction.reply(privateError(
+        `**Sorry**, the provided username: \`${minecraftUsername}\` is not a valid Minecraft Java username.`,
+      ));
       return;
     }
 
@@ -308,8 +226,8 @@ export default class AdminCommand extends SlashCommand {
 
     let linkedDiscordId: string | undefined = undefined;
     try {
-      const rows = await mysql.query(
-        "SELECT * FROM discordsrv_accounts WHERE uuid = ?",
+      const rows = await mysql.query<{ discord: string }[]>(
+        "SELECT discord FROM discordsrv_accounts WHERE uuid = ? LIMIT 1",
         [UUID],
       );
       if (rows.length > 0) linkedDiscordId = rows[0].discord;
@@ -323,14 +241,7 @@ export default class AdminCommand extends SlashCommand {
         [UUID],
       );
     } catch {
-      await interaction.reply({
-        components: [
-          errorContainer(
-            "**Error!** Failed to wipe data for that Minecraft account.",
-          ),
-        ],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-      });
+      await interaction.reply(privateError("**Error!** Failed to wipe data for that Minecraft account."));
       return;
     }
 
@@ -369,14 +280,9 @@ export default class AdminCommand extends SlashCommand {
       });
     }
 
-    await interaction.reply({
-      components: [
-        primaryContainer(
-          `## Wipe Complete\nData wiped for Minecraft user \`${minecraftUsername}\`${linkedDiscordId ? ` (Linked Discord: <@${linkedDiscordId}>)` : ""}.${roleWarning}`,
-        ),
-      ],
-      flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-    });
+    await interaction.reply(privateMessage(
+      primaryContainer(`## Wipe Complete\nData wiped for Minecraft user \`${minecraftUsername}\`${linkedDiscordId ? ` (Linked Discord: <@${linkedDiscordId}>)` : ""}.${roleWarning}`),
+    ));
   }
 
   /** Post one of the server panels/embeds in the current channel. */
@@ -389,14 +295,7 @@ export default class AdminCommand extends SlashCommand {
       (channel.type !== ChannelType.GuildText &&
         channel.type !== ChannelType.GuildAnnouncement)
     ) {
-      await interaction.reply({
-        components: [
-          errorContainer(
-            "**Error!** This must be run in a text or announcement channel.",
-          ),
-        ],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-      });
+      await interaction.reply(privateError("**Error!** This must be run in a text or announcement channel."));
       return;
     }
     const textChannel = channel as TextChannel | NewsChannel;
@@ -425,10 +324,7 @@ export default class AdminCommand extends SlashCommand {
         case "season_access": {
           const season = await getSeasonAccess(interaction.guild!);
           if (!season) {
-            await interaction.reply({
-              components: [errorContainer(SEASON_SETUP_ERROR)],
-              flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-            });
+            await interaction.reply(privateError(SEASON_SETUP_ERROR));
             return;
           }
           await textChannel.send({
@@ -457,26 +353,15 @@ export default class AdminCommand extends SlashCommand {
           break;
 
         default:
-          await interaction.reply({
-            components: [errorContainer("**Error!** Unknown panel.")],
-            flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-          });
+          await interaction.reply(privateError("**Error!** Unknown panel."));
           return;
       }
     } catch (e) {
-      await interaction.reply({
-        components: [
-          errorContainer(`**Error!** Failed to post the panel: ${(e as Error).message}`),
-        ],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-      });
+      await interaction.reply(privateError(`**Error!** Failed to post the panel: ${(e as Error).message}`));
       return;
     }
 
-    await interaction.reply({
-      components: [primaryContainer(`${label} posted.`)],
-      flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-    });
+    await interaction.reply(privateMessage(primaryContainer(`${label} posted.`)));
   }
 
   async build(): Promise<RESTPostAPIApplicationCommandsJSONBody> {

@@ -1,103 +1,35 @@
 "use client";
 
-import { useState, useMemo, useEffect, useCallback, useRef } from "react";
-import Squircle from "@/components/Squircle";
-import { RotateCcw, Link2, Unlink2 } from "lucide-react";
-import { trackUmamiEventOnce } from "@/lib/umami";
+import { useMemo, useEffect, useRef } from "react";
+import { Link2, Unlink2 } from "lucide-react";
+import Squircle from "./Squircle";
+import { bounded, NumberSlider, SettingsPanel, ToolHeader, trackTool, useToolSettings } from "./Calculator";
 
-const STORAGE_KEY = "crabcraft-circle-gen";
+const MODES = ["thick", "outline", "filled"] as const;
+type Mode = typeof MODES[number];
+type Settings = { width: number; height: number; mode: Mode; linked: boolean };
+const DEFAULTS: Settings = { width: 15, height: 15, mode: "thick", linked: true };
 
-type Mode = "outline" | "filled" | "thick";
-
-const DEFAULTS = {
-  width: 15,
-  height: 15,
-  mode: "thick" as Mode,
-  linked: true,
-};
-
-function loadSaved() {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
+function restore(saved: Record<string, unknown>): Settings {
+  // The original tool only stored a single diameter.
+  const diameter = saved.diameter ?? DEFAULTS.width;
+  return {
+    width: Math.trunc(bounded(saved.width ?? diameter, 1, 128)),
+    height: Math.trunc(bounded(saved.height ?? diameter, 1, 128)),
+    mode: MODES.find(mode => mode === saved.mode) ?? DEFAULTS.mode,
+    linked: saved.linked !== false,
+  };
 }
 
 export default function CircleGenerator() {
-  const [width, setWidth] = useState(DEFAULTS.width);
-  const [height, setHeight] = useState(DEFAULTS.height);
-  const [mode, setMode] = useState<Mode>(DEFAULTS.mode);
-  const [linked, setLinked] = useState(DEFAULTS.linked);
-  const [hydrated, setHydrated] = useState(false);
-  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [{ width, height, mode, linked }, update, reset] =
+    useToolSettings("crabcraft-circle-gen", DEFAULTS, restore);
 
-  // Load saved state
-  useEffect(() => {
-    const saved = loadSaved();
-    if (saved) {
-      // Support legacy `diameter` field
-      if (saved.width) setWidth(saved.width);
-      else if (saved.diameter) setWidth(saved.diameter);
-      if (saved.height) setHeight(saved.height);
-      else if (saved.diameter) setHeight(saved.diameter);
-      if (saved.mode) setMode(saved.mode);
-      if (saved.linked !== undefined) setLinked(saved.linked);
-    }
-    setHydrated(true);
-  }, []);
-
-  // Persist state
-  useEffect(() => {
-    if (!hydrated) return;
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({ width, height, mode, linked })
-    );
-  }, [width, height, mode, linked, hydrated]);
-
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && showResetConfirm) setShowResetConfirm(false);
-    };
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, [showResetConfirm]);
-
-  const resetAll = useCallback(() => {
-    setWidth(DEFAULTS.width);
-    setHeight(DEFAULTS.height);
-    setMode(DEFAULTS.mode);
-    setLinked(DEFAULTS.linked);
-  }, []);
-
-  const updateWidth = useCallback(
-    (v: number) => {
-      trackUmamiEventOnce("circle-generator", "tool-used", {
-        tool: "circle-generator",
-        action: "change-dimensions",
-      });
-      const clamped = Math.max(1, Math.min(128, v));
-      setWidth(clamped);
-      if (linked) setHeight(clamped);
-    },
-    [linked]
-  );
-
-  const updateHeight = useCallback(
-    (v: number) => {
-      trackUmamiEventOnce("circle-generator", "tool-used", {
-        tool: "circle-generator",
-        action: "change-dimensions",
-      });
-      const clamped = Math.max(1, Math.min(128, v));
-      setHeight(clamped);
-      if (linked) setWidth(clamped);
-    },
-    [linked]
-  );
+  function resize(axis: "width" | "height", value: number) {
+    trackTool("circle-generator", "change-dimensions");
+    const size = Math.trunc(value);
+    update(linked ? { width: size, height: size } : { [axis]: size });
+  }
 
   // Generate grid
   const { grid, blockCount } = useMemo(() => {
@@ -117,55 +49,28 @@ export default function CircleGenerator() {
 
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
-        let on = false;
-        if (mode === "filled") {
-          on = inside(x, y);
-        } else {
-          // Boundary-check: inside but has at least one outside 4-neighbor
-          on =
-            inside(x, y) &&
-            (x === 0 || !inside(x - 1, y) ||
-             x === width - 1 || !inside(x + 1, y) ||
-             y === 0 || !inside(x, y - 1) ||
-             y === height - 1 || !inside(x, y + 1));
-        }
-
-        if (on) {
-          g[y][x] = true;
-          count++;
-        }
+        // A neighbour outside the canvas is also outside the ellipse.
+        if (!inside(x, y)) continue;
+        if (mode !== "filled" && inside(x - 1, y) && inside(x + 1, y) &&
+            inside(x, y - 1) && inside(x, y + 1)) continue;
+        g[y][x] = true;
+        count++;
       }
     }
 
-    // Thick mode: fill diagonal corners for 4-connectivity
+    // Bridge diagonals on the side closer to the centre, preferring the top cell on ties.
     if (mode === "thick") {
+      const distance = (x: number, y: number) =>
+        ((x + 0.5 - rx) / rx) ** 2 + ((y + 0.5 - ry) / ry) ** 2;
       for (let y = 0; y < height - 1; y++) {
+        const top = g[y], bottom = g[y + 1];
         for (let x = 0; x < width - 1; x++) {
-          if (g[y][x] && g[y + 1][x + 1] && !g[y][x + 1] && !g[y + 1][x]) {
-            // Pick bridge cell closer to center (inside)
-            const d1 =
-              ((x + 1.5 - rx) / rx) ** 2 + ((y + 0.5 - ry) / ry) ** 2;
-            const d2 =
-              ((x + 0.5 - rx) / rx) ** 2 + ((y + 1.5 - ry) / ry) ** 2;
-            if (d1 <= d2) {
-              g[y][x + 1] = true;
-            } else {
-              g[y + 1][x] = true;
-            }
-            count++;
-          }
-          if (g[y][x + 1] && g[y + 1][x] && !g[y][x] && !g[y + 1][x + 1]) {
-            const d1 =
-              ((x + 0.5 - rx) / rx) ** 2 + ((y + 0.5 - ry) / ry) ** 2;
-            const d2 =
-              ((x + 1.5 - rx) / rx) ** 2 + ((y + 1.5 - ry) / ry) ** 2;
-            if (d1 <= d2) {
-              g[y][x] = true;
-            } else {
-              g[y + 1][x + 1] = true;
-            }
-            count++;
-          }
+          if (top[x] === top[x + 1] || top[x] !== bottom[x + 1] || top[x + 1] !== bottom[x]) continue;
+          const topX = top[x] ? x + 1 : x;
+          const bottomX = top[x] ? x : x + 1;
+          if (distance(topX, y) <= distance(bottomX, y + 1)) top[topX] = true;
+          else bottom[bottomX] = true;
+          count++;
         }
       }
     }
@@ -211,66 +116,13 @@ export default function CircleGenerator() {
   return (
     <div className="min-h-screen pt-24 pb-16">
       <div className="container mx-auto px-4 max-w-4xl">
-        {/* Header */}
-        <div className="text-center mb-10 animate-in">
-          <h1 className="text-4xl lg:text-5xl font-bold text-orange-500 font-mc">
-            Circle Generator
-          </h1>
-          <p className="mt-2 text-gray-600 dark:text-gray-400">
-            Generate pixel-perfect Minecraft circles and ovals for building
-          </p>
-        </div>
-
-        {/* Settings */}
-        <Squircle
-          cornerRadius={32}
-          className="p-6 bg-paper-2 shadow-sm animate-in mb-6"
-          style={{ animationDelay: "0.1s" }}
-        >
-          <div className="flex items-center justify-between mb-4">
-            <label className="text-sm font-bold text-gray-700 dark:text-gray-300">
-              Settings
-            </label>
-            <button
-              onClick={() => setShowResetConfirm(true)}
-              aria-label="Reset all settings"
-              className="flex items-center gap-1.5 text-xs font-bold text-gray-400 hover:text-orange-500 transition-colors cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Reset
-            </button>
-          </div>
-
-          {/* Width & Height with link toggle */}
+        <ToolHeader title="Circle Generator" subtitle="Generate pixel-perfect Minecraft circles and ovals for building" />
+        <SettingsPanel title="Settings" className="mb-6" onReset={reset}>
           <div className="flex items-end gap-3 mb-4">
-            {/* Width */}
-            <div className="flex-1">
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-sm font-bold text-gray-600 dark:text-gray-400">
-                  Width
-                </span>
-                <input
-                  type="number"
-                  min={1}
-                  max={128}
-                  value={width}
-                  onChange={(e) => updateWidth(Number(e.target.value) || 1)}
-                  className="w-16 text-right text-sm font-bold bg-gray-100 dark:bg-white/10 rounded-lg px-2 py-1 text-gray-700 dark:text-gray-200 outline-none"
-                />
-              </div>
-              <input
-                type="range"
-                min={1}
-                max={128}
-                value={width}
-                onChange={(e) => updateWidth(Number(e.target.value))}
-                className="w-full cursor-pointer"
-              />
-            </div>
-
+            <NumberSlider label="Width" min={1} max={128} value={width} onChange={v => resize("width", v)} />
             {/* Link/Unlink toggle */}
             <button
-              onClick={() => setLinked((l) => !l)}
+              onClick={() => update({ linked: !linked })}
               aria-label={linked ? "Unlink dimensions" : "Link dimensions"}
               className={`mb-1 p-2 rounded-lg transition-colors cursor-pointer ${
                 linked
@@ -285,30 +137,7 @@ export default function CircleGenerator() {
               )}
             </button>
 
-            {/* Height */}
-            <div className="flex-1">
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-sm font-bold text-gray-600 dark:text-gray-400">
-                  Height
-                </span>
-                <input
-                  type="number"
-                  min={1}
-                  max={128}
-                  value={height}
-                  onChange={(e) => updateHeight(Number(e.target.value) || 1)}
-                  className="w-16 text-right text-sm font-bold bg-gray-100 dark:bg-white/10 rounded-lg px-2 py-1 text-gray-700 dark:text-gray-200 outline-none"
-                />
-              </div>
-              <input
-                type="range"
-                min={1}
-                max={128}
-                value={height}
-                onChange={(e) => updateHeight(Number(e.target.value))}
-                className="w-full cursor-pointer"
-              />
-            </div>
+            <NumberSlider label="Height" min={1} max={128} value={height} onChange={v => resize("height", v)} />
           </div>
 
           {/* Mode toggle */}
@@ -317,15 +146,12 @@ export default function CircleGenerator() {
               Mode
             </span>
             <div className="flex gap-1">
-              {(["thick", "outline", "filled"] as Mode[]).map((m) => (
+              {MODES.map((m) => (
                 <button
                   key={m}
                   onClick={() => {
-                    setMode(m);
-                    trackUmamiEventOnce("circle-generator", "tool-used", {
-                      tool: "circle-generator",
-                      action: "change-mode",
-                    });
+                    update({ mode: m });
+                    trackTool("circle-generator", "change-mode");
                   }}
                   className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-bold cursor-pointer transition-colors capitalize ${
                     mode === m
@@ -338,7 +164,7 @@ export default function CircleGenerator() {
               ))}
             </div>
           </div>
-        </Squircle>
+        </SettingsPanel>
 
         {/* Preview */}
         <Squircle
@@ -364,36 +190,6 @@ export default function CircleGenerator() {
           </div>
         </Squircle>
       </div>
-
-      {/* Reset Confirmation Modal */}
-      {showResetConfirm && (
-        <div
-          className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-[fadeIn_0.15s_ease-out]"
-          onClick={() => setShowResetConfirm(false)}
-        >
-          <div
-            className="bg-paper-2 rounded-2xl p-6 max-w-sm w-full shadow-2xl animate-[scaleIn_0.2s_ease-out] text-center"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 className="text-lg font-bold text-gray-800 dark:text-gray-100 mb-2">Reset everything?</h2>
-            <p className="text-sm text-gray-500 mb-6">Are you sure you'd like to reset all settings back to default?</p>
-            <div className="flex gap-3">
-              <button
-                onClick={() => setShowResetConfirm(false)}
-                className="flex-1 py-2.5 rounded-xl bg-paper hover:bg-line text-gray-700 dark:text-gray-300 font-bold text-sm cursor-pointer transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => { resetAll(); setShowResetConfirm(false); }}
-                className="flex-1 py-2.5 rounded-xl bg-red-500 hover:bg-red-600 text-white font-bold text-sm cursor-pointer transition-colors"
-              >
-                Reset
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

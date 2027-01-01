@@ -23,18 +23,8 @@ const SPOKEN_MULT: Readonly<Record<string, number>> = Object.freeze({
 });
 
 function parseSpokenNumber(text: string): number | null {
-  const words = text
-    .toLowerCase()
-    .replace(/[^a-z\s\-]/g, " ")
-    .split(/[\s\-]+/)
-    .filter((w) => w && w !== "and");
-  if (words.length === 0) return null;
-
-  for (const w of words) {
-    if (!Object.hasOwn(SPOKEN_SMALL, w) && !Object.hasOwn(SPOKEN_MULT, w)) {
-      return null;
-    }
-  }
+  const words = text.toLowerCase().match(/[a-z]+/g)?.filter((word) => word !== "and");
+  if (!words?.length) return null;
 
   let total = 0;
   let current = 0;
@@ -42,6 +32,7 @@ function parseSpokenNumber(text: string): number | null {
     if (Object.hasOwn(SPOKEN_SMALL, w)) {
       current += SPOKEN_SMALL[w];
     } else {
+      if (!Object.hasOwn(SPOKEN_MULT, w)) return null;
       const m = SPOKEN_MULT[w];
       if (m === 100) {
         current = Math.max(current, 1) * 100;
@@ -149,13 +140,13 @@ const MATH_CONSTANTS: Readonly<Record<string, Complex>> = Object.freeze({
 });
 
 const MATH_FUNCTIONS: Readonly<Record<string, MathFn>> = Object.freeze({
-  sqrt: (a) => cSqrt(a),
-  cbrt: (a) => cCbrt(a),
+  sqrt: cSqrt,
+  cbrt: cCbrt,
   abs: (a) => cReal(cAbs(a)),
   floor: (a) => (isReal(a) ? cReal(Math.floor(a.re)) : NAN_COMPLEX),
   ceil: (a) => (isReal(a) ? cReal(Math.ceil(a.re)) : NAN_COMPLEX),
   round: (a) => (isReal(a) ? cReal(Math.round(a.re)) : NAN_COMPLEX),
-  pow: (a, b) => cPow(a, b),
+  pow: cPow,
   min: (...args) => {
     if (args.some((a) => !isReal(a))) return NAN_COMPLEX;
     return cReal(Math.min(...args.map((a) => a.re)));
@@ -164,261 +155,78 @@ const MATH_FUNCTIONS: Readonly<Record<string, MathFn>> = Object.freeze({
     if (args.some((a) => !isReal(a))) return NAN_COMPLEX;
     return cReal(Math.max(...args.map((a) => a.re)));
   },
-  log: (a) => cLog(a),
+  log: cLog,
   log2: (a) => cDiv(cLog(a), cReal(Math.LN2)),
   log10: (a) => cDiv(cLog(a), cReal(Math.LN10)),
-  exp: (a) => cExp(a),
+  exp: cExp,
 });
 
 const MAX_EXPR_LENGTH = 200;
 const INTEGER_TOLERANCE = 1e-9;
 
-type Token =
-  | { type: "num"; value: number }
-  | { type: "id"; value: string }
-  | { type: "op"; value: "+" | "-" | "*" | "/" | "**" }
-  | { type: "lparen" }
-  | { type: "rparen" }
-  | { type: "comma" };
+const POWER = 3;
+const OPERATORS = new Map([
+  ["+", { precedence: 1, apply: cAdd }],
+  ["-", { precedence: 1, apply: cSub }],
+  ["*", { precedence: 2, apply: cMul }],
+  ["/", { precedence: 2, apply: cDiv }],
+  ["**", { precedence: POWER, apply: cPow }],
+]);
 
-function isDigit(c: string): boolean {
-  return c >= "0" && c <= "9";
-}
+// Evaluate while parsing. Keep every non-whitespace character, including
+// malformed tokens, so an invalid expression cannot turn into a valid one.
+function evaluate(input: string): Complex | null {
+  const tokens = input.match(/\d+\.?\d*|\.\d+|[a-zA-Z_]\w*|\*\*|[^ \t\r\n]/g) ?? [];
+  let pos = 0;
 
-function isIdStart(c: string): boolean {
-  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c === "_";
-}
-
-function isIdCont(c: string): boolean {
-  return isIdStart(c) || isDigit(c);
-}
-
-function tokenize(input: string): Token[] | null {
-  const tokens: Token[] = [];
-  let i = 0;
-  while (i < input.length) {
-    const c = input[i];
-    if (c === " " || c === "\t" || c === "\n" || c === "\r") {
-      i++;
-      continue;
+  function operand(): Complex | null {
+    const token = tokens[pos++];
+    if (!token) return null;
+    if (token === "+" || token === "-") {
+      const value = expression(POWER); // -2**2 means -(2**2)
+      return token === "-" && value ? cNeg(value) : value;
     }
-    if (isDigit(c) || (c === "." && isDigit(input[i + 1] ?? ""))) {
-      let j = i;
-      while (j < input.length && isDigit(input[j])) j++;
-      if (input[j] === ".") {
-        j++;
-        while (j < input.length && isDigit(input[j])) j++;
+    if (token === "(") {
+      const value = expression();
+      return tokens[pos++] === ")" ? value : null;
+    }
+    if (Object.hasOwn(MATH_CONSTANTS, token)) return MATH_CONSTANTS[token];
+    if (!Object.hasOwn(MATH_FUNCTIONS, token)) {
+      const n = Number.parseFloat(token);
+      return Number.isFinite(n) ? cReal(n) : null;
+    }
+    if (tokens[pos++] !== "(") return null;
+    const fn = MATH_FUNCTIONS[token];
+    const args: Complex[] = [];
+    if (tokens[pos] !== ")") {
+      for (;;) {
+        const arg = expression();
+        if (!arg) return null;
+        args.push(arg);
+        if (tokens[pos] !== ",") break;
+        pos++;
       }
-      const value = parseFloat(input.slice(i, j));
-      if (!Number.isFinite(value)) return null;
-      tokens.push({ type: "num", value });
-      i = j;
-      continue;
     }
-    if (isIdStart(c)) {
-      let j = i;
-      while (j < input.length && isIdCont(input[j])) j++;
-      tokens.push({ type: "id", value: input.slice(i, j) });
-      i = j;
-      continue;
-    }
-    if (c === "*" && input[i + 1] === "*") {
-      tokens.push({ type: "op", value: "**" });
-      i += 2;
-      continue;
-    }
-    if (c === "+" || c === "-" || c === "*" || c === "/") {
-      tokens.push({ type: "op", value: c });
-      i++;
-      continue;
-    }
-    if (c === "(") {
-      tokens.push({ type: "lparen" });
-      i++;
-      continue;
-    }
-    if (c === ")") {
-      tokens.push({ type: "rparen" });
-      i++;
-      continue;
-    }
-    if (c === ",") {
-      tokens.push({ type: "comma" });
-      i++;
-      continue;
-    }
-    return null;
-  }
-  return tokens;
-}
-
-type Node =
-  | { type: "num"; value: number }
-  | { type: "const"; name: string }
-  | { type: "call"; name: string; args: Node[] }
-  | { type: "unary"; op: "+" | "-"; arg: Node }
-  | { type: "binary"; op: "+" | "-" | "*" | "/"; left: Node; right: Node }
-  | { type: "pow"; base: Node; exp: Node };
-
-class Parser {
-  private pos = 0;
-  constructor(private tokens: Token[]) {}
-
-  private peek(): Token | undefined {
-    return this.tokens[this.pos];
+    if (tokens[pos++] !== ")" || args.length < fn.length) return null;
+    return fn(...args);
   }
 
-  private consume(): Token | undefined {
-    return this.tokens[this.pos++];
-  }
-
-  parse(): Node | null {
-    const expr = this.parseAdditive();
-    if (!expr) return null;
-    if (this.peek()) return null;
-    return expr;
-  }
-
-  private parseAdditive(): Node | null {
-    let left = this.parseMultiplicative();
+  function expression(minPrecedence = 1): Complex | null {
+    let left = operand();
     if (!left) return null;
     for (;;) {
-      const t = this.peek();
-      if (t?.type !== "op" || (t.value !== "+" && t.value !== "-")) break;
-      this.consume();
-      const right = this.parseMultiplicative();
+      const op = OPERATORS.get(tokens[pos]);
+      if (!op || op.precedence < minPrecedence) return left;
+      pos++;
+      // Only exponentiation associates to the right.
+      const right = expression(op.precedence === POWER ? POWER : op.precedence + 1);
       if (!right) return null;
-      left = { type: "binary", op: t.value, left, right };
+      left = op.apply(left, right);
     }
-    return left;
   }
 
-  private parseMultiplicative(): Node | null {
-    let left = this.parseUnary();
-    if (!left) return null;
-    for (;;) {
-      const t = this.peek();
-      if (t?.type !== "op" || (t.value !== "*" && t.value !== "/")) break;
-      this.consume();
-      const right = this.parseUnary();
-      if (!right) return null;
-      left = { type: "binary", op: t.value, left, right };
-    }
-    return left;
-  }
-
-  private parseUnary(): Node | null {
-    const t = this.peek();
-    if (t?.type === "op" && (t.value === "+" || t.value === "-")) {
-      this.consume();
-      const arg = this.parseUnary();
-      if (!arg) return null;
-      return { type: "unary", op: t.value, arg };
-    }
-    return this.parsePower();
-  }
-
-  private parsePower(): Node | null {
-    const base = this.parsePrimary();
-    if (!base) return null;
-    const t = this.peek();
-    if (t?.type === "op" && t.value === "**") {
-      this.consume();
-      const exp = this.parseUnary();
-      if (!exp) return null;
-      return { type: "pow", base, exp };
-    }
-    return base;
-  }
-
-  private parsePrimary(): Node | null {
-    const t = this.consume();
-    if (!t) return null;
-    if (t.type === "num") return { type: "num", value: t.value };
-    if (t.type === "id") {
-      if (this.peek()?.type === "lparen") {
-        this.consume();
-        const args: Node[] = [];
-        if (this.peek()?.type !== "rparen") {
-          const first = this.parseAdditive();
-          if (!first) return null;
-          args.push(first);
-          while (this.peek()?.type === "comma") {
-            this.consume();
-            const arg = this.parseAdditive();
-            if (!arg) return null;
-            args.push(arg);
-          }
-        }
-        if (this.consume()?.type !== "rparen") return null;
-        return { type: "call", name: t.value, args };
-      }
-      return { type: "const", name: t.value };
-    }
-    if (t.type === "lparen") {
-      const expr = this.parseAdditive();
-      if (!expr) return null;
-      if (this.consume()?.type !== "rparen") return null;
-      return expr;
-    }
-    return null;
-  }
-}
-
-function evaluate(node: Node): Complex | null {
-  switch (node.type) {
-    case "num":
-      return cReal(node.value);
-    case "const": {
-      if (!Object.hasOwn(MATH_CONSTANTS, node.name)) return null;
-      const v = MATH_CONSTANTS[node.name];
-      if (!v || !Number.isFinite(v.re) || !Number.isFinite(v.im)) return null;
-      return v;
-    }
-    case "call": {
-      if (!Object.hasOwn(MATH_FUNCTIONS, node.name)) return null;
-      const fn = MATH_FUNCTIONS[node.name];
-      if (typeof fn !== "function") return null;
-      const args: Complex[] = [];
-      for (const a of node.args) {
-        const v = evaluate(a);
-        if (v === null) return null;
-        args.push(v);
-      }
-      const r = fn(...args);
-      if (!r || typeof r.re !== "number" || typeof r.im !== "number") return null;
-      return r;
-    }
-    case "unary": {
-      const v = evaluate(node.arg);
-      if (v === null) return null;
-      return node.op === "-" ? cNeg(v) : v;
-    }
-    case "binary": {
-      const a = evaluate(node.left);
-      if (a === null) return null;
-      const b = evaluate(node.right);
-      if (b === null) return null;
-      switch (node.op) {
-        case "+":
-          return cAdd(a, b);
-        case "-":
-          return cSub(a, b);
-        case "*":
-          return cMul(a, b);
-        case "/":
-          return cDiv(a, b);
-      }
-    }
-    // eslint-disable-next-line no-fallthrough
-    case "pow": {
-      const base = evaluate(node.base);
-      if (base === null) return null;
-      const exp = evaluate(node.exp);
-      if (exp === null) return null;
-      return cPow(base, exp);
-    }
-  }
+  const result = expression();
+  return pos === tokens.length ? result : null;
 }
 
 const DIGIT_BASES: readonly number[] = Object.freeze([
@@ -433,14 +241,14 @@ const DIGIT_BASES: readonly number[] = Object.freeze([
   0x1e140, 0x1e2f0, 0x1e4f0, 0x1e950, 0x1fbf0,
 ]);
 
-function digitValueOf(cp: number): number {
-  for (const base of DIGIT_BASES) {
-    if (cp >= base && cp < base + 10) return cp - base;
+const digitValues = new Map<string, string>();
+for (const base of DIGIT_BASES) {
+  for (let digit = 0; digit < 10; digit++) {
+    digitValues.set(String.fromCodePoint(base + digit), String(digit));
   }
-  return -1;
 }
 
-const SHORTCODE_DIGITS: Readonly<Record<string, string>> = Object.freeze({
+const SHORTCODE_DIGITS = Object.entries({
   ":zero:": "0",
   ":one:": "1",
   ":two:": "2",
@@ -455,28 +263,17 @@ const SHORTCODE_DIGITS: Readonly<Record<string, string>> = Object.freeze({
 });
 
 function normalizeInputDigits(text: string): string {
-  let s = text.replace(/\u{1F51F}/gu, "10");
-  s = s.replace(/\u{FE0F}\u{20E3}/gu, "");
-  for (const [code, digit] of Object.entries(SHORTCODE_DIGITS)) {
-    if (s.includes(code)) s = s.split(code).join(digit);
+  if (!/\P{ASCII}|:/u.test(text)) return text;
+  let normalized = text.replace(/\u{1F51F}/gu, "10").replace(/\uFE0F\u20E3/g, "");
+  for (const [code, digit] of SHORTCODE_DIGITS) {
+    normalized = normalized.replaceAll(code, digit);
   }
-  let out = "";
-  for (const c of s) {
-    const cp = c.codePointAt(0);
-    if (cp === undefined) continue;
-    const v = digitValueOf(cp);
-    out += v >= 0 ? String(v) : c;
-  }
-  return out;
+  return normalized.replace(/\P{ASCII}/gu, (c) => digitValues.get(c) ?? c);
 }
 
 const ROMAN_VALUES: Readonly<Record<string, number>> = Object.freeze({
   M: 1000, D: 500, C: 100, L: 50, X: 10, V: 5, I: 1,
 });
-
-// Combining marks that act as a vinculum (overline): a barred symbol is ×1000.
-// U+0305 COMBINING OVERLINE, U+0304 COMBINING MACRON.
-const ROMAN_BAR_MARKS: ReadonlySet<string> = new Set(["\u0305", "\u0304"]);
 
 // Largest value expressible with a single vinculum: 3,999 thousands + 999.
 const MAX_ROMAN_VALUE = 3_999_999;
@@ -499,113 +296,57 @@ function toRoman(n: number): string {
   return s;
 }
 
-type RomanSymbol = { value: number; barred: boolean };
-
-// Canonical decomposition of n into ordered (value, barred) symbols. When
-// vinculum is used the thousands are rendered as a barred Roman numeral
-// (each letter ×1000) followed by the unbarred 0-999 remainder; otherwise the
-// thousands are spelled out as repeated unbarred M's (MMMM = 4000, ...).
-function canonicalRomanSymbols(n: number, vinculum: boolean): RomanSymbol[] {
-  const out: RomanSymbol[] = [];
-  if (vinculum) {
-    for (const c of toRoman(Math.floor(n / 1000))) {
-      out.push({ value: ROMAN_VALUES[c], barred: true });
-    }
-    for (const c of toRoman(n % 1000)) {
-      out.push({ value: ROMAN_VALUES[c], barred: false });
-    }
-  } else {
-    for (const c of toRoman(n)) {
-      out.push({ value: ROMAN_VALUES[c], barred: false });
-    }
-  }
-  return out;
-}
-
-function sameSymbols(a: RomanSymbol[], b: RomanSymbol[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i].value !== b[i].value || a[i].barred !== b[i].barred) return false;
-  }
-  return true;
-}
-
 function parseRoman(text: string): number | null {
-  const upper = text.toUpperCase();
-  const symbols: RomanSymbol[] = [];
-  let consumed = 0;
-  let vinculum = false;
-
-  for (const ch of upper) {
-    if (Object.hasOwn(ROMAN_VALUES, ch)) {
-      symbols.push({ value: ROMAN_VALUES[ch], barred: false });
-    } else if (ROMAN_BAR_MARKS.has(ch)) {
-      const last = symbols[symbols.length - 1];
-      if (!last) return null; // a bar with no preceding letter
-      last.barred = true;
-      vinculum = true;
-    } else {
-      break;
-    }
-    consumed += ch.length;
-    if (consumed > MAX_ROMAN_RUN) return null;
-  }
-
-  if (symbols.length === 0) return null;
-
-  // Require a word boundary after the numeral, mirroring plain-number parsing.
-  const rest = upper.slice(consumed);
-  if (rest && !/^[\s!?.,]/.test(rest)) return null;
-
+  const prefix = text.slice(0, MAX_ROMAN_RUN + 1)
+    .toUpperCase()
+    .match(/^[\u0304\u0305MDCLXVI]+(?=$|[\s!?.,])/)?.[0];
+  if (!prefix || prefix.length > MAX_ROMAN_RUN) return null;
+  // A macron or overline multiplies the preceding symbol by 1,000.
+  const numeral = prefix.replace(/[\u0304\u0305]+/g, "\u0305");
   let total = 0;
-  let prev = 0;
-  for (let i = symbols.length - 1; i >= 0; i--) {
-    const v = symbols[i].barred ? symbols[i].value * 1000 : symbols[i].value;
-    if (v < prev) total -= v;
-    else total += v;
-    prev = v;
+  let previous = 0;
+  for (let i = numeral.length - 1; i >= 0; i--) {
+    const barred = numeral[i] === "\u0305";
+    if (barred) i--;
+    if (i < 0) return null;
+    const value = ROMAN_VALUES[numeral[i]] * (barred ? 1000 : 1);
+    total += value < previous ? -value : value;
+    previous = value;
   }
-
   if (total <= 0 || total > MAX_ROMAN_VALUE) return null;
-  // Reject malformed numerals (e.g. IIII, VV, or a stray bar) by requiring the
-  // input to be the canonical spelling of its own value.
-  if (!sameSymbols(symbols, canonicalRomanSymbols(total, vinculum))) return null;
-  return total;
+
+  // Require canonical spelling. Thousands can use repeated M's or a barred
+  // numeral, in which case only the 0-999 remainder is unbarred.
+  const canonical = numeral.includes("\u0305")
+    ? toRoman(Math.floor(total / 1000)).replace(/./g, "$&\u0305") + toRoman(total % 1000)
+    : toRoman(total);
+  return numeral === canonical ? total : null;
 }
 
 function parseTally(text: string): number | null {
   let count = 0;
-  let hasTally = false;
   for (const c of text) {
     if (c === "|" || c === "\u{1D377}") {
       count += 1;
-      hasTally = true;
     } else if (c === "\u{1D378}") {
       count += 5;
-      hasTally = true;
     } else if (c === " " || c === "\t" || c === "\n" || c === "\r") {
       continue;
     } else {
       return null;
     }
   }
-  if (!hasTally || count < 2) return null;
-  return count;
+  return count >= 2 ? count : null;
 }
 
 export function parseNumberFromText(content: string): number | null {
   const trimmed = normalizeInputDigits(content.trim());
   if (!trimmed) return null;
 
-  const math = parseMathExpression(trimmed);
-  if (math !== null) return math;
-
-  const roman = parseRoman(trimmed);
-  if (roman !== null) return roman;
-
-  const tally = parseTally(trimmed);
-  if (tally !== null) return tally;
-
+  if (!/^\d+$/.test(trimmed)) {
+    const value = parseMathExpression(trimmed) ?? parseRoman(trimmed) ?? parseTally(trimmed);
+    if (value !== null) return value;
+  }
   const numMatch = trimmed.match(/^(\d+)(?:$|[\s!?.,])/);
   if (!numMatch) return null;
   const n = parseInt(numMatch[1], 10);
@@ -630,18 +371,7 @@ function parseMathExpression(text: string): number | null {
 
 function tryEvalMath(raw: string): number | null {
   const normalized = raw
-    .replace(/\b0[xX]([0-9a-fA-F]+)\b/g, (_, h) => {
-      const n = parseInt(h, 16);
-      return Number.isFinite(n) ? n.toString() : "NaN";
-    })
-    .replace(/\b0[bB]([01]+)\b/g, (_, b) => {
-      const n = parseInt(b, 2);
-      return Number.isFinite(n) ? n.toString() : "NaN";
-    })
-    .replace(/\b0[oO]([0-7]+)\b/g, (_, o) => {
-      const n = parseInt(o, 8);
-      return Number.isFinite(n) ? n.toString() : "NaN";
-    })
+    .replace(/\b0(?:x[0-9a-f]+|b[01]+|o[0-7]+)\b/gi, (literal) => String(Number(literal)))
     .replace(/π/g, "PI")
     .replace(/τ/g, "TAU")
     .replace(/φ/g, "PHI")
@@ -653,13 +383,7 @@ function tryEvalMath(raw: string): number | null {
     .replace(/(?<![A-Za-z_])[xX](?![A-Za-z_])/g, "*")
     .replace(/\^/g, "**");
 
-  const tokens = tokenize(normalized);
-  if (!tokens || tokens.length === 0) return null;
-
-  const ast = new Parser(tokens).parse();
-  if (!ast) return null;
-
-  const result = evaluate(ast);
+  const result = evaluate(normalized);
   if (
     result === null ||
     !Number.isFinite(result.re) ||

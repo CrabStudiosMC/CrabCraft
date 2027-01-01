@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from "./http.js";
 import path from "path";
 import { fileURLToPath } from "url";
 import sharp from "sharp";
@@ -77,15 +78,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ASSET_DIR = path.resolve(__dirname, "../../assets/player-list");
 const FONT_TEXTURE_PATH = path.join(ASSET_DIR, "ascii.png");
 const NONLATIN_FONT_TEXTURE_PATH = path.join(ASSET_DIR, "nonlatin_european.png");
-const PING_TEXTURE_PATHS = {
-  1: path.join(ASSET_DIR, "ping_1.png"),
-  2: path.join(ASSET_DIR, "ping_2.png"),
-  3: path.join(ASSET_DIR, "ping_3.png"),
-  4: path.join(ASSET_DIR, "ping_4.png"),
-  5: path.join(ASSET_DIR, "ping_5.png"),
-  unknown: path.join(ASSET_DIR, "ping_unknown.png"),
-} as const;
-
 const SCALE = 2;
 const TABLIST_SINGLE_COLUMN_LIMIT = 20;
 const TABLIST_PLAYER_DISPLAY_LIMIT = 80;
@@ -134,24 +126,15 @@ const LEGACY_COLORS: Record<string, string> = {
 
 const fontTexture = loadRawImage(FONT_TEXTURE_PATH);
 const nonlatinFontTexture = loadRawImage(NONLATIN_FONT_TEXTURE_PATH);
-const pingTextures = {
-  1: loadRawImage(PING_TEXTURE_PATHS[1]),
-  2: loadRawImage(PING_TEXTURE_PATHS[2]),
-  3: loadRawImage(PING_TEXTURE_PATHS[3]),
-  4: loadRawImage(PING_TEXTURE_PATHS[4]),
-  5: loadRawImage(PING_TEXTURE_PATHS[5]),
-  unknown: loadRawImage(PING_TEXTURE_PATHS.unknown),
-} as const;
+const pingTextures = Promise.all(["unknown", 5, 4, 3, 2, 1].map(
+  level => loadRawImage(path.join(ASSET_DIR, `ping_${level}.png`)),
+));
 let fontContext: Promise<FontContext> | null = null;
 const avatarCache = new Map<string, RawImage | null>();
 
 export async function fetchOnlinePlayers(apiUrl: string): Promise<OnlinePlayers | null> {
   try {
-    const ctrl = new AbortController();
-    const timeout = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
-    const res = await fetch(`${apiUrl}/players`, { signal: ctrl.signal }).finally(() =>
-      clearTimeout(timeout),
-    );
+    const res = await fetchWithTimeout(`${apiUrl}/players`, {}, FETCH_TIMEOUT_MS);
     if (!res.ok) return null;
 
     return parseOnlinePlayers((await res.json()) as ApiPlayersResponse);
@@ -169,14 +152,7 @@ export async function generatePlayerListImage(
   const maxPlayers = options.maxPlayers ?? TABLIST_PLAYER_DISPLAY_LIMIT;
   const fetchAvatars = options.fetchAvatars ?? true;
   const font = await getFontContext();
-  const pings = {
-    1: await pingTextures[1],
-    2: await pingTextures[2],
-    3: await pingTextures[3],
-    4: await pingTextures[4],
-    5: await pingTextures[5],
-    unknown: await pingTextures.unknown,
-  };
+  const pings = await pingTextures;
   const players = [...data.players]
     .sort((a, b) => a.username.localeCompare(b.username, undefined, { sensitivity: "base" }))
     .slice(0, Math.max(0, maxPlayers));
@@ -301,37 +277,18 @@ async function getFontContext(): Promise<FontContext> {
   fontContext = Promise.all([fontTexture, nonlatinFontTexture]).then(([ascii, nonlatin]) => {
     const glyphs = new Map<number, Glyph>();
 
-    for (let code = 0; code < 256; code++) {
-      if (code === 32) continue;
-      const sx = (code % 16) * 8;
-      const sy = Math.floor(code / 16) * 8;
-      const width = scanGlyphWidth(ascii, sx, sy, 8, 8);
-      if (width > 0) {
-        glyphs.set(code, {
-          texture: "ascii",
-          sx,
-          sy,
-          width,
-          height: 8,
-          advance: Math.min(8, width + 1),
-        });
-      }
-    }
-
-    for (const [code, [column, row]] of NONLATIN_GLYPHS) {
+    function addGlyph(code: number, texture: Glyph["texture"], source: RawImage, column: number, row: number) {
       const sx = column * 8;
       const sy = row * 8;
-      const width = scanGlyphWidth(nonlatin, sx, sy, 8, 8);
-      if (width > 0) {
-        glyphs.set(code, {
-          texture: "nonlatin",
-          sx,
-          sy,
-          width,
-          height: 8,
-          advance: Math.min(8, width + 1),
-        });
-      }
+      const width = scanGlyphWidth(source, sx, sy, 8, 8);
+      if (width) glyphs.set(code, { texture, sx, sy, width, height: 8, advance: Math.min(8, width + 1) });
+    }
+
+    for (let code = 0; code < 256; code++) {
+      if (code !== 32) addGlyph(code, "ascii", ascii, code % 16, Math.floor(code / 16));
+    }
+    for (const [code, [column, row]] of NONLATIN_GLYPHS) {
+      addGlyph(code, "nonlatin", nonlatin, column, row);
     }
 
     return {
@@ -344,39 +301,28 @@ async function getFontContext(): Promise<FontContext> {
 }
 
 function scanGlyphWidth(source: RawImage, sx: number, sy: number, width: number, height: number) {
-  let last = -1;
-  for (let x = 0; x < width; x++) {
+  for (let x = width - 1; x >= 0; x--) {
     for (let y = 0; y < height; y++) {
       const index = ((sy + y) * source.width + sx + x) * 4 + 3;
-      if (source.data[index] > 0) {
-        last = x;
-        break;
-      }
+      if (source.data[index] > 0) return x + 1;
     }
   }
-  return last + 1;
+  return 0;
 }
 
 function createImage(width: number, height: number, color: Rgba): RawImage {
-  const data = Buffer.alloc(width * height * 4);
-  for (let i = 0; i < data.length; i += 4) {
-    data[i] = color.r;
-    data[i + 1] = color.g;
-    data[i + 2] = color.b;
-    data[i + 3] = color.a;
-  }
-  return { data, width, height };
+  const pixel = Buffer.from([color.r, color.g, color.b, color.a]);
+  return { data: Buffer.alloc(width * height * 4, pixel), width, height };
 }
 
 function drawRect(dest: RawImage, x: number, y: number, width: number, height: number, color: Rgba) {
-  for (let iy = 0; iy < height; iy++) {
-    const py = y + iy;
-    if (py < 0 || py >= dest.height) continue;
-    for (let ix = 0; ix < width; ix++) {
-      const px = x + ix;
-      if (px < 0 || px >= dest.width) continue;
-      setPixel(dest, px, py, color);
-    }
+  const left = Math.max(0, x);
+  const right = Math.min(dest.width, x + width);
+  if (left >= right) return;
+  const pixel = Buffer.from([color.r, color.g, color.b, color.a]);
+  for (let row = Math.max(0, y); row < Math.min(y + height, dest.height); row++) {
+    const offset = row * dest.width;
+    dest.data.fill(pixel, (offset + left) * 4, (offset + right) * 4);
   }
 }
 
@@ -402,12 +348,10 @@ function drawTextPass(
   for (const segment of segments) {
     const startX = cursor;
     const color = parseHex(segment.color);
-    for (let i = 0; i < segment.text.length;) {
-      const code = segment.text.codePointAt(i) ?? 32;
-      const char = String.fromCodePoint(code);
+    for (const char of segment.text) {
+      const code = char.codePointAt(0)!;
       if (code !== 32) drawGlyph(dest, font, code, cursor, y, color, segment.bold, segment.italic);
       cursor += getCharacterAdvance(font, code, segment.bold) * SCALE;
-      i += char.length;
     }
     if (segment.strikethrough && cursor > startX) {
       drawRect(dest, startX, y + 7, cursor - startX, 2, color);
@@ -463,20 +407,17 @@ function drawAvatar(dest: RawImage, avatar: RawImage | null, x: number, y: numbe
   drawRect(dest, x + 5, y + 10, 6, 2, parseHex("#2f1f17"));
 }
 
+const PING_LIMITS = [0, 150, 300, 600, 1000];
+
 function drawPing(
   dest: RawImage,
-  pings: { 1: RawImage; 2: RawImage; 3: RawImage; 4: RawImage; 5: RawImage; unknown: RawImage },
+  pings: RawImage[],
   ping: number,
   x: number,
   y: number,
 ) {
-  const texture =
-    ping < 0 ? pings.unknown :
-      ping < 150 ? pings[5] :
-        ping < 300 ? pings[4] :
-          ping < 600 ? pings[3] :
-            ping < 1000 ? pings[2] :
-              pings[1];
+  const level = PING_LIMITS.findIndex(limit => ping < limit);
+  const texture = pings[level < 0 ? PING_LIMITS.length : level];
   drawImage(dest, texture, x, y, { width: 10, height: 8, scale: SCALE });
 }
 
@@ -535,11 +476,7 @@ async function fetchAvatar(uuid: string, shouldFetch: boolean): Promise<RawImage
   if (avatarCache.has(uuid)) return avatarCache.get(uuid) ?? null;
 
   try {
-    const ctrl = new AbortController();
-    const timeout = setTimeout(() => ctrl.abort(), AVATAR_FETCH_TIMEOUT_MS);
-    const res = await fetch(`https://api.crabstudios.net/v1/renders/${encodeURIComponent(uuid)}/avatar?size=16`, {
-      signal: ctrl.signal,
-    }).finally(() => clearTimeout(timeout));
+    const res = await fetchWithTimeout(`https://api.crabstudios.net/v1/renders/${encodeURIComponent(uuid)}/avatar?size=16`, {}, AVATAR_FETCH_TIMEOUT_MS);
     if (!res.ok) {
       avatarCache.set(uuid, null);
       return null;
@@ -554,202 +491,94 @@ async function fetchAvatar(uuid: string, shouldFetch: boolean): Promise<RawImage
   }
 }
 
+const DEFAULT_STYLE = {
+  color: "#ffffff",
+  bold: false,
+  underline: false,
+  strikethrough: false,
+  italic: false,
+};
+type TextStyle = typeof DEFAULT_STYLE;
+type Gradient = { colors: Rgba[]; total: number; index: number };
+const DECORATIONS: Record<string, Exclude<keyof TextStyle, "color">> = {
+  l: "bold", m: "strikethrough", n: "underline", o: "italic",
+};
+
 export function parseMinecraftText(raw: string): TextSegment[] {
   const segments: TextSegment[] = [];
-  parseTextIntoSegments(
-    raw,
-    { color: "#ffffff", bold: false, underline: false, strikethrough: false, italic: false },
-    segments,
-  );
-
-  return segments.length > 0
-    ? segments
-    : [{
-      text: "",
-      color: "#ffffff",
-      bold: false,
-      underline: false,
-      strikethrough: false,
-      italic: false,
-    }];
+  parseText(raw, DEFAULT_STYLE, segments);
+  return segments.length ? segments : [{ text: "", ...DEFAULT_STYLE }];
 }
 
-function parseTextIntoSegments(
-  raw: string,
-  baseStyle: Omit<TextSegment, "text">,
-  segments: TextSegment[],
-  gradient?: { colors: Rgba[]; index: number; total: number },
-) {
-  const style = { ...baseStyle };
-
+// Count and render with the same scanner. A gradient needs the number of visible
+// code points before applying its colours, including nested formatting.
+function parseText(raw: string, base: TextStyle, segments?: TextSegment[], gradient?: Gradient): number {
+  let style = { ...base };
+  let count = 0;
   for (let i = 0; i < raw.length;) {
-    const gradientTag = readGradientTag(raw, i);
-    if (gradientTag) {
-      parseTextIntoSegments(
-        gradientTag.inner,
-        style,
-        segments,
-        {
-          colors: gradientTag.colors.map(parseHex),
-          index: 0,
-          total: Math.max(1, countRenderableCharacters(gradientTag.inner)),
-        },
-      );
-      i = gradientTag.end;
-      continue;
+    if (raw[i] === "<") {
+      const tag = readGradientTag(raw, i);
+      if (tag) {
+        const total = parseText(tag.inner, style);
+        if (segments) parseText(tag.inner, style, segments, { colors: tag.colors, total, index: 0 });
+        count += total;
+        i = tag.end;
+        continue;
+      }
+
+      const format = raw.slice(i, i + 11).match(/^<(#[a-f0-9]{6}|reset|\/gradient)>/i);
+      if (format) {
+        const token = format[1].toLowerCase();
+        if (token === "reset") style = { ...DEFAULT_STYLE };
+        if (token.startsWith("#")) style.color = token;
+        i += format[0].length;
+        continue;
+      }
     }
 
-    const colorTag = readColorTag(raw, i);
-    if (colorTag) {
-      style.color = colorTag.color;
-      i = colorTag.end;
-      continue;
+    if (raw[i] === "&" || raw[i] === "§") {
+      // In the expanded hex form, every digit must have the same marker as x.
+      const token = raw.slice(i, i + 14).match(/^(?:&#[0-9a-f]{6}|([&§])x(?:\1[0-9a-f]){6}|[&§][0-9a-flmnor])/i)?.[0];
+      if (token) {
+        const code = token[1].toLowerCase();
+        const decoration = DECORATIONS[code];
+        if (decoration) style[decoration] = true;
+        else {
+          const color = token.length > 2
+            ? `#${token.slice(2).replace(/[&§]/g, "").toLowerCase()}`
+            : LEGACY_COLORS[code] ?? DEFAULT_STYLE.color;
+          style = { ...DEFAULT_STYLE, color };
+        }
+        i += token.length;
+        continue;
+      }
     }
 
-    if (raw.slice(i).toLowerCase().startsWith("<reset>")) {
-      style.color = "#ffffff";
-      style.bold = false;
-      style.underline = false;
-      style.strikethrough = false;
-      style.italic = false;
-      i += "<reset>".length;
-      continue;
+    const char = String.fromCodePoint(raw.codePointAt(i)!);
+    if (segments) {
+      const color = gradient ? gradientColor(gradient.colors, gradient.index++, gradient.total) : style.color;
+      appendTextSegment(segments, char, { ...style, color });
     }
-
-    if (raw.slice(i).toLowerCase().startsWith("</gradient>")) {
-      i += "</gradient>".length;
-      continue;
-    }
-
-    const legacyEnd = applyLegacyFormat(raw, i, style);
-    if (legacyEnd > i) {
-      i = legacyEnd;
-      continue;
-    }
-
-    const code = raw.codePointAt(i) ?? 32;
-    const char = String.fromCodePoint(code);
-    appendTextSegment(segments, char, {
-      ...style,
-      color: gradient ? gradientColor(gradient.colors, gradient.index++, gradient.total) : style.color,
-    });
+    count++;
     i += char.length;
   }
+  return count;
 }
 
 function readGradientTag(raw: string, index: number) {
-  const tagStart = raw.slice(index).toLowerCase();
-  if (!tagStart.startsWith("<gradient:")) return null;
-
+  if (raw.slice(index, index + 10).toLowerCase() !== "<gradient:") return null;
   const tagEnd = raw.indexOf(">", index);
   if (tagEnd < 0) return null;
-
-  const colors = raw
-    .slice(index + "<gradient:".length, tagEnd)
-    .split(":")
-    .map((color) => normalizeHex(color))
-    .filter((color): color is string => color !== null);
+  const colors = raw.slice(index + 10, tagEnd).split(":")
+    .map(normalizeHex).filter(color => color !== null).map(parseHex);
   if (colors.length < 2) return null;
 
-  const closeTag = "</gradient>";
-  const closeIndex = raw.toLowerCase().indexOf(closeTag, tagEnd + 1);
-  if (closeIndex < 0) {
-    const resetIndex = raw.toLowerCase().indexOf("<reset>", tagEnd + 1);
-    const end = resetIndex < 0 ? raw.length : resetIndex;
-    return {
-      colors,
-      inner: raw.slice(tagEnd + 1, end),
-      end,
-    };
-  }
-
-  return {
-    colors,
-    inner: raw.slice(tagEnd + 1, closeIndex),
-    end: closeIndex + closeTag.length,
-  };
-}
-
-function readColorTag(raw: string, index: number) {
-  const match = raw.slice(index).match(/^<#([0-9a-fA-F]{6})>/);
-  if (!match) return null;
-  return {
-    color: normalizeHex(match[1]) ?? "#ffffff",
-    end: index + match[0].length,
-  };
-}
-
-function applyLegacyFormat(raw: string, index: number, style: Omit<TextSegment, "text">) {
-  if (raw[index] !== "§" && raw[index] !== "&") return index;
-
-  const marker = raw[index];
-  const code = raw[index + 1]?.toLowerCase();
-  if (marker === "&" && code === "#") {
-    const hex = raw.slice(index + 2).match(/^[0-9a-f]{6}/i)?.[0];
-    if (!hex) return index;
-    style.color = `#${hex.toLowerCase()}`;
-    style.bold = false;
-    style.underline = false;
-    style.strikethrough = false;
-    style.italic = false;
-    return index + 8;
-  }
-
-  if (code === "x" && index + 13 < raw.length) {
-    let hex = "";
-    for (let j = 0; j < 6; j++) {
-      if (raw[index + 2 + j * 2] !== marker || !/[0-9a-f]/i.test(raw[index + 3 + j * 2])) {
-        return index;
-      }
-      hex += raw[index + 3 + j * 2];
-    }
-    style.color = `#${hex.toLowerCase()}`;
-    style.bold = false;
-    style.underline = false;
-    style.strikethrough = false;
-    style.italic = false;
-    return index + 14;
-  }
-
-  if (code && LEGACY_COLORS[code]) {
-    style.color = LEGACY_COLORS[code];
-    style.bold = false;
-    style.underline = false;
-    style.strikethrough = false;
-    style.italic = false;
-    return index + 2;
-  }
-
-  if (code === "l") {
-    style.bold = true;
-    return index + 2;
-  }
-
-  if (code === "m") {
-    style.strikethrough = true;
-    return index + 2;
-  }
-
-  if (code === "n") {
-    style.underline = true;
-    return index + 2;
-  }
-
-  if (code === "o") {
-    style.italic = true;
-    return index + 2;
-  }
-
-  if (code === "r") {
-    style.color = "#ffffff";
-    style.bold = false;
-    style.underline = false;
-    style.strikethrough = false;
-    style.italic = false;
-    return index + 2;
-  }
-
-  return index;
+  const lower = raw.toLowerCase();
+  const close = lower.indexOf("</gradient>", tagEnd + 1);
+  if (close !== -1) return { colors, inner: raw.slice(tagEnd + 1, close), end: close + 11 };
+  const reset = lower.indexOf("<reset>", tagEnd + 1);
+  const end = reset < 0 ? raw.length : reset;
+  return { colors, inner: raw.slice(tagEnd + 1, end), end };
 }
 
 function appendTextSegment(
@@ -773,67 +602,6 @@ function appendTextSegment(
   segments.push({ text, ...style });
 }
 
-function countRenderableCharacters(raw: string) {
-  let count = 0;
-
-  for (let i = 0; i < raw.length;) {
-    const gradientTag = readGradientTag(raw, i);
-    if (gradientTag) {
-      count += countRenderableCharacters(gradientTag.inner);
-      i = gradientTag.end;
-      continue;
-    }
-
-    const colorTag = readColorTag(raw, i);
-    if (colorTag) {
-      i = colorTag.end;
-      continue;
-    }
-
-    if (raw.slice(i).toLowerCase().startsWith("<reset>")) {
-      i += "<reset>".length;
-      continue;
-    }
-
-    if (raw.slice(i).toLowerCase().startsWith("</gradient>")) {
-      i += "</gradient>".length;
-      continue;
-    }
-
-    const legacyEnd = legacyFormatEnd(raw, i);
-    if (legacyEnd > i) {
-      i = legacyEnd;
-      continue;
-    }
-
-    const code = raw.codePointAt(i) ?? 32;
-    count++;
-    i += String.fromCodePoint(code).length;
-  }
-
-  return count;
-}
-
-function legacyFormatEnd(raw: string, index: number) {
-  if (raw[index] !== "§" && raw[index] !== "&") return index;
-  const marker = raw[index];
-  const code = raw[index + 1]?.toLowerCase();
-  if (marker === "&" && code === "#" && /^[0-9a-f]{6}/i.test(raw.slice(index + 2))) {
-    return index + 8;
-  }
-  if (code === "x" && index + 13 < raw.length) {
-    for (let j = 0; j < 6; j++) {
-      if (raw[index + 2 + j * 2] !== marker || !/[0-9a-f]/i.test(raw[index + 3 + j * 2])) {
-        return index;
-      }
-    }
-    return index + 14;
-  }
-  return code && (LEGACY_COLORS[code] || code === "l" || code === "m" || code === "n" || code === "o" || code === "r")
-    ? index + 2
-    : index;
-}
-
 function shadowSegments(segments: TextSegment[]): TextSegment[] {
   return segments.map((segment) => ({ ...segment, color: shadowColor(segment.color) }));
 }
@@ -841,10 +609,9 @@ function shadowSegments(segments: TextSegment[]): TextSegment[] {
 function measureText(segments: TextSegment[], font: FontContext): number {
   let width = 0;
   for (const segment of segments) {
-    for (let i = 0; i < segment.text.length;) {
-      const code = segment.text.codePointAt(i) ?? 32;
+    for (const char of segment.text) {
+      const code = char.codePointAt(0)!;
       width += getCharacterAdvance(font, code, segment.bold) * SCALE;
-      i += String.fromCodePoint(code).length;
     }
   }
   return width;
@@ -954,14 +721,6 @@ function shadowColor(color: string): string {
   const green = Math.floor(value.g * CHAT_COLOR_BACKGROUND_FACTOR);
   const blue = Math.floor(value.b * CHAT_COLOR_BACKGROUND_FACTOR);
   return `#${[red, green, blue].map((part) => part.toString(16).padStart(2, "0")).join("")}`;
-}
-
-function setPixel(dest: RawImage, x: number, y: number, color: Rgba) {
-  const index = (y * dest.width + x) * 4;
-  dest.data[index] = color.r;
-  dest.data[index + 1] = color.g;
-  dest.data[index + 2] = color.b;
-  dest.data[index + 3] = color.a;
 }
 
 function blendPixel(dest: RawImage, x: number, y: number, source: Rgba) {

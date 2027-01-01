@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.function.Supplier;
 
 /** Tracks the active card and atomically publishes newly completed tasks to Redis. */
@@ -41,7 +41,7 @@ public final class BingoManager {
 
     private final JavaPlugin plugin;
     private final MiniMessage miniMessage = MiniMessage.miniMessage();
-    private final ConcurrentLinkedQueue<PendingCompletion> pending = new ConcurrentLinkedQueue<>();
+    private final ArrayBlockingQueue<PendingCompletion> pending = new ArrayBlockingQueue<>(MAX_PENDING_COMPLETIONS);
     private final Set<String> excludedWorlds;
     private final String stream;
     private final String activeCardKey;
@@ -67,13 +67,9 @@ public final class BingoManager {
     public void start() {
         if (!enabled) return;
         jedisPool = RedisPools.open(plugin.getConfig(), 8);
-        HardBingoListener cardOneDetector = new HardBingoListener(
-                plugin, this::isTracking, this::complete, this::logHornProgress);
-        BingoCardTwoListener cardTwoDetector = new BingoCardTwoListener(
-                plugin, this::isTracking, this::complete);
         detectors = List.of(
-                cardOneDetector,
-                cardTwoDetector,
+                new HardBingoListener(plugin, this::isTracking, this::complete, this::logHornProgress),
+                new BingoCardTwoListener(plugin, this::isTracking, this::complete),
                 new BingoCardThreeCoreListener(plugin, this::isTracking, this::complete),
                 new BingoCardThreeAdventureListener(plugin, this::isTracking, this::complete),
                 new BingoCardThreeCombatListener(plugin, this::isTracking, this::complete),
@@ -130,31 +126,20 @@ public final class BingoManager {
 
     void complete(Player player, BingoTask task) {
         BingoActiveCard card = activeCard;
-        if (!isEligible(player) || card == null || !card.isLive() || !card.contains(task)) return;
-        if (pending.size() >= MAX_PENDING_COMPLETIONS) {
+        if (!isTracking(card, player, task)) return;
+        if (!pending.offer(new PendingCompletion(card, player.getUniqueId(), task, Instant.now().getEpochSecond()))) {
             plugin.getLogger().severe("Bingo completion queue is full; rejecting " + player.getUniqueId());
-            return;
         }
-        pending.add(new PendingCompletion(
-                card,
-                player.getUniqueId(),
-                task,
-                Instant.now().getEpochSecond()));
-    }
-
-    boolean isEligible(Player player) {
-        BingoActiveCard card = activeCard;
-        return enabled
-                && running
-                && player.getGameMode() == GameMode.SURVIVAL
-                && !excludedWorlds.contains(player.getWorld().getName())
-                && card != null
-                && card.isLive();
     }
 
     boolean isTracking(Player player, BingoTask task) {
-        BingoActiveCard card = activeCard;
-        return isEligible(player) && card != null && card.contains(task);
+        return isTracking(activeCard, player, task);
+    }
+
+    private boolean isTracking(BingoActiveCard card, Player player, BingoTask task) {
+        return running && card != null && card.contains(task) && card.isLive()
+                && player.getGameMode() == GameMode.SURVIVAL
+                && !excludedWorlds.contains(player.getWorld().getName());
     }
 
     private int activeCardId() {
@@ -224,7 +209,7 @@ public final class BingoManager {
                                 completion.playerId().toString(),
                                 Long.toString(completion.completedAt()),
                                 backend.isEmpty() ? "unknown" : backend));
-                pending.remove(completion);
+                pending.remove(); // Only this synchronized consumer removes entries, after Redis succeeds.
                 if (Long.valueOf(1L).equals(result)) sendCompletionMessage(completion);
                 redisRecovered();
             } catch (Exception e) {

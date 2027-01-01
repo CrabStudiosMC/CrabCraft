@@ -5,7 +5,6 @@ import com.mojang.brigadier.LiteralMessage;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
-import com.velocitypowered.api.command.BrigadierCommand;
 import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.proxy.Player;
 import crabcraft.net.crabUtilities.velocity.CrabUtilitiesVelocity;
@@ -22,7 +21,6 @@ public final class ModerationCommands {
     private ModerationCommands() {}
 
     public static void register(CrabUtilitiesVelocity plugin) {
-        var manager = plugin.getServer().getCommandManager();
         for (String name : List.of("warn", "kick", "ban", "banip", "tempban", "tempbanip",
                 "mute", "tempmute", "unwarn", "unban", "unbanip", "unmute", "history", "editpunishment", "maintenance")) {
             Command<CommandSource> run = context -> {
@@ -61,8 +59,7 @@ public final class ModerationCommands {
                 }
                 root.then(player);
             }
-            var command = new BrigadierCommand(root.build());
-            manager.register(manager.metaBuilder(command).plugin(plugin).build(), command);
+            plugin.registerCommand(root.build());
         }
     }
 

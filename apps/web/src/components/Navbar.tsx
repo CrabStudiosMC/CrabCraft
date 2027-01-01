@@ -11,7 +11,7 @@ import PixelIcon from "./PixelIcon";
 import { LeaderboardMenu } from "./LeaderboardSwitcher";
 import { Button } from "./ui/button";
 import Squircle from "./Squircle";
-import { Menu, X, Home, BookOpen, Map, Trophy, Palette, Boxes, Gift, Wrench, Rainbow, Circle, ArrowLeftRight, Sparkles, Instagram, Sun, Moon, LogIn, LogOut, ChevronDown, ChevronUp, ClipboardList, Search, User, Settings, ImageIcon, Copy, Check } from "lucide-react";
+import { Menu, X, Home, BookOpen, Map, Trophy, Palette, Boxes, Gift, Wrench, Rainbow, Circle, ArrowLeftRight, Sparkles, Instagram, Sun, Moon, LogIn, LogOut, ChevronDown, ChevronUp, Search, User, Settings, ImageIcon, Copy, Check } from "lucide-react";
 import { FaDiscord, FaTiktok, FaYoutube } from "react-icons/fa";
 import config from "../data/site-config.json";
 
@@ -23,13 +23,6 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
     discord: FaDiscord
 };
 
-const featuredToolUrls = [
-    "/tools/rgb-nickname",
-    "/tools/block-gradient",
-    "/tools/enchantment-planner",
-    "/tools/portal-calculator"
-];
-
 const toolDescriptions: Record<string, string> = {
     "/tools/rgb-nickname": "Create coloured nicknames",
     "/tools/block-gradient": "Blend block palettes",
@@ -37,6 +30,7 @@ const toolDescriptions: Record<string, string> = {
     "/tools/portal-calculator": "Link Overworld and Nether"
 };
 
+const featuredToolUrls = Object.keys(toolDescriptions);
 const featuredTools = featuredToolUrls
     .map((url) => config.navbar.tools.find((tool) => tool.url === url))
     .filter((tool): tool is (typeof config.navbar.tools)[number] => Boolean(tool));
@@ -49,6 +43,52 @@ interface UserData {
     minecraftUsername: string | null;
     minecraftNickname: string | null;
     role: string;
+}
+
+function NavigationLinks({ close }: { close?: () => void }) {
+    const path = usePathname();
+    return config.navbar.links.map(({ name, url, icon }) => {
+        if (url === "/leaderboard") return <LeaderboardMenu key={url} label={name} onMobileNavigate={close} />;
+        const Icon = iconMap[icon];
+        const external = url.startsWith("http");
+        const active = !external && (path === url || (url !== "/" && path.startsWith(url)));
+        const className = close
+            ? `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${active ? "bg-orange-500/10 text-orange-500" : "text-gray-700 dark:text-gray-300 hover:bg-paper/60 dark:hover:bg-white/5"}`
+            : `flex items-center gap-1.5 hover:text-orange-500 transition-colors duration-200 font-bold text-xs lg:text-sm uppercase whitespace-nowrap ${active ? "text-orange-500 underline decoration-orange-500 decoration-2 underline-offset-4" : "text-gray-800 dark:text-gray-200"}`;
+        const label = <>{Icon && <Icon className="w-4 h-4" />}{name}</>;
+        return external
+            ? <a key={url} href={url} target="_blank" rel="noopener noreferrer" className={className} onClick={close}>{label}</a>
+            : <Link key={url} href={url} className={className} onClick={close}>{label}</Link>;
+    });
+}
+
+function AccountLinks({ user, close }: { user: UserData; close?: () => void }) {
+    const base = close
+        ? "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-colors"
+        : "w-full flex items-center gap-2 px-4 py-2.5 text-sm hover:bg-paper transition-colors";
+    const link = close
+        ? `${base} text-gray-600 dark:text-gray-400 hover:bg-paper/60 dark:hover:bg-white/5`
+        : `${base} text-gray-700 dark:text-gray-300`;
+    return (
+        <>
+            {user.minecraftUuid && (
+                <Link href={`/stats/${user.minecraftUuid}`} className={link} onClick={close}>
+                    <User className="w-4 h-4" /> Your Profile
+                </Link>
+            )}
+            <Link href="/wrapped" className={link} onClick={close}><Gift className="w-4 h-4" /> Wrapped</Link>
+            <Link href="/settings" className={link} onClick={close}><Settings className="w-4 h-4" /> Settings</Link>
+            {(user.role === "moderator" || user.role === "admin") && (
+                <Link href="/admin" className={`${base} text-orange-500 ${close ? "hover:bg-orange-500/10" : ""}`} onClick={close}>
+                    <Wrench className="w-4 h-4" /> Admin Panel
+                </Link>
+            )}
+            <button onClick={() => { close?.(); void signOut(); }}
+                className={`${base} text-red-500 cursor-pointer ${close ? "w-full hover:bg-red-500/10" : ""}`}>
+                <LogOut className="w-4 h-4" /> Sign Out
+            </button>
+        </>
+    );
 }
 
 export default function Navbar({ user }: { user?: UserData | null }) {
@@ -151,26 +191,7 @@ export default function Navbar({ user }: { user?: UserData | null }) {
                     </div>
 
                     <div className="hidden xl:flex flex-1 justify-center items-center space-x-6">
-                        {config.navbar.links.map((link) => {
-                            if (link.url === "/leaderboard") {
-                                return <LeaderboardMenu key={link.url} label={link.name} />;
-                            }
-                            const Icon = iconMap[link.icon];
-                            const isExternal = link.url.startsWith("http");
-                            const isActive = !isExternal && (currentPath === link.url || (link.url !== '/' && currentPath.startsWith(link.url)));
-                            const cls = `flex items-center gap-1.5 hover:text-orange-500 transition-colors duration-200 font-bold text-xs lg:text-sm uppercase whitespace-nowrap ${isActive ? "text-orange-500 underline decoration-orange-500 decoration-2 underline-offset-4" : "text-gray-800 dark:text-gray-200"}`;
-                            return isExternal ? (
-                                <a key={link.name} href={link.url} target="_blank" rel="noopener noreferrer" className={cls}>
-                                    {Icon && <Icon className="w-4 h-4" />}
-                                    {link.name}
-                                </a>
-                            ) : (
-                                <Link key={link.name} href={link.url} className={cls}>
-                                    {Icon && <Icon className="w-4 h-4" />}
-                                    {link.name}
-                                </Link>
-                            );
-                        })}
+                        <NavigationLinks />
 
                         {/* Tools dropdown */}
                         <div
@@ -325,45 +346,7 @@ export default function Navbar({ user }: { user?: UserData | null }) {
         </nav>
         {isUserMenuOpen && user && (
             <div className="hidden xl:block fixed w-44 bg-paper-2 rounded-xl shadow-lg overflow-hidden z-50 animate-[scaleIn_0.15s_ease-out] user-menu-wrapper" style={{ top: dropdownPos.top, right: dropdownPos.right }}>
-                {user.minecraftUuid && (
-                    <Link
-                        href={`/stats/${user.minecraftUuid}`}
-                        className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-paper transition-colors"
-                    >
-                        <User className="w-4 h-4" />
-                        Your Profile
-                    </Link>
-                )}
-                <Link
-                    href="/wrapped"
-                    className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-paper transition-colors"
-                >
-                    <Gift className="w-4 h-4" />
-                    Wrapped
-                </Link>
-                <Link
-                    href="/settings"
-                    className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-paper transition-colors"
-                >
-                    <Settings className="w-4 h-4" />
-                    Settings
-                </Link>
-                {(user.role === "moderator" || user.role === "admin") && (
-                    <Link
-                        href="/admin"
-                        className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-orange-500 hover:bg-paper transition-colors"
-                    >
-                        <Wrench className="w-4 h-4" />
-                        Admin Panel
-                    </Link>
-                )}
-                <button
-                    onClick={() => signOut()}
-                    className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-red-500 hover:bg-paper transition-colors cursor-pointer"
-                >
-                    <LogOut className="w-4 h-4" />
-                    Sign Out
-                </button>
+                <AccountLinks user={user} />
             </div>
         )}
         {isMenuOpen && (
@@ -383,26 +366,7 @@ export default function Navbar({ user }: { user?: UserData | null }) {
                         </button>
 
                         {/* Nav links */}
-                        {config.navbar.links.map((link) => {
-                            if (link.url === "/leaderboard") {
-                                return <LeaderboardMenu key={link.url} label={link.name} onMobileNavigate={() => setIsMenuOpen(false)} />;
-                            }
-                            const Icon = iconMap[link.icon];
-                            const isExternal = link.url.startsWith("http");
-                            const isActive = !isExternal && (currentPath === link.url || (link.url !== '/' && currentPath.startsWith(link.url)));
-                            const cls = `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${isActive ? "bg-orange-500/10 text-orange-500" : "text-gray-700 dark:text-gray-300 hover:bg-paper/60 dark:hover:bg-white/5"}`;
-                            return isExternal ? (
-                                <a key={link.name} href={link.url} target="_blank" rel="noopener noreferrer" className={cls} onClick={() => setIsMenuOpen(false)}>
-                                    {Icon && <Icon className="w-4 h-4" />}
-                                    {link.name}
-                                </a>
-                            ) : (
-                                <Link key={link.name} href={link.url} className={cls} onClick={() => setIsMenuOpen(false)}>
-                                    {Icon && <Icon className="w-4 h-4" />}
-                                    {link.name}
-                                </Link>
-                            );
-                        })}
+                        <NavigationLinks close={() => setIsMenuOpen(false)} />
 
                         {/* Tools section */}
                         <div className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium ${currentPath.startsWith("/tools") ? "text-orange-500" : "text-gray-700 dark:text-gray-300"}`}>
@@ -447,30 +411,7 @@ export default function Navbar({ user }: { user?: UserData | null }) {
                                     )}
                                     <span className="text-sm font-bold text-gray-800 dark:text-gray-200 flex-1">{playerName}</span>
                                 </div>
-                                {user.minecraftUuid && (
-                                    <Link href={`/stats/${user.minecraftUuid}`} className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-gray-600 dark:text-gray-400 hover:bg-paper/60 dark:hover:bg-white/5 transition-colors" onClick={() => setIsMenuOpen(false)}>
-                                        <User className="w-4 h-4" />
-                                        Your Profile
-                                    </Link>
-                                )}
-                                <Link href="/wrapped" className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-gray-600 dark:text-gray-400 hover:bg-paper/60 dark:hover:bg-white/5 transition-colors" onClick={() => setIsMenuOpen(false)}>
-                                    <Gift className="w-4 h-4" />
-                                    Wrapped
-                                </Link>
-                                <Link href="/settings" className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-gray-600 dark:text-gray-400 hover:bg-paper/60 dark:hover:bg-white/5 transition-colors" onClick={() => setIsMenuOpen(false)}>
-                                    <Settings className="w-4 h-4" />
-                                    Settings
-                                </Link>
-                                {(user.role === "moderator" || user.role === "admin") && (
-                                    <Link href="/admin" className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-orange-500 hover:bg-orange-500/10 transition-colors" onClick={() => setIsMenuOpen(false)}>
-                                        <Wrench className="w-4 h-4" />
-                                        Admin Panel
-                                    </Link>
-                                )}
-                                <button onClick={() => { setIsMenuOpen(false); signOut(); }} className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer w-full">
-                                    <LogOut className="w-4 h-4" />
-                                    Sign Out
-                                </button>
+                                <AccountLinks user={user} close={() => setIsMenuOpen(false)} />
                             </div>
                         ) : (
                             <div className="pt-2 mt-2">

@@ -8,7 +8,7 @@ import {
 
 import { isCouncilMember, isModerator } from "../../utils/discordAccess.js";
 import logger from "../../utils/logger.js";
-import { errorContainer } from "../../utils/embeds.js";
+import { privateError } from "../../utils/embeds.js";
 import {
   TICKET_CATEGORIES,
   getCategoryMeta,
@@ -121,10 +121,7 @@ export default class NewTicketCommand extends SlashCommand {
     interaction: ChatInputCommandInteraction,
     message: string,
   ) {
-    await interaction.reply({
-      components: [errorContainer(message)],
-      flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-    });
+    await interaction.reply(privateError(message));
   }
 
   async build(): Promise<RESTPostAPIApplicationCommandsJSONBody> {

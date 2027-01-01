@@ -1,4 +1,5 @@
 import type { Application, Season } from "@crabcraft/shared/types";
+import ApplicationStatus from "@/components/ApplicationStatus";
 import { formatUnixDate as formatDate } from "@/lib/formatUnixDate";
 
 interface OverviewStats {
@@ -7,13 +8,6 @@ interface OverviewStats {
   currentSeason: Season | null;
   recentApplications: Application[];
 }
-
-const STATUS_COLORS: Record<string, string> = {
-  accepted: "bg-green-500/20 text-green-400",
-  pending: "bg-yellow-500/20 text-yellow-400",
-  denied: "bg-red-500/20 text-red-400",
-  cancelled: "bg-zinc-500/20 text-zinc-400",
-};
 
 export default function OverviewTab({ stats }: { stats: OverviewStats }) {
   const totalApps = Object.values(stats.applicationsByStatus).reduce((a, b) => a + b, 0);
@@ -42,11 +36,7 @@ export default function OverviewTab({ stats }: { stats: OverviewStats }) {
           <div className="space-y-2">
             {Object.entries(stats.applicationsByStatus).map(([status, count]) => (
               <div key={status} className="flex items-center justify-between">
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${STATUS_COLORS[status] ?? "bg-zinc-500/20 text-zinc-400"}`}
-                >
-                  {status}
-                </span>
+                <ApplicationStatus status={status} compact />
                 <span className="text-sm font-medium">{count}</span>
               </div>
             ))}
@@ -88,11 +78,7 @@ export default function OverviewTab({ stats }: { stats: OverviewStats }) {
                 <tr key={i} className="border-b border-[var(--line)]/50">
                   <td className="py-2 font-medium">{app.minecraft_username}</td>
                   <td className="py-2">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-medium capitalize ${STATUS_COLORS[app.status] ?? ""}`}
-                    >
-                      {app.status}
-                    </span>
+                    <ApplicationStatus status={app.status} compact />
                   </td>
                   <td className="py-2 opacity-60">{app.season || "—"}</td>
                   <td className="py-2 opacity-60">{formatDate(app.applied_at)}</td>

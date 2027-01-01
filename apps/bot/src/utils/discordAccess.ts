@@ -1,8 +1,9 @@
-import { PermissionFlagsBits, type BaseInteraction, type Guild } from "discord.js";
+import { PermissionFlagsBits, type BaseInteraction, type ChatInputCommandInteraction, type Guild } from "discord.js";
 import { getDiscordAccess } from "@crabcraft/db/queries/access";
 import { getSeasonByDiscordRole } from "@crabcraft/db/queries/seasons";
 import * as appDb from "./appDb.js";
 import config from "./config.js";
+import { privateError } from "./embeds.js";
 import logger from "./logger.js";
 
 export async function getModeratorRoleId(guildId: string | null): Promise<string | null> {
@@ -89,4 +90,12 @@ export async function getSeasonAccess(guild: Guild) {
     logger.error("Could not load the current season role", error);
     return null;
   }
+}
+
+export async function requireModerator(interaction: ChatInputCommandInteraction) {
+  if (interaction.guild && await isModerator(interaction)) return true;
+  await interaction.reply(privateError(interaction.guild
+    ? "**Missing permissions**"
+    : "**Error!** This command can only be used in a server"));
+  return false;
 }

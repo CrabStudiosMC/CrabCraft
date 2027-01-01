@@ -41,15 +41,20 @@ import {
   type HuntKind,
 } from "@/lib/huntCatalogue";
 import { parseBlockHuntGlossary } from "@/lib/blockHuntGlossary";
-import { formatHuntShare } from "@/lib/blockHuntShare";
+import { formatDuration, formatGuessCount, formatHuntShare } from "@/lib/blockHuntShare";
 import { trackUmamiEvent } from "@/lib/umami";
 
-type GamePhase = "playing" | "won" | "lost";
+const shareLabels = {
+  idle: "Share result",
+  copying: "Copying",
+  copied: "Copied",
+  failed: "Share result",
+};
 
 type SavedGame = {
   cluesRevealed: number;
   guesses: string[];
-  phase: GamePhase;
+  phase: "playing" | "won" | "lost";
   startedAt: number | null;
   elapsedMs: number | null;
   timerEnabled: boolean;
@@ -66,48 +71,36 @@ const INITIAL_GAME: SavedGame = {
 
 const HUNT_STORAGE_VERSION = 10;
 
+function isTime(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isGuessList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= HUNT_CLUES && value.every((guess) => typeof guess === "string");
+}
+
 function readSavedGame(key: string): SavedGame {
   try {
-    const saved = JSON.parse(localStorage.getItem(key) ?? "null");
+    const saved: Partial<SavedGame> | null = JSON.parse(localStorage.getItem(key) ?? "null");
+    if (!saved) return INITIAL_GAME;
+    const { cluesRevealed, guesses, phase, startedAt, elapsedMs, timerEnabled = true } = saved;
     if (
-      saved &&
-      Number.isInteger(saved.cluesRevealed) &&
-      saved.cluesRevealed >= 1 &&
-      saved.cluesRevealed <= HUNT_CLUES &&
-      Array.isArray(saved.guesses) &&
-      saved.guesses.every((guess: unknown) => typeof guess === "string") &&
-      saved.guesses.length <= HUNT_CLUES &&
-      ["playing", "won", "lost"].includes(saved.phase) &&
-      (saved.startedAt === null ||
-        (typeof saved.startedAt === "number" &&
-          Number.isFinite(saved.startedAt))) &&
-      (saved.elapsedMs === null ||
-        (typeof saved.elapsedMs === "number" &&
-          Number.isFinite(saved.elapsedMs) &&
-          saved.elapsedMs >= 0)) &&
-      (saved.timerEnabled === undefined ||
-        typeof saved.timerEnabled === "boolean")
-    ) {
-      return {
-        ...saved,
-        timerEnabled: saved.timerEnabled ?? true,
-      };
-    }
+      typeof cluesRevealed === "number" && Number.isInteger(cluesRevealed) &&
+      cluesRevealed >= 1 && cluesRevealed <= HUNT_CLUES &&
+      isGuessList(guesses) &&
+      (phase === "playing" || phase === "won" || phase === "lost") &&
+      (startedAt === null || isTime(startedAt)) &&
+      (elapsedMs === null || (isTime(elapsedMs) && elapsedMs >= 0)) &&
+      typeof timerEnabled === "boolean"
+    ) return { cluesRevealed, guesses, phase, startedAt, elapsedMs, timerEnabled };
   } catch {
-    // Ignore damaged local state and start a fresh game.
+    // A damaged or inaccessible save starts a new game.
   }
   return INITIAL_GAME;
 }
 
-function formatGuessCount(count: number): string {
-  return `${count} ${count === 1 ? "guess" : "guesses"}`;
-}
-
-function formatDuration(milliseconds: number): string {
-  const totalSeconds = Math.floor(milliseconds / 1000);
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+function timeSpent({ timerEnabled, startedAt }: SavedGame, now: number) {
+  return timerEnabled && startedAt !== null ? Math.max(0, now - startedAt) : 0;
 }
 
 function HuntPreview({
@@ -235,18 +228,16 @@ function ClueText({ text, idPrefix }: { text: string; idPrefix: string }) {
 export default function BlockHunt({ kind = "block" }: { kind?: HuntKind }) {
   const config = HUNT_CONFIG[kind];
   const catalogue = getHuntCatalogue(kind);
-  const dailyNumber = getHuntDailyNumber();
-  const puzzle = getHuntDailyPuzzle(kind);
+  const today = new Date();
+  const dailyNumber = getHuntDailyNumber(today);
+  const puzzle = getHuntDailyPuzzle(kind, today);
   const puzzleKey = `crabcraft-${kind}-hunt-v${HUNT_STORAGE_VERSION}:daily:${dailyNumber}`;
 
   const [game, setGame] = useState<SavedGame>(INITIAL_GAME);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [guess, setGuess] = useState("");
   const [message, setMessage] = useState("");
-  const [shareStatus, setShareStatus] = useState<
-    "idle" | "copying" | "copied"
-  >("idle");
-  const [shareError, setShareError] = useState("");
+  const [shareStatus, setShareStatus] = useState<keyof typeof shareLabels>("idle");
   const [searchOpen, setSearchOpen] = useState(false);
   const [activeOption, setActiveOption] = useState(0);
   const [clueIndex, setClueIndex] = useState(0);
@@ -264,10 +255,7 @@ export default function BlockHunt({ kind = "block" }: { kind?: HuntKind }) {
   const attemptCount =
     game.guesses.length + (game.phase === "won" ? 1 : 0);
   const guessesLeft = Math.max(0, HUNT_CLUES - game.guesses.length);
-  const elapsedMs = game.timerEnabled
-    ? game.elapsedMs ??
-      (game.startedAt === null ? 0 : Math.max(0, clockNow - game.startedAt))
-    : 0;
+  const elapsedMs = game.elapsedMs ?? timeSpent(game, clockNow);
   const currentClue = puzzle.clues[clueIndex];
   const selectedBlock = getHuntEntry(kind, guess);
   const answerEntry = getHuntEntry(kind, puzzle.answer);
@@ -283,7 +271,6 @@ export default function BlockHunt({ kind = "block" }: { kind?: HuntKind }) {
     setGuess("");
     setMessage("");
     setShareStatus("idle");
-    setShareError("");
     setSearchOpen(false);
     setClockNow(Date.now());
     setLoadedKey(puzzleKey);
@@ -291,7 +278,11 @@ export default function BlockHunt({ kind = "block" }: { kind?: HuntKind }) {
 
   useEffect(() => {
     if (loadedKey !== puzzleKey) return;
-    localStorage.setItem(puzzleKey, JSON.stringify(game));
+    try {
+      localStorage.setItem(puzzleKey, JSON.stringify(game));
+    } catch {
+      // Blocked or full storage still permits playing this round in memory.
+    }
   }, [game, loadedKey, puzzleKey]);
 
   useEffect(() => {
@@ -349,24 +340,14 @@ export default function BlockHunt({ kind = "block" }: { kind?: HuntKind }) {
   };
 
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (!searchOpen || filteredBlocks.length === 0) {
-      if (event.key === "ArrowDown" && filteredBlocks.length > 0) {
-        event.preventDefault();
-        setSearchOpen(true);
-      }
-      return;
-    }
-
-    if (event.key === "ArrowDown") {
+    const count = filteredBlocks.length;
+    if (!count) return;
+    if (event.key === "ArrowDown" || (searchOpen && event.key === "ArrowUp")) {
       event.preventDefault();
-      setActiveOption((current) => (current + 1) % filteredBlocks.length);
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      setActiveOption(
-        (current) =>
-          (current - 1 + filteredBlocks.length) % filteredBlocks.length,
-      );
-    } else if (event.key === "Enter") {
+      if (!searchOpen) return setSearchOpen(true);
+      const delta = event.key === "ArrowDown" ? 1 : -1;
+      setActiveOption((current) => (current + delta + count) % count);
+    } else if (searchOpen && event.key === "Enter") {
       event.preventDefault();
       selectBlock(filteredBlocks[activeOption] ?? filteredBlocks[0]);
     } else if (event.key === "Escape") {
@@ -374,104 +355,53 @@ export default function BlockHunt({ kind = "block" }: { kind?: HuntKind }) {
     }
   };
 
+  const timing = (ms: number): { timed: false } | { timed: true; seconds: number } => game.timerEnabled
+    ? { timed: true, seconds: Math.floor(ms / 1000) }
+    : { timed: false };
+
   const submitGuess = (event: FormEvent) => {
     event.preventDefault();
     if (game.phase !== "playing") return;
 
-    const normalisedGuess = normaliseHuntGuess(guess);
-    const canonicalGuess = getHuntEntry(kind, normalisedGuess);
-
-    if (!canonicalGuess) {
-      setMessage(`Choose a Minecraft ${config.singular} from the list.`);
+    if (!selectedBlock) {
+      setMessage(`Choose a Minecraft ${kind} from the list.`);
       setSearchOpen(true);
-      focusGuess();
-      return;
+      return focusGuess();
+    }
+    if (game.guesses.some((previous) => getHuntEntry(kind, previous)?.id === selectedBlock.id)) {
+      setMessage(`You already tried that ${kind}. Choose another one.`);
+      return focusGuess();
     }
 
-    if (
-      game.guesses.some(
-        (previous) => getHuntEntry(kind, previous)?.id === canonicalGuess.id,
-      )
-    ) {
-      setMessage(`You already tried that ${config.singular}. Choose another one.`);
-      focusGuess();
-      return;
-    }
-
-    const answerBlock = getHuntEntry(kind, puzzle.answer);
-    if (
-      answerBlock
-        ? canonicalGuess.id === answerBlock.id
-        : normalisedGuess === normaliseHuntGuess(puzzle.answer)
-    ) {
-      const finalElapsedMs =
-        game.timerEnabled && game.startedAt !== null
-          ? Math.max(0, Date.now() - game.startedAt)
-          : 0;
-      setGame((current) => ({
-        ...current,
-        phase: "won",
-        elapsedMs: finalElapsedMs,
-      }));
-      setGuess("");
-      setMessage("");
-      setSearchOpen(false);
-      trackUmamiEvent(`${kind}-hunt-completed`, {
-        mode: "daily",
-        guesses: game.guesses.length + 1,
-        clues: game.cluesRevealed,
-        timed: game.timerEnabled,
-        ...(game.timerEnabled
-          ? { seconds: Math.floor(finalElapsedMs / 1000) }
-          : {}),
-      });
-      return;
-    }
-
-    const nextGuesses = [...game.guesses, canonicalGuess.name];
-    const lost = nextGuesses.length >= HUNT_CLUES;
-    const nextCluesRevealed = Math.min(
-      HUNT_CLUES,
-      game.cluesRevealed + 1,
-    );
-    const finalElapsedMs =
-      lost && game.timerEnabled && game.startedAt !== null
-        ? Math.max(0, Date.now() - game.startedAt)
-        : lost
-          ? 0
-          : null;
-    setGame((current) => ({
-      ...current,
-      cluesRevealed: nextCluesRevealed,
-      guesses: nextGuesses,
-      phase: lost ? "lost" : "playing",
-      elapsedMs: finalElapsedMs,
-    }));
+    const won = answerEntry
+      ? selectedBlock.id === answerEntry.id
+      : normaliseHuntGuess(guess) === normaliseHuntGuess(puzzle.answer);
+    const attempts = game.guesses.length + 1;
+    const phase = won ? "won" : attempts >= HUNT_CLUES ? "lost" : "playing";
+    const clues = won ? game.cluesRevealed : Math.min(HUNT_CLUES, game.cluesRevealed + 1);
+    const elapsed = phase === "playing" ? null : timeSpent(game, Date.now());
+    setGame({
+      ...game,
+      phase,
+      cluesRevealed: clues,
+      guesses: won ? game.guesses : [...game.guesses, selectedBlock.name],
+      elapsedMs: elapsed,
+    });
     setGuess("");
     setSearchOpen(false);
-    setMessage(
-      lost
-        ? `That was the final guess. The ${config.singular} has been revealed.`
-        : `Not that ${config.singular}. A new clue is available.`,
-    );
-    trackUmamiEvent(`${kind}-hunt-guess`, {
-      mode: "daily",
-      correct: false,
-      guess: nextGuesses.length,
-      clue: nextCluesRevealed,
-    });
-    if (lost) {
-      trackUmamiEvent(`${kind}-hunt-failed`, {
-        mode: "daily",
-        guesses: nextGuesses.length,
-        clues: nextCluesRevealed,
-        timed: game.timerEnabled,
-        ...(game.timerEnabled
-          ? { seconds: Math.floor((finalElapsedMs ?? 0) / 1000) }
-          : {}),
+    if (!won) {
+      trackUmamiEvent(`${kind}-hunt-guess`, {
+        mode: "daily", correct: false, guess: attempts, clue: clues,
       });
     }
-    if (!lost) focusGuess();
+    if (elapsed === null) {
+      setMessage(`Not that ${kind}. A new clue is available.`);
+      return focusGuess();
+    }
+    setMessage(won ? "" : `That was the final guess. The ${kind} has been revealed.`);
+    trackUmamiEvent(`${kind}-hunt-${won ? "completed" : "failed"}`, {
+      mode: "daily", guesses: attempts, clues, ...timing(elapsed),
+    });
   };
 
   const revealNextClue = () => {
@@ -493,15 +423,15 @@ export default function BlockHunt({ kind = "block" }: { kind?: HuntKind }) {
   };
 
   const shareResult = async () => {
+    if (game.phase === "playing") return;
     setShareStatus("copying");
-    setShareError("");
 
     try {
       await navigator.clipboard.writeText(
         formatHuntShare({
           kind,
           dailyNumber,
-          phase: game.phase === "won" ? "won" : "lost",
+          phase: game.phase,
           attemptCount,
           cluesRevealed: game.cluesRevealed,
           elapsedMs: game.timerEnabled ? elapsedMs : null,
@@ -512,14 +442,10 @@ export default function BlockHunt({ kind = "block" }: { kind?: HuntKind }) {
       trackUmamiEvent(`${kind}-hunt-result-shared`, {
         mode: "daily",
         guesses: attemptCount,
-        timed: game.timerEnabled,
-        ...(game.timerEnabled
-          ? { seconds: Math.floor(elapsedMs / 1000) }
-          : {}),
+        ...timing(elapsedMs),
       });
     } catch {
-      setShareStatus("idle");
-      setShareError("Could not copy the result. Please try again.");
+      setShareStatus("failed");
     }
   };
 
@@ -720,7 +646,7 @@ export default function BlockHunt({ kind = "block" }: { kind?: HuntKind }) {
               >
                 Guess the {config.singular}
               </label>
-              <div className="flex flex-col gap-2 sm:flex-row">
+              <div className="flex gap-2">
                 <div ref={searchRef} className="relative min-w-0 flex-1">
                   <div className="relative">
                     {selectedBlock ? (
@@ -797,7 +723,7 @@ export default function BlockHunt({ kind = "block" }: { kind?: HuntKind }) {
 
                 <button
                   type="submit"
-                  className="h-12 cursor-pointer rounded-xl bg-orange-500 px-6 text-sm font-bold text-white transition-colors hover:bg-orange-600"
+                  className="h-12 cursor-pointer rounded-xl bg-orange-500 px-4 sm:px-6 text-sm font-bold text-white transition-colors hover:bg-orange-600"
                 >
                   Guess
                 </button>
@@ -868,18 +794,14 @@ export default function BlockHunt({ kind = "block" }: { kind?: HuntKind }) {
                 ) : (
                   <Share2 className="h-4 w-4" />
                 )}
-                {shareStatus === "copying"
-                  ? "Copying"
-                  : shareStatus === "copied"
-                    ? "Copied"
-                    : "Share result"}
+                {shareLabels[shareStatus]}
               </button>
-              {shareError && (
+              {shareStatus === "failed" && (
                 <p
                   aria-live="polite"
                   className="mt-3 text-xs font-semibold text-red-500"
                 >
-                  {shareError}
+                  Could not copy the result. Please try again.
                 </p>
               )}
             </div>

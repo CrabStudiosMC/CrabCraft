@@ -1,9 +1,10 @@
+import { fetchWithTimeout } from "./http.js";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { Renderer, type FontLoader } from "@takumi-rs/core";
-import { container, text, image, percentage } from "@takumi-rs/helpers";
-import { getSvgPath } from "figma-squircle";
+import { container, text, image, percentage, type Node } from "@takumi-rs/helpers";
+import { squircle } from "./cardMask.js";
 import logger from "./logger.js";
 
 /**
@@ -111,31 +112,19 @@ function statTiles(s: PlayerCardStats | null): Array<[string, string]> {
   ];
 }
 
-// True figma-squircle (superellipse) clip via an SVG mask — the same lib/curve
-// the website uses. Sized in CSS px so it is devicePixelRatio-aware.
-function squircle(w: number, h: number, r: number, smoothing = 1) {
-  const d = getSvgPath({ width: w, height: h, cornerRadius: r, cornerSmoothing: smoothing });
-  const svg = "data:image/svg+xml;base64," + Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><path d="${d}" fill="#fff"/></svg>`,
-  ).toString("base64");
-  return { maskImage: `url("${svg}")`, maskSize: `${w}px ${h}px`, maskRepeat: "no-repeat" } as any;
-}
-
-function dataUri(buf: Buffer | ArrayBuffer): string {
-  return `data:image/png;base64,${Buffer.from(buf as any).toString("base64")}`;
-}
+const medalMask = squircle(MEDAL_W, MEDAL_H, 28);
+const tileMask = squircle(TILE_W, TILE_H, 22);
+const headerMask = squircle(CARD_W, 200, 36);
 
 type Img = { src: string; w: number; h: number };
 
 async function fetchImg(url: string): Promise<Img | null> {
   try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 5000);
-    const r = await fetch(url, { signal: ctrl.signal }).finally(() => clearTimeout(t));
+    const r = await fetchWithTimeout(url, {}, 5000);
     if (!r.ok) return null;
     const buf = Buffer.from(await r.arrayBuffer());
     if (buf.length < 24 || buf.readUInt32BE(0) !== 0x89504e47) return null; // not a PNG
-    return { src: dataUri(buf), w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
+    return { src: `data:image/png;base64,${buf.toString("base64")}`, w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
   } catch {
     return null;
   }
@@ -171,7 +160,7 @@ function getRenderContext(): CardRenderContext {
 function medal(label: string, value: number, from: string, to: string) {
   return container({
     style: {
-      ...squircle(MEDAL_W, MEDAL_H, 28), width: MEDAL_W, height: MEDAL_H,
+      ...medalMask, width: MEDAL_W, height: MEDAL_H,
       display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 6,
       backgroundImage: `linear-gradient(135deg, ${from}, ${to})`,
     },
@@ -185,7 +174,7 @@ function medal(label: string, value: number, from: string, to: string) {
 function statTile([label, value]: [string, string]) {
   return container({
     style: {
-      ...squircle(TILE_W, TILE_H, 22), width: TILE_W, height: TILE_H, backgroundColor: PAPER2,
+      ...tileMask, width: TILE_W, height: TILE_H, backgroundColor: PAPER2,
       paddingLeft: 18, display: "flex", flexDirection: "column", justifyContent: "center", gap: 6,
     },
     children: [
@@ -208,7 +197,7 @@ export async function generatePlayerCard(data: PlayerCardData): Promise<Buffer> 
   const rankLabel = data.rank > 0 ? `Rank #${data.rank}` : "Unranked";
   const subtitle = data.season ? `${rankLabel}  ·  ${data.season}` : rankLabel;
 
-  const headerLeft: any[] = [text(data.username, {
+  const headerLeft = [text(data.username, {
     fontFamily: SANS,
     fontSize: data.username.length > 12 ? 26 : 38,
     fontWeight: 700,
@@ -219,19 +208,19 @@ export async function generatePlayerCard(data: PlayerCardData): Promise<Buffer> 
   }
   headerLeft.push(text(subtitle, { fontFamily: SANS, fontSize: 15, color: "rgb(255 255 255 / 0.78)" }));
 
-  const gradientChildren: any[] = [];
+  const gradientChildren: Node[] = [];
   if (data.rank > 0) {
     gradientChildren.push(text(`#${data.rank}`, {
       fontFamily: SANS, position: "absolute", top: -10, right: 28, fontSize: 150, fontWeight: 700,
       color: "rgb(255 255 255 / 0.10)",
-    } as any));
+    }));
   }
   gradientChildren.push(container({
     style: {
       position: "absolute", top: 0, left: 0, width: percentage(100), height: percentage(100),
       display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between",
       paddingLeft: 188, paddingRight: 36,
-    } as any,
+    },
     children: [
       container({ style: { display: "flex", flexDirection: "column", gap: 4 }, children: headerLeft }),
       container({
@@ -245,14 +234,14 @@ export async function generatePlayerCard(data: PlayerCardData): Promise<Buffer> 
   }));
 
   const header = container({
-    style: { position: "relative", width: CARD_W, height: 200 } as any,
+    style: { position: "relative", width: CARD_W, height: 200 },
     children: [
       container({
         style: {
           position: "absolute", top: 0, left: 0, width: CARD_W, height: 200,
-          ...squircle(CARD_W, 200, 36), overflow: "hidden",
+          ...headerMask, overflow: "hidden",
           backgroundImage: `linear-gradient(135deg, ${ORANGE_FROM}, ${ORANGE_TO})`,
-        } as any,
+        },
         children: gradientChildren,
       }),
       // Skin: bottom-aligned to the card, taller so it pokes above (not clipped).
@@ -263,9 +252,9 @@ export async function generatePlayerCard(data: PlayerCardData): Promise<Buffer> 
             width: skinW,
             height: SKIN_H,
             // Takumi v2 defaults object-position to center; preserve v1's top-left anchor.
-            style: { position: "absolute", bottom: 0, left: 24, objectPosition: "left top" } as any,
+            style: { position: "absolute", bottom: 0, left: 24, objectPosition: "left top" },
           })
-        : container({ style: { position: "absolute", bottom: 0, left: 24, width: 125, height: SKIN_H } as any }),
+        : container({ style: { position: "absolute", bottom: 0, left: 24, width: 125, height: SKIN_H } }),
     ],
   });
 
@@ -297,11 +286,5 @@ export async function generatePlayerCard(data: PlayerCardData): Promise<Buffer> 
   });
 
   const { renderer, fonts } = getRenderContext();
-  const options: NonNullable<Parameters<Renderer["render"]>[1]>
-    & { fonts: FontLoader[] } = {
-      format: "png",
-      devicePixelRatio: 2,
-      fonts,
-    };
-  return renderer.render(root, options);
+  return renderer.render(root, { format: "png", devicePixelRatio: 2, fonts });
 }

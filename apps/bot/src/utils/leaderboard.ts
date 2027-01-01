@@ -13,7 +13,7 @@ import {
 import { resolveSeason } from "@crabcraft/db/queries/seasons";
 import logger from "./logger.js";
 import { CRABCRAFT_API_URL } from "./api.js";
-import { errorContainer, primaryContainer } from "./embeds.js";
+import { primaryContainer, componentError, componentMessage } from "./embeds.js";
 import { saveLeaderboardState } from "./leaderboardState.js";
 import { syncLeaderboardEmojis } from "./playerEmoji.js";
 import rankEmojis from "../data/rankEmojis.json" with { type: "json" };
@@ -25,6 +25,12 @@ export interface PlayerStats {
   gold: number;
   silver: number;
   bronze: number;
+}
+
+interface CrownEntry extends Pick<PlayerStats, "uuid" | "gold" | "silver" | "bronze"> {
+  username: string | null;
+  nickname: string | null;
+  crown_score: number;
 }
 
 export interface LeaderboardData {
@@ -51,14 +57,14 @@ async function fetchLeaderboardData(
       throw new Error(`Failed to fetch leaderboard: ${response.statusText}`);
     }
 
-    const data = await response.json();
+    const data: { leaderboard: CrownEntry[]; total: number } = await response.json();
     const entries = data.leaderboard;
 
     if (!Array.isArray(entries)) {
       throw new Error("Invalid data format: 'leaderboard' is not an array");
     }
 
-    const allStats: PlayerStats[] = entries.map((entry: any) => ({
+    const topPlayers: PlayerStats[] = entries.slice(0, 10).map((entry) => ({
       uuid: entry.uuid,
       name: (typeof entry.nickname === "string" && entry.nickname.trim()) ||
         entry.username || "Unknown",
@@ -68,11 +74,9 @@ async function fetchLeaderboardData(
       bronze: entry.bronze,
     }));
 
-    const totalPoints = allStats.reduce((sum, p) => sum + p.total, 0);
-    const playerCount = data.total || allStats.length;
+    const totalPoints = entries.reduce((sum, entry) => sum + entry.crown_score, 0);
+    const playerCount = data.total || entries.length;
     const averagePoints = playerCount > 0 ? totalPoints / playerCount : 0;
-
-    const topPlayers = allStats.slice(0, 10);
 
     return {
       topPlayers,
@@ -148,10 +152,7 @@ export async function postLeaderboard(
   const season = interaction.options.getInteger("season");
   const components = await fetchLeaderboardComponents(interaction.client, season);
   if (!components) {
-    await interaction.editReply({
-      components: [errorContainer("Failed to fetch leaderboard data.")],
-      flags: MessageFlags.IsComponentsV2,
-    });
+    await interaction.editReply(componentError("Failed to fetch leaderboard data."));
     return;
   }
 
@@ -159,14 +160,10 @@ export async function postLeaderboard(
     const message = await channel.send({ components, flags: MessageFlags.IsComponentsV2 });
     await saveLeaderboardState({ channelId: channel.id, messageId: message.id, season });
     const target = season == null ? "the current season" : `Season ${season}`;
-    await interaction.editReply({
-      components: [primaryContainer(`Leaderboard posted in <#${channel.id}> for ${target}. It updates every 5 minutes.`)],
-      flags: MessageFlags.IsComponentsV2,
-    });
+    await interaction.editReply(componentMessage(
+      primaryContainer(`Leaderboard posted in <#${channel.id}> for ${target}. It updates every 5 minutes.`),
+    ));
   } catch {
-    await interaction.editReply({
-      components: [errorContainer("Failed to send the leaderboard message. Check bot permissions.")],
-      flags: MessageFlags.IsComponentsV2,
-    });
+    await interaction.editReply(componentError("Failed to send the leaderboard message. Check bot permissions."));
   }
 }

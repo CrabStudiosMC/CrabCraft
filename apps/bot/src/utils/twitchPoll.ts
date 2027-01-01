@@ -39,26 +39,27 @@ export function createTwitchPoll(clientId: string, clientSecret: string) {
   let token = "";
   let expiresAt = 0;
 
-  async function helix(endpoint: "users" | "streams", params: URLSearchParams, now: number) {
-    if (!token || now >= expiresAt) {
-      const res = await fetch("https://id.twitch.tv/oauth2/token", {
-        method: "POST",
-        body: new URLSearchParams({
-          client_id: clientId,
-          client_secret: clientSecret,
-          grant_type: "client_credentials",
-        }),
-        signal: AbortSignal.timeout(TWITCH_REQUEST_TIMEOUT_MS),
-      });
-      if (!res.ok) throw new Error(`Twitch auth HTTP ${res.status}`);
-      const auth = await res.json() as { access_token: string; expires_in: number };
-      if (typeof auth.access_token !== "string" || !auth.access_token || !Number.isFinite(auth.expires_in)) {
-        throw new Error("Invalid Twitch token response");
-      }
-      token = auth.access_token;
-      expiresAt = now + (auth.expires_in - 300) * 1000;
+  async function refreshToken(now: number) {
+    const res = await fetch("https://id.twitch.tv/oauth2/token", {
+      method: "POST",
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        grant_type: "client_credentials",
+      }),
+      signal: AbortSignal.timeout(TWITCH_REQUEST_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`Twitch auth HTTP ${res.status}`);
+    const auth = await res.json() as { access_token: string; expires_in: number };
+    if (typeof auth.access_token !== "string" || !auth.access_token || !Number.isFinite(auth.expires_in)) {
+      throw new Error("Invalid Twitch token response");
     }
+    token = auth.access_token;
+    expiresAt = now + (auth.expires_in - 300) * 1000;
+  }
 
+  async function helix(endpoint: "users" | "streams", params: URLSearchParams, now: number) {
+    if (!token || now >= expiresAt) await refreshToken(now);
     const res = await fetch(`https://api.twitch.tv/helix/${endpoint}?${params}`, {
       headers: { Authorization: `Bearer ${token}`, "Client-Id": clientId },
       signal: AbortSignal.timeout(TWITCH_REQUEST_TIMEOUT_MS),
@@ -68,9 +69,10 @@ export function createTwitchPoll(clientId: string, clientSecret: string) {
     const { data } = await res.json() as { data: Record<string, string>[] };
     if (!Array.isArray(data)) throw new Error(`Invalid Twitch ${endpoint} response`);
     const logins = new Map<string, string>();
+    const [idField, loginField] = endpoint === "users" ? ["id", "login"] : ["user_id", "user_login"];
     for (const row of data) {
-      const id = endpoint === "users" ? row.id : row.user_id;
-      const login = (endpoint === "users" ? row.login : row.user_login)?.toLowerCase();
+      const id = row[idField];
+      const login = row[loginField]?.toLowerCase();
       const requested = endpoint === "users"
         ? params.has("id", id) || params.has("login", login)
         : params.has("user_id", id) && row.type === "live";
@@ -82,7 +84,7 @@ export function createTwitchPoll(clientId: string, clientSecret: string) {
     return logins;
   }
 
-  return async (channels: StreamChannelPollCandidate[], now: number, eligible = channels) => {
+  async function checkAccounts(channels: StreamChannelPollCandidate[], now: number, eligible: StreamChannelPollCandidate[]) {
     const registered = new Set(eligible.map((channel) => channel.id));
     for (const id of nextCheck.keys()) {
       if (!registered.has(id)) nextCheck.delete(id);
@@ -113,14 +115,11 @@ export function createTwitchPoll(clientId: string, clientSecret: string) {
           const login = channel_id.toLowerCase();
           const userId = twitch_user_id ?? ids.get(login);
           const current = userId && users.get(userId);
-          if (!current) {
-            // Suspended and deleted users are both omitted. Only a second successful
-            // lookup at least a day later can turn an omission into a removal.
-            if (twitch_missing_since !== null) missing.add(channel_id);
+          if (!current || current !== login) {
+            // A rename is definitive. A suspended/deleted account needs two
+            // successful lookups at least a day apart before removal.
+            if (current || twitch_missing_since !== null) missing.add(channel_id);
             else changes.set(id, { twitch_user_id, twitch_missing_since: now });
-            live.set(id, false);
-          } else if (current !== login) {
-            missing.add(channel_id);
             live.set(id, false);
           } else {
             if (!twitch_user_id || twitch_missing_since !== null) {
@@ -135,6 +134,11 @@ export function createTwitchPoll(clientId: string, clientSecret: string) {
       }
     }
 
+    return { live, missing, changes };
+  }
+
+  return async (channels: StreamChannelPollCandidate[], now: number, eligible = channels) => {
+    const { live, missing, changes } = await checkAccounts(channels, now, eligible);
     const streams = new URLSearchParams();
     const targets = new Map<StreamChannelPollCandidate, string>();
     for (const channel of channels) {

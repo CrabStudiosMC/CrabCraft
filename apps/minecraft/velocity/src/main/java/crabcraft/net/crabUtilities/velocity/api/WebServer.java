@@ -14,13 +14,15 @@ import crabcraft.net.crabUtilities.velocity.NicknameCache;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URI;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
-import java.util.Optional;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -610,40 +612,59 @@ public class WebServer {
         return obj;
     }
 
-    private static void sendJson(HttpExchange exchange, String json) throws IOException {
-        byte[] body = json.getBytes(StandardCharsets.UTF_8);
-        exchange.getResponseHeaders().set("Content-Type", "application/json");
-        exchange.sendResponseHeaders(200, body.length);
+    private static void send(HttpExchange exchange, int status, String contentType, byte[] body) throws IOException {
+        exchange.getResponseHeaders().set("Content-Type", contentType);
+        exchange.sendResponseHeaders(status, body.length);
         try (OutputStream os = exchange.getResponseBody()) {
             os.write(body);
         }
+    }
+
+    private static void sendJson(HttpExchange exchange, String json) throws IOException {
+        send(exchange, 200, "application/json", json.getBytes(StandardCharsets.UTF_8));
     }
 
     private static void sendError(HttpExchange exchange, int code, String message) throws IOException {
-        JsonObject err = new JsonObject();
-        err.addProperty("error", message);
-        byte[] body = GSON.toJson(err).getBytes(StandardCharsets.UTF_8);
-        exchange.getResponseHeaders().set("Content-Type", "application/json");
-        exchange.sendResponseHeaders(code, body.length);
-        try (OutputStream os = exchange.getResponseBody()) {
-            os.write(body);
-        }
+        String json = GSON.toJson(Map.of("error", message));
+        send(exchange, code, "application/json", json.getBytes(StandardCharsets.UTF_8));
     }
 
-    private static java.util.Map<String, String> parseQuery(URI uri) {
-        java.util.Map<String, String> params = new java.util.HashMap<>();
+    private static void sendSeason(HttpExchange exchange, JsonObject result, String missing) throws IOException {
+        if (result == null) sendError(exchange, 404, "no current season");
+        else if (missing != null && result.has("notFound")) sendError(exchange, 404, missing);
+        else sendJson(exchange, GSON.toJson(result));
+    }
+
+    private static Map<String, String> parseQuery(URI uri) {
+        Map<String, String> params = new HashMap<>();
         String query = uri.getRawQuery();
         if (query == null || query.isEmpty()) return params;
         for (String pair : query.split("&")) {
             int eq = pair.indexOf('=');
             if (eq > 0) {
                 params.put(
-                    java.net.URLDecoder.decode(pair.substring(0, eq), java.nio.charset.StandardCharsets.UTF_8),
-                    java.net.URLDecoder.decode(pair.substring(eq + 1), java.nio.charset.StandardCharsets.UTF_8)
+                    URLDecoder.decode(pair.substring(0, eq), StandardCharsets.UTF_8),
+                    URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8)
                 );
             }
         }
         return params;
+    }
+
+    record LeaderboardQuery(String season, int limit, int offset, String category, boolean showHidden) {
+        static LeaderboardQuery parse(URI uri) {
+            var params = parseQuery(uri);
+            return new LeaderboardQuery(params.get("season"), integer(params.get("limit"), 100),
+                    integer(params.get("offset"), 0), params.get("category"), "true".equals(params.get("show_hidden")));
+        }
+
+        private static int integer(String value, int fallback) {
+            try {
+                return value == null ? fallback : Integer.parseInt(value);
+            } catch (NumberFormatException ignored) {
+                return fallback;
+            }
+        }
     }
 
     private static String normalizeMinecraftUuid(String value) {
@@ -687,18 +708,117 @@ public class WebServer {
         });
     }
 
-    private void registerRateLimitedGet(String path, HttpHandler handler) {
+    private void registerApi(String method, String path, HttpHandler handler) {
         registerContext(path, exchange -> {
-            if (!"GET".equals(exchange.getRequestMethod())) {
-                sendError(exchange, 405, "method not allowed");
-                return;
-            }
-            if (isRateLimited(exchange)) {
-                sendError(exchange, 429, "rate limit exceeded");
-                return;
-            }
-            handler.handle(exchange);
+            if (!method.equals(exchange.getRequestMethod())) sendError(exchange, 405, "method not allowed");
+            else if (isRateLimited(exchange)) sendError(exchange, 429, "rate limit exceeded");
+            else handler.handle(exchange);
         });
+    }
+
+    private void registerDocs(String path, String contentType, String content) {
+        byte[] body = content.getBytes(StandardCharsets.UTF_8);
+        registerContext(path, exchange -> {
+            if (!"GET".equals(exchange.getRequestMethod())) sendError(exchange, 405, "method not allowed");
+            else if (path.equals("/") && !exchange.getRequestURI().getPath().equals("/")) {
+                sendError(exchange, 404, "not found");
+            } else send(exchange, 200, contentType, body);
+        });
+    }
+
+    sealed interface PlayerRoute {
+        record Online(String username) implements PlayerRoute {}
+        record History(String uuid, Resource resource) implements PlayerRoute {}
+        record Invalid(String error) implements PlayerRoute {}
+
+        enum Resource {
+            AWARDS, ADVANCEMENTS, STATS, SEASONS, INFRACTIONS;
+
+            private static final Map<String, Resource> PATHS = Map.of(
+                    "awards", AWARDS, "advancements", ADVANCEMENTS, "stats", STATS,
+                    "seasons", SEASONS, "infractions", INFRACTIONS);
+        }
+
+        static PlayerRoute parse(String path) {
+            int slash = path.lastIndexOf('/');
+            if (slash < 0) {
+                return USERNAME.matcher(path).matches() ? new Online(path) : new Invalid("invalid username");
+            }
+            Resource resource = Resource.PATHS.get(path.substring(slash + 1));
+            if (resource == null) return new Invalid("invalid username");
+
+            // Only the infractions endpoint accepts compact UUIDs and canonicalizes their case.
+            String uuid = path.substring(0, slash);
+            if (resource == Resource.INFRACTIONS) uuid = normalizeMinecraftUuid(uuid);
+            else if (!UUID_PATTERN.matcher(uuid).matches()) uuid = null;
+            return uuid == null ? new Invalid("invalid uuid format") : new History(uuid, resource);
+        }
+    }
+
+    private void handlePlayer(HttpExchange exchange) throws IOException {
+        URI uri = exchange.getRequestURI();
+        switch (PlayerRoute.parse(uri.getPath().substring("/players/".length()))) {
+            case PlayerRoute.Invalid(String error) -> sendError(exchange, 400, error);
+            case PlayerRoute.Online(String name) -> {
+                var player = plugin.getServer().getPlayer(name).filter(p -> plugin.getVanishManager().isVisible(p));
+                if (player.isEmpty()) sendError(exchange, 404, "player not online");
+                else sendJson(exchange, GSON.toJson(buildPlayerJson(player.get())));
+            }
+            case PlayerRoute.History(String uuid, var resource) -> sendHistory(exchange, uuid, resource);
+        }
+    }
+
+    private void sendHistory(HttpExchange exchange, String uuid, PlayerRoute.Resource resource) throws IOException {
+        var params = parseQuery(exchange.getRequestURI());
+        String season = params.get("season");
+        switch (resource) {
+            case AWARDS -> sendSeason(exchange, plugin.getAwardQueryService().getPlayerAwards(uuid, season),
+                    "player has no award data");
+            case STATS -> sendSeason(exchange, plugin.getStatsQueryService().getPlayerStats(uuid, season),
+                    "player has no stat data");
+            case ADVANCEMENTS -> {
+                var result = plugin.getAdvancementQueryService().getPlayerAdvancements(uuid, season);
+                // Preserve explicit completed_at nulls for unfinished progress.
+                if (result == null) sendError(exchange, 404, "no current season");
+                else sendJson(exchange, result.toString());
+            }
+            case SEASONS -> {
+                var seasons = plugin.getStatsQueryService().getPlayerSeasons(uuid);
+                if (seasons == null) sendError(exchange, 500, "failed to query seasons");
+                else {
+                    JsonObject out = new JsonObject();
+                    out.addProperty("uuid", uuid);
+                    out.add("seasons", seasons);
+                    sendJson(exchange, GSON.toJson(out));
+                }
+            }
+            case INFRACTIONS -> sendInfractions(exchange, uuid, params.getOrDefault("limit", "10"));
+        }
+    }
+
+    private void sendInfractions(HttpExchange exchange, String uuid, String rawLimit) throws IOException {
+        int limit;
+        try {
+            limit = Integer.parseInt(rawLimit);
+        } catch (NumberFormatException e) {
+            sendError(exchange, 400, "limit must be an integer between 1 and 25");
+            return;
+        }
+        if (limit < 1 || limit > 25) {
+            sendError(exchange, 400, "limit must be between 1 and 25");
+            return;
+        }
+        var service = plugin.getModeration();
+        if (service == null) {
+            sendError(exchange, 503, "punishment service unavailable");
+            return;
+        }
+        try {
+            sendJson(exchange, GSON.toJson(service.repository().getInfractionsJson(uuid, limit)));
+        } catch (SQLException e) {
+            plugin.getLogger().warn("Failed to query infractions for {}", uuid, e);
+            sendError(exchange, 500, "failed to query infractions");
+        }
     }
 
     public boolean start() {
@@ -711,42 +831,11 @@ public class WebServer {
             httpExecutor = createHttpExecutor();
             httpServer.setExecutor(httpExecutor);
 
-            registerContext("/", exchange -> {
-                if (!"GET".equals(exchange.getRequestMethod())) {
-                    sendError(exchange, 405, "method not allowed");
-                    return;
-                }
-                String path = exchange.getRequestURI().getPath();
-                if (!"/".equals(path)) {
-                    sendError(exchange, 404, "not found");
-                    return;
-                }
-                byte[] body = SCALAR_HTML.getBytes(StandardCharsets.UTF_8);
-                exchange.getResponseHeaders().set("Content-Type", "text/html; charset=UTF-8");
-                exchange.sendResponseHeaders(200, body.length);
-                try (OutputStream os = exchange.getResponseBody()) {
-                    os.write(body);
-                }
-            });
+            registerDocs("/", "text/html; charset=UTF-8", SCALAR_HTML);
+            registerDocs("/openapi.json", "application/json", OPENAPI_JSON);
+            registerApi("GET", "/ping", exchange -> sendJson(exchange, "{\"status\":\"ok\"}"));
 
-            registerContext("/openapi.json", exchange -> {
-                if (!"GET".equals(exchange.getRequestMethod())) {
-                    sendError(exchange, 405, "method not allowed");
-                    return;
-                }
-                byte[] body = OPENAPI_JSON.getBytes(StandardCharsets.UTF_8);
-                exchange.getResponseHeaders().set("Content-Type", "application/json");
-                exchange.sendResponseHeaders(200, body.length);
-                try (OutputStream os = exchange.getResponseBody()) {
-                    os.write(body);
-                }
-            });
-
-            registerRateLimitedGet("/ping", exchange -> {
-                sendJson(exchange, "{\"status\":\"ok\"}");
-            });
-
-            registerRateLimitedGet("/status", exchange -> {
+            registerApi("GET", "/status", exchange -> {
                 JsonObject players = new JsonObject();
                 players.addProperty("online", plugin.getVanishManager().visiblePlayers().size());
                 players.addProperty("max", plugin.getServer().getConfiguration().getShowMaxPlayers());
@@ -759,7 +848,7 @@ public class WebServer {
                 sendJson(exchange, GSON.toJson(response));
             });
 
-            registerRateLimitedGet("/servers", exchange -> {
+            registerApi("GET", "/servers", exchange -> {
                 JsonArray servers = new JsonArray();
                 for (RegisteredServer rs : plugin.getServer().getAllServers()) {
                     JsonObject obj = new JsonObject();
@@ -774,7 +863,7 @@ public class WebServer {
                 sendJson(exchange, GSON.toJson(response));
             });
 
-            registerRateLimitedGet("/players", exchange -> {
+            registerApi("GET", "/players", exchange -> {
                 JsonArray players = new JsonArray();
                 for (Player player : plugin.getVanishManager().visiblePlayers()) {
                     players.add(buildPlayerJson(player));
@@ -787,16 +876,7 @@ public class WebServer {
                 sendJson(exchange, GSON.toJson(response));
             });
 
-            registerContext("/punishments/active", exchange -> {
-                if (!"POST".equals(exchange.getRequestMethod())) {
-                    sendError(exchange, 405, "method not allowed");
-                    return;
-                }
-                if (isRateLimited(exchange)) {
-                    sendError(exchange, 429, "rate limit exceeded");
-                    return;
-                }
-
+            registerApi("POST", "/punishments/active", exchange -> {
                 JsonObject body;
                 try {
                     String rawBody = readRequestBody(exchange.getRequestBody());
@@ -851,212 +931,34 @@ public class WebServer {
                 sendJson(exchange, GSON.toJson(result));
             });
 
-            registerRateLimitedGet("/awards/crowns", exchange -> {
-                var params = parseQuery(exchange.getRequestURI());
-                int limit = 100;
-                int offset = 0;
-                try { limit = Integer.parseInt(params.getOrDefault("limit", "100")); } catch (NumberFormatException ignored) {}
-                try { offset = Integer.parseInt(params.getOrDefault("offset", "0")); } catch (NumberFormatException ignored) {}
-                var result = plugin.getAwardQueryService().getCrownLeaderboard(
-                        params.get("season"), limit, offset, "true".equals(params.get("show_hidden")));
-                if (result == null) {
-                    sendError(exchange, 404, "no current season");
-                    return;
-                }
-                sendJson(exchange, GSON.toJson(result));
+            registerApi("GET", "/players/", this::handlePlayer);
+            registerApi("GET", "/awards/crowns", exchange -> {
+                var q = LeaderboardQuery.parse(exchange.getRequestURI());
+                sendSeason(exchange, plugin.getAwardQueryService().getCrownLeaderboard(
+                        q.season(), q.limit(), q.offset(), q.showHidden()), null);
             });
 
-            // Player sub-resources: /players/{uuid}/awards and /players/{uuid}/advancements
-            // Registered before /players so HttpServer matches the longer prefix first
-            registerRateLimitedGet("/players/", exchange -> {
-                String path = exchange.getRequestURI().getPath();
-                String sub = path.substring("/players/".length());
-
-                // /players/{uuid}/awards
-                if (sub.endsWith("/awards")) {
-                    String uuid = sub.substring(0, sub.length() - "/awards".length());
-                    if (!UUID_PATTERN.matcher(uuid).matches()) {
-                        sendError(exchange, 400, "invalid uuid format");
-                        return;
-                    }
-                    var params = parseQuery(exchange.getRequestURI());
-                    var result = plugin.getAwardQueryService().getPlayerAwards(
-                            uuid, params.get("season"));
-                    if (result == null) {
-                        sendError(exchange, 404, "no current season");
-                        return;
-                    }
-                    if (result.has("notFound")) {
-                        sendError(exchange, 404, "player has no award data");
-                        return;
-                    }
-                    sendJson(exchange, GSON.toJson(result));
+            registerApi("GET", "/awards", exchange -> {
+                URI uri = exchange.getRequestURI();
+                var q = LeaderboardQuery.parse(uri);
+                var awards = plugin.getAwardQueryService();
+                if (uri.getPath().length() <= "/awards/".length()) {
+                    sendSeason(exchange, awards.getAllAwards(q.season(), q.showHidden()), null);
                     return;
                 }
-
-                // /players/{uuid}/advancements
-                if (sub.endsWith("/advancements")) {
-                    String uuid = sub.substring(0, sub.length() - "/advancements".length());
-                    if (!UUID_PATTERN.matcher(uuid).matches()) {
-                        sendError(exchange, 400, "invalid uuid format");
-                        return;
-                    }
-                    var params = parseQuery(exchange.getRequestURI());
-                    var result = plugin.getAdvancementQueryService().getPlayerAdvancements(
-                            uuid, params.get("season"));
-                    if (result == null) {
-                        sendError(exchange, 404, "no current season");
-                        return;
-                    }
-                    // Preserve explicit completed_at nulls for unfinished progress.
-                    sendJson(exchange, result.toString());
+                String id = uri.getPath().substring("/awards/".length());
+                if (!AWARD_ID_PATTERN.matcher(id).matches()) {
+                    sendError(exchange, 400, "invalid award id format");
                     return;
                 }
-
-                // /players/{uuid}/stats
-                if (sub.endsWith("/stats")) {
-                    String uuid = sub.substring(0, sub.length() - "/stats".length());
-                    if (!UUID_PATTERN.matcher(uuid).matches()) {
-                        sendError(exchange, 400, "invalid uuid format");
-                        return;
-                    }
-                    var params = parseQuery(exchange.getRequestURI());
-                    var result = plugin.getStatsQueryService().getPlayerStats(
-                            uuid, params.get("season"));
-                    if (result == null) {
-                        sendError(exchange, 404, "no current season");
-                        return;
-                    }
-                    if (result.has("notFound")) {
-                        sendError(exchange, 404, "player has no stat data");
-                        return;
-                    }
-                    sendJson(exchange, GSON.toJson(result));
-                    return;
-                }
-
-                // /players/{uuid}/seasons
-                if (sub.endsWith("/seasons")) {
-                    String uuid = sub.substring(0, sub.length() - "/seasons".length());
-                    if (!UUID_PATTERN.matcher(uuid).matches()) {
-                        sendError(exchange, 400, "invalid uuid format");
-                        return;
-                    }
-                    var seasons = plugin.getStatsQueryService().getPlayerSeasons(uuid);
-                    if (seasons == null) {
-                        sendError(exchange, 500, "failed to query seasons");
-                        return;
-                    }
-                    JsonObject out = new JsonObject();
-                    out.addProperty("uuid", uuid);
-                    out.add("seasons", seasons);
-                    sendJson(exchange, GSON.toJson(out));
-                    return;
-                }
-
-                // /players/{uuid}/infractions
-                if (sub.endsWith("/infractions")) {
-                    String uuid = sub.substring(0, sub.length() - "/infractions".length());
-                    uuid = normalizeMinecraftUuid(uuid);
-                    if (uuid == null) {
-                        sendError(exchange, 400, "invalid uuid format");
-                        return;
-                    }
-                    var params = parseQuery(exchange.getRequestURI());
-                    int limit = 10;
-                    String rawLimit = params.get("limit");
-                    if (rawLimit != null) {
-                        try {
-                            limit = Integer.parseInt(rawLimit);
-                        } catch (NumberFormatException e) {
-                            sendError(exchange, 400, "limit must be an integer between 1 and 25");
-                            return;
-                        }
-                        if (limit < 1 || limit > 25) {
-                            sendError(exchange, 400, "limit must be between 1 and 25");
-                            return;
-                        }
-                    }
-                    var service = plugin.getModeration();
-                    if (service == null) {
-                        sendError(exchange, 503, "punishment service unavailable");
-                        return;
-                    }
-                    try {
-                        sendJson(exchange, GSON.toJson(service.repository().getInfractionsJson(uuid, limit)));
-                    } catch (SQLException e) {
-                        plugin.getLogger().warn("Failed to query infractions for {}", uuid, e);
-                        sendError(exchange, 500, "failed to query infractions");
-                    }
-                    return;
-                }
-
-                // /players/{name} — online player lookup
-                if (!USERNAME.matcher(sub).matches()) {
-                    sendError(exchange, 400, "invalid username");
-                    return;
-                }
-                Optional<Player> target = plugin.getServer().getPlayer(sub);
-                if (target.isPresent() && plugin.getVanishManager().isVisible(target.get())) {
-                    sendJson(exchange, GSON.toJson(buildPlayerJson(target.get())));
-                } else {
-                    sendError(exchange, 404, "player not online");
-                }
+                sendSeason(exchange, awards.getAwardLeaderboard(
+                        id, q.season(), q.limit(), q.offset(), q.showHidden()), "award not found");
             });
 
-            registerRateLimitedGet("/awards", exchange -> {
-                var params = parseQuery(exchange.getRequestURI());
-                String path = exchange.getRequestURI().getPath();
-
-                // /awards/{id} — single award leaderboard
-                if (path.length() > "/awards/".length()) {
-                    String awardId = path.substring("/awards/".length());
-                    if (!AWARD_ID_PATTERN.matcher(awardId).matches()) {
-                        sendError(exchange, 400, "invalid award id format");
-                        return;
-                    }
-                    int limit = 100;
-                    int offset = 0;
-                    try { limit = Integer.parseInt(params.getOrDefault("limit", "100")); } catch (NumberFormatException ignored) {}
-                    try { offset = Integer.parseInt(params.getOrDefault("offset", "0")); } catch (NumberFormatException ignored) {}
-                    var result = plugin.getAwardQueryService().getAwardLeaderboard(
-                            awardId, params.get("season"), limit, offset, "true".equals(params.get("show_hidden")));
-                    if (result == null) {
-                        sendError(exchange, 404, "no current season");
-                        return;
-                    }
-                    if (result.has("notFound")) {
-                        sendError(exchange, 404, "award not found");
-                        return;
-                    }
-                    sendJson(exchange, GSON.toJson(result));
-                    return;
-                }
-
-                // /awards — list all awards with leaders
-                var result = plugin.getAwardQueryService().getAllAwards(
-                        params.get("season"), "true".equals(params.get("show_hidden")));
-                if (result == null) {
-                    sendError(exchange, 404, "no current season");
-                    return;
-                }
-                sendJson(exchange, GSON.toJson(result));
-            });
-
-            registerRateLimitedGet("/advancements/leaderboard", exchange -> {
-                var params = parseQuery(exchange.getRequestURI());
-                int limit = 100;
-                int offset = 0;
-                try { limit = Integer.parseInt(params.getOrDefault("limit", "100")); } catch (NumberFormatException ignored) {}
-                try { offset = Integer.parseInt(params.getOrDefault("offset", "0")); } catch (NumberFormatException ignored) {}
-                var result = plugin.getAdvancementQueryService().getAdvancementLeaderboard(
-                        params.get("season"), limit, offset, params.get("category"),
-                        "true".equals(params.get("show_hidden")));
-                if (result == null) {
-                    sendError(exchange, 404, "no current season");
-                    return;
-                }
-                sendJson(exchange, GSON.toJson(result));
+            registerApi("GET", "/advancements/leaderboard", exchange -> {
+                var q = LeaderboardQuery.parse(exchange.getRequestURI());
+                sendSeason(exchange, plugin.getAdvancementQueryService().getAdvancementLeaderboard(
+                        q.season(), q.limit(), q.offset(), q.category(), q.showHidden()), null);
             });
 
             httpServer.start();

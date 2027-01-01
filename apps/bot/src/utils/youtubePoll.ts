@@ -77,19 +77,22 @@ async function refreshFeed(
     channel.checkAccountAt = Date.now() + ACCOUNT_CHECK_MS;
   }
   if (!res.ok) throw new Error(`Feed HTTP ${res.status}`);
-  const xml = await res.text();
+  channel.videos = parseFeed(await res.text(), channel.videos);
+  return true;
+}
+
+function parseFeed(xml: string, previous = new Map<string, VideoStatus>()) {
   if (!xml.includes("<feed") || !xml.includes("</feed>")) throw new Error("Invalid feed");
 
   const videos = new Map<string, VideoStatus>();
   for (const [, id] of xml.matchAll(/<yt:videoId>([\w-]+)<\/yt:videoId>/g)) {
-    videos.set(id, channel.videos?.get(id) ?? "unknown");
+    videos.set(id, previous.get(id) ?? "unknown");
   }
   // A long-running or scheduled stream can fall out of the recent uploads feed.
-  for (const [id, status] of channel.videos ?? []) {
+  for (const [id, status] of previous) {
     if (status === "live" || status === "upcoming") videos.set(id, status);
   }
-  channel.videos = videos;
-  return true;
+  return videos;
 }
 
 async function checkVideos(ids: string[], key: string): Promise<Map<string, VideoStatus>> {

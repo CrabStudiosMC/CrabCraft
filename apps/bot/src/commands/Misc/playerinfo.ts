@@ -1,5 +1,5 @@
 import SlashCommand from "../../structures/SlashCommand.js";
-import { errorContainer } from "../../utils/embeds.js";
+import { componentError } from "../../utils/embeds.js";
 import {
   buildPlayerInfoReply,
   fetchPlayerSeasons,
@@ -15,7 +15,6 @@ import {
 } from "../../utils/appDb.js";
 import { resolveUsername, isValidUsername } from "../../utils/mojang.js";
 import {
-  MessageFlags,
   SlashCommandBuilder,
   type AutocompleteInteraction,
   type ChatInputCommandInteraction,
@@ -81,10 +80,7 @@ export default class PlayerInfoCommand extends SlashCommand {
     const arg = interaction.options.getString("username", false)?.trim() || null;
     const target = await this.resolveTarget(arg, interaction.user.id);
     if ("error" in target) {
-      await interaction.editReply({
-        components: [errorContainer(target.error)],
-        flags: MessageFlags.IsComponentsV2,
-      });
+      await interaction.editReply(componentError(target.error));
       return;
     }
 
@@ -96,10 +92,7 @@ export default class PlayerInfoCommand extends SlashCommand {
 
     const reply = await buildPlayerInfoReply(target, initial.id, initial.name, seasons);
     if ("error" in reply) {
-      await interaction.editReply({
-        components: [errorContainer(reply.error)],
-        flags: MessageFlags.IsComponentsV2,
-      });
+      await interaction.editReply(componentError(reply.error));
       return;
     }
 

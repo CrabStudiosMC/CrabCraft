@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from "./http.js";
 import { ActivityType, type Client } from "discord.js";
 import { BOT_STATUS_REFRESH_MS } from "./constants.js";
 import logger from "./logger.js";
@@ -28,11 +29,7 @@ export function getOnlinePlayerCount(data: PlayersResponse): number | null {
 
 export async function fetchOnlinePlayerCount(apiUrl: string): Promise<number | null> {
   try {
-    const ctrl = new AbortController();
-    const timeout = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
-    const res = await fetch(`${apiUrl}/players`, { signal: ctrl.signal }).finally(() =>
-      clearTimeout(timeout),
-    );
+    const res = await fetchWithTimeout(`${apiUrl}/players`, {}, FETCH_TIMEOUT_MS);
     if (!res.ok) return null;
 
     return getOnlinePlayerCount((await res.json()) as PlayersResponse);

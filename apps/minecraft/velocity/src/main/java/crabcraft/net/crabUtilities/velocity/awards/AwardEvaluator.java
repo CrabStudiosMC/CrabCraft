@@ -2,40 +2,25 @@ package crabcraft.net.crabUtilities.velocity.awards;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import crabcraft.net.crabUtilities.awards.EatingAwardSnapshot;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * Evaluates a set of {@link AwardDefinition}s against a parsed Minecraft
- * stats JSON (the raw {@code stats/<uuid>.json} content).
- *
- * <p>Standard readers match the upstream MinecraftStats schema:
- * <ul>
- *     <li>{@code int} — read a single integer at {@code reader.path}.</li>
- *     <li>{@code match-sum} — navigate to {@code reader.path} (a JSON
- *         object) and sum every value whose key matches any of the
- *         {@code reader.patterns} regexes (anchored with {@code ^...$}).</li>
- *     <li>{@code custom-int} — read an optional numeric value from the
- *         plugin-provided custom metrics object. Missing values are omitted
- *         from the result so they do not overwrite the last valid score.</li>
- *     <li>{@code set-count} — count keys in an object from the full stats
- *         payload, including advancement criteria. Missing values are omitted.</li>
- * </ul>
- * Unknown reader types are treated as zero and skipped with a silent miss,
- * to keep evaluation total across all configured awards even if upstream adds new
- * reader kinds.
- */
+/** Evaluate enabled awards against vanilla stats, confirmed custom metrics and advancements. */
 public final class AwardEvaluator {
 
     private final Map<String, AwardDefinition> definitions;
-    private final Map<String, List<Pattern>> patternCache = new HashMap<>();
+    private final Map<String, Keys> patternCache = new ConcurrentHashMap<>();
 
     public AwardEvaluator(Map<String, AwardDefinition> definitions) {
         this.definitions = definitions;
@@ -55,159 +40,93 @@ public final class AwardEvaluator {
         return snapshots;
     }
 
-    /**
-     * Evaluate every award against the given stats JSON.
-     *
-     * @param rawStats the root object of a Minecraft stats file. Handles
-     *                 both the 1.15+ shape ({@code {"stats": {...}}}) and
-     *                 an already-unwrapped inner object.
-     * @return awardId &rarr; numeric score (0 for missing / unmatched).
-     */
     public Map<String, Double> evaluate(JsonObject rawStats) {
         return evaluate(rawStats, null, null);
     }
 
-    /**
-     * Evaluate every award against vanilla stats and optional custom metrics.
-     *
-     * @param rawStats the root object of a Minecraft stats file
-     * @param customMetrics optional plugin-provided metrics
-     * @return awardId &rarr; numeric score; missing custom values are omitted
-     */
     public Map<String, Double> evaluate(JsonObject rawStats, JsonObject customMetrics) {
         return evaluate(rawStats, customMetrics, null);
     }
 
     /**
-     * Evaluate every award against vanilla stats, custom metrics, and advancements.
-     *
-     * @param rawStats the root object of a Minecraft stats file
-     * @param customMetrics optional plugin-provided metrics
-     * @param advancements optional root object of a Minecraft advancements file
-     * @return awardId &rarr; numeric score; missing optional values are omitted
+     * Vanilla counters default to zero. Omit unconfirmed custom and advancement
+     * scores entirely so missing data never overwrites a player's last score.
      */
     public Map<String, Double> evaluate(
             JsonObject rawStats, JsonObject customMetrics, JsonObject advancements) {
-        JsonObject stats = rawStats == null ? new JsonObject()
-                : (rawStats.has("stats") && rawStats.get("stats").isJsonObject()
-                        ? rawStats.getAsJsonObject("stats")
-                        : rawStats);
-        JsonObject fullPayload = new JsonObject();
-        if (advancements != null) fullPayload.add("advancements", advancements);
+        var stats = rawStats != null && rawStats.get("stats") instanceof JsonObject inner ? inner : rawStats;
+        JsonObject payload = new JsonObject();
+        if (advancements != null) payload.add("advancements", advancements);
 
-        Map<String, Double> out = new HashMap<>(definitions.size());
+        Map<String, Double> scores = HashMap.newHashMap(definitions.size());
         for (AwardDefinition def : definitions.values()) {
-            if (def.reader != null && "custom-int".equals(def.reader.type)) {
-                readOptionalNumber(customMetrics, def.reader.path)
-                        .ifPresent(value -> out.put(def.id, value));
-                continue;
+            var reader = def.reader;
+            switch (reader == null ? null : reader.type) {
+                case "int" -> scores.put(def.id, number(at(stats, reader.path)).orElse(0));
+                case "match-sum" -> scores.put(def.id, matchSum(def.id, reader, stats));
+                case "custom-int" -> number(at(customMetrics, reader.path))
+                        .ifPresent(value -> scores.put(def.id, value));
+                case "set-count" -> {
+                    if (at(payload, reader.path) instanceof JsonObject entries) {
+                        scores.put(def.id, (double) entries.size());
+                    }
+                }
+                case null, default -> scores.put(def.id, 0d);
             }
-            if (def.reader != null && "set-count".equals(def.reader.type)) {
-                readOptionalObjectSize(fullPayload, def.reader.path)
-                        .ifPresent(value -> out.put(def.id, value));
-                continue;
+        }
+        return scores;
+    }
+
+    private static JsonElement at(JsonElement value, List<String> path) {
+        if (path == null) return null;
+        for (String segment : path) {
+            if (!(value instanceof JsonObject object)) return null;
+            value = object.get(segment);
+        }
+        return value;
+    }
+
+    private static OptionalDouble number(JsonElement value) {
+        return value instanceof JsonPrimitive p && p.isNumber()
+                ? OptionalDouble.of(p.getAsDouble()) : OptionalDouble.empty();
+    }
+
+    /** A literal Minecraft key can use a set lookup, even in a mixed list of regular expressions. */
+    private record Keys(Set<String> exact, List<Pattern> patterns) {
+        private static final Pattern LITERAL = Pattern.compile("[a-zA-Z0-9_:-]+");
+
+        static Keys compile(List<String> raw) {
+            var exact = new HashSet<String>();
+            var patterns = new ArrayList<Pattern>();
+            for (String key : raw) {
+                if (key != null && LITERAL.matcher(key).matches()) exact.add(key);
+                else patterns.add(Pattern.compile("^" + key + "$"));
             }
-            out.put(def.id, evaluateOne(def, stats));
-        }
-        return out;
-    }
-
-    private double evaluateOne(AwardDefinition def, JsonObject stats) {
-        AwardDefinition.Reader reader = def.reader;
-        if (reader == null || reader.type == null || reader.path == null) return 0d;
-
-        switch (reader.type) {
-            case "int":
-                return readInt(stats, reader.path);
-            case "match-sum":
-                return readMatchSum(stats, reader.path, compilePatterns(def.id, reader.patterns));
-            default:
-                return 0d;
+            return new Keys(Set.copyOf(exact), List.copyOf(patterns));
         }
     }
 
-    private static double readInt(JsonObject stats, List<String> path) {
-        JsonElement cursor = stats;
-        for (String segment : path) {
-            if (cursor == null || !cursor.isJsonObject()) return 0d;
-            cursor = cursor.getAsJsonObject().get(segment);
-        }
-        if (cursor == null) return 0d;
-        if (cursor.isJsonPrimitive() && cursor.getAsJsonPrimitive().isNumber()) {
-            return cursor.getAsDouble();
-        }
-        return 0d;
-    }
+    private double matchSum(String id, AwardDefinition.Reader reader, JsonObject stats) {
+        if (reader.path == null || reader.patterns == null || reader.patterns.isEmpty()) return 0;
+        Keys keys = patternCache.computeIfAbsent(id, ignored -> Keys.compile(reader.patterns));
+        if (!(at(stats, reader.path) instanceof JsonObject counts)) return 0;
 
-    private static OptionalDouble readOptionalNumber(JsonObject source, List<String> path) {
-        if (source == null || path == null) return OptionalDouble.empty();
-
-        JsonElement cursor = source;
-        for (String segment : path) {
-            if (cursor == null || !cursor.isJsonObject()) return OptionalDouble.empty();
-            cursor = cursor.getAsJsonObject().get(segment);
-        }
-        if (cursor != null
-                && cursor.isJsonPrimitive()
-                && cursor.getAsJsonPrimitive().isNumber()) {
-            return OptionalDouble.of(cursor.getAsDouble());
-        }
-        return OptionalDouble.empty();
-    }
-
-    private static OptionalDouble readOptionalObjectSize(JsonObject source, List<String> path) {
-        if (source == null || path == null) return OptionalDouble.empty();
-
-        JsonElement cursor = source;
-        for (String segment : path) {
-            if (cursor == null || !cursor.isJsonObject()) return OptionalDouble.empty();
-            cursor = cursor.getAsJsonObject().get(segment);
-        }
-        return cursor != null && cursor.isJsonObject()
-                ? OptionalDouble.of(cursor.getAsJsonObject().size())
-                : OptionalDouble.empty();
-    }
-
-    private static double readMatchSum(JsonObject stats, List<String> path, List<Pattern> patterns) {
-        if (patterns.isEmpty()) return 0d;
-        JsonElement cursor = stats;
-        for (String segment : path) {
-            if (cursor == null || !cursor.isJsonObject()) return 0d;
-            cursor = cursor.getAsJsonObject().get(segment);
-        }
-        if (cursor == null || !cursor.isJsonObject()) return 0d;
-
-        double sum = 0d;
-        for (Map.Entry<String, JsonElement> entry : cursor.getAsJsonObject().entrySet()) {
-            String key = entry.getKey();
-            if (!matchesAny(key, patterns)) continue;
-            JsonElement val = entry.getValue();
-            if (val != null && val.isJsonPrimitive() && val.getAsJsonPrimitive().isNumber()) {
-                sum += val.getAsDouble();
+        // Each evaluation owns its mutable matchers. Reuse them across all keys in this category.
+        Matcher[] matchers = new Matcher[keys.patterns.size()];
+        for (int i = 0; i < matchers.length; i++) matchers[i] = keys.patterns.get(i).matcher("");
+        double sum = 0;
+        for (var entry : counts.entrySet()) {
+            if (keys.exact.contains(entry.getKey()) || matchesAny(matchers, entry.getKey())) {
+                sum += number(entry.getValue()).orElse(0);
             }
         }
         return sum;
     }
 
-    private static boolean matchesAny(String key, List<Pattern> patterns) {
-        for (Pattern p : patterns) {
-            if (p.matcher(key).matches()) return true;
+    private static boolean matchesAny(Matcher[] matchers, String key) {
+        for (Matcher matcher : matchers) {
+            if (matcher.reset(key).matches()) return true;
         }
         return false;
-    }
-
-    private List<Pattern> compilePatterns(String awardId, List<String> rawPatterns) {
-        List<Pattern> cached = patternCache.get(awardId);
-        if (cached != null) return cached;
-        List<Pattern> compiled = new ArrayList<>(rawPatterns == null ? 0 : rawPatterns.size());
-        if (rawPatterns != null) {
-            for (String raw : rawPatterns) {
-                // Anchor to full match, matching the upstream MinecraftStats semantics.
-                compiled.add(Pattern.compile("^" + raw + "$"));
-            }
-        }
-        List<Pattern> frozen = Collections.unmodifiableList(compiled);
-        patternCache.put(awardId, frozen);
-        return frozen;
     }
 }

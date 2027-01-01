@@ -79,51 +79,7 @@ if ([ids.roles.council, process.env.DISCORD_ADMIN_ROLE_ID!.trim()].includes(proc
   throw new Error("The @everyone role cannot be used for council or administrator access.");
 }
 
-interface IConfig {
-  // Secrets / environment-specific
-  DISCORD_BOT_TOKEN: string;
-  GUILD_ID: string;
-  ADMIN_ROLE_ID: string;
-  DISCORD_DATABASE_URL: string;
-  DATABASE_URL: string;
-  CRABCRAFT_API_URL: string;
-  YOUTUBE_API_KEY: string;
-  TWITCH_CLIENT_ID: string;
-  TWITCH_CLIENT_SECRET: string;
-  OPENAI_API_KEY: string;
-  GALLERY_S3_ENDPOINT: string;
-  GALLERY_S3_ACCESS_KEY_ID: string;
-  GALLERY_S3_SECRET_ACCESS_KEY: string;
-  GALLERY_S3_BUCKET: string;
-  GALLERY_S3_REGION: string;
-  GALLERY_MEDIA_BASE_URL: string;
-  GALLERY_CLOUDFLARE_ZONE_ID: string;
-  GALLERY_CLOUDFLARE_CACHE_PURGE_TOKEN: string;
-
-  // Bot settings (config.json)
-  COUNCIL_ROLE_ID: string;
-  PUNISHED_ROLE_ID: string;
-  LIVE_ROLE_ID: string;
-  REDIS_HOST: string;
-  REDIS_PORT: number;
-  REDIS_PASSWORD: string;
-  APPLICATION_CATEGORY_ID: string;
-  LOG_CHANNEL_ID: string;
-  TICKET_LOG_CHANNEL_ID: string;
-  LEADERBOARD_CHANNEL_ID: string;
-  WIKI_CHANNEL_ID: string;
-  STARBOARD_CHANNEL_ID: string;
-  COUNTING_CHANNEL_ID: string;
-  BINGO_CHANNEL_ID: string;
-  BINGO_LINE_ROLE_ID: string;
-  BINGO_BLACKOUT_ROLE_ID: string;
-  BINGO_PING_ROLE_ID: string;
-  BINGO_OWNER_USER_ID: string;
-  BINGO_MISSING_CARD_WARNING_HOURS: number;
-  TICKET_CATEGORY_ID: string;
-}
-
-const config: IConfig = {
+const config = {
   DISCORD_BOT_TOKEN: process.env.DISCORD_BOT_TOKEN!,
   GUILD_ID: process.env.DISCORD_GUILD_ID!.trim(),
   ADMIN_ROLE_ID: process.env.DISCORD_ADMIN_ROLE_ID!.trim(),

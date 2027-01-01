@@ -12,7 +12,6 @@ import java.util.function.IntSupplier;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Egg;
@@ -34,35 +33,17 @@ import org.bukkit.event.entity.EntityShootBowEvent;
 import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.Damageable;
-import org.bukkit.persistence.PersistentDataContainer;
-import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** Event-driven detectors for the attribution-heavy challenge tasks in Bingo #5. */
-public final class BingoCardFiveChallengeListener implements BingoDetector {
-    private static final int MAX_TRANSIENT_ENTRIES = 4_096;
-    private static final long MAX_PERSISTENT_ATTRIBUTION_MILLIS =
-            7L * 24 * 60 * 60 * 1_000;
+public final class BingoCardFiveChallengeListener extends BingoCardFiveAttribution {
 
-    private final JavaPlugin plugin;
-    private final BiPredicate<Player, BingoTask> tracking;
-    private final BiConsumer<Player, BingoTask> completion;
-    private final IntSupplier activeCardId;
     private final boolean allowCreativeObserverForTesting;
-    private final NamespacedKey endermanOwnerKey;
-    private final NamespacedKey endermanNamedAtKey;
-    private final NamespacedKey endermanCardIdKey;
-    private final NamespacedKey endCrystalOwnerKey;
-    private final NamespacedKey endCrystalPlacedAtKey;
-    private final NamespacedKey endCrystalCardIdKey;
-    private final NamespacedKey eggOwnerKey;
-    private final NamespacedKey eggThrownAtKey;
-    private final NamespacedKey eggCardIdKey;
+    private final MarkerKeys endermanKeys = new MarkerKeys("enderman", "named_at");
+    private final MarkerKeys endCrystalKeys = new MarkerKeys("crystal", "placed_at");
+    private final MarkerKeys eggKeys = new MarkerKeys("egg", "thrown_at");
     private final Map<UUID, PillagerShotAttempt> pillagerShots = new HashMap<>();
     private final Map<UUID, PersistentMarker> thrownEggs = new HashMap<>();
-    private final Map<UUID, Long> playerGenerations = new HashMap<>();
-    private final Map<UUID, Long> playerResetAtMillis = new HashMap<>();
-    private long detectorGeneration;
 
     public BingoCardFiveChallengeListener(
             JavaPlugin plugin,
@@ -82,39 +63,19 @@ public final class BingoCardFiveChallengeListener implements BingoDetector {
             BiConsumer<Player, BingoTask> completion,
             IntSupplier activeCardId,
             boolean allowCreativeObserverForTesting) {
-        this.plugin = plugin;
-        this.tracking = tracking;
-        this.completion = completion;
-        this.activeCardId = activeCardId;
+        super(plugin, tracking, completion, activeCardId);
         this.allowCreativeObserverForTesting = allowCreativeObserverForTesting;
-        this.endermanOwnerKey = new NamespacedKey(plugin, "bingo_card5_enderman_owner");
-        this.endermanNamedAtKey = new NamespacedKey(plugin, "bingo_card5_enderman_named_at");
-        this.endermanCardIdKey = new NamespacedKey(plugin, "bingo_card5_enderman_card");
-        this.endCrystalOwnerKey = new NamespacedKey(plugin, "bingo_card5_crystal_owner");
-        this.endCrystalPlacedAtKey = new NamespacedKey(plugin, "bingo_card5_crystal_placed_at");
-        this.endCrystalCardIdKey = new NamespacedKey(plugin, "bingo_card5_crystal_card");
-        this.eggOwnerKey = new NamespacedKey(plugin, "bingo_card5_egg_owner");
-        this.eggThrownAtKey = new NamespacedKey(plugin, "bingo_card5_egg_thrown_at");
-        this.eggCardIdKey = new NamespacedKey(plugin, "bingo_card5_egg_card");
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEndermanNamed(PlayerNameEntityEvent event) {
         if (!(event.getEntity() instanceof Enderman enderman)) return;
 
-        clearMarker(enderman, endermanOwnerKey, endermanNamedAtKey, endermanCardIdKey);
+        endermanKeys.clear(enderman);
         Player player = event.getPlayer();
         if (event.getName() != null
                 && tracking.test(player, BingoTask.ENDERMAN_KILLED_BY_ENDERMITES_ONLY)) {
-            int cardId = activeCardId.getAsInt();
-            if (!isUsableCardId(cardId)) return;
-            setMarker(
-                    enderman,
-                    endermanOwnerKey,
-                    endermanNamedAtKey,
-                    endermanCardIdKey,
-                    new PersistentMarker(
-                            player.getUniqueId(), System.currentTimeMillis(), cardId));
+            endermanKeys.mark(enderman, player);
         }
     }
 
@@ -122,14 +83,13 @@ public final class BingoCardFiveChallengeListener implements BingoDetector {
     public void onEndermanDamaged(EntityDamageEvent event) {
         if (!(event.getEntity() instanceof Enderman enderman)) return;
 
-        PersistentMarker marker = markerFrom(
-                enderman, endermanOwnerKey, endermanNamedAtKey, endermanCardIdKey);
+        PersistentMarker marker = endermanKeys.read(enderman);
         if (marker == null) return;
         if (!markerIsCurrent(marker)
                 || !ChallengePolicy.retainsEndermanMarker(
                         event.getFinalDamage(),
                         ChallengePolicy.isEndermiteMeleeDamage(event.getDamageSource()))) {
-            clearMarker(enderman, endermanOwnerKey, endermanNamedAtKey, endermanCardIdKey);
+            endermanKeys.clear(enderman);
         }
     }
 
@@ -145,9 +105,8 @@ public final class BingoCardFiveChallengeListener implements BingoDetector {
             return;
         }
 
-        PersistentMarker marker = markerFrom(
-                enderman, endermanOwnerKey, endermanNamedAtKey, endermanCardIdKey);
-        if (marker == null || !markerIsCurrent(marker)) return;
+        PersistentMarker marker = endermanKeys.read(enderman);
+        if (!markerIsCurrent(marker)) return;
 
         Player player = Bukkit.getPlayer(marker.playerId());
         if (player != null
@@ -165,9 +124,8 @@ public final class BingoCardFiveChallengeListener implements BingoDetector {
         EnderCrystal crystal = exactEndCrystalSource(event.getDamageSource());
         if (crystal == null) return;
 
-        PersistentMarker marker = markerFrom(
-                crystal, endCrystalOwnerKey, endCrystalPlacedAtKey, endCrystalCardIdKey);
-        if (marker == null || !markerIsCurrent(marker)) return;
+        PersistentMarker marker = endCrystalKeys.read(crystal);
+        if (!markerIsCurrent(marker)) return;
 
         Player player = Bukkit.getPlayer(marker.playerId());
         if (player != null
@@ -273,14 +231,8 @@ public final class BingoCardFiveChallengeListener implements BingoDetector {
             return;
         }
 
-        UUID playerId = player.getUniqueId();
-        int cardId = activeCardId.getAsInt();
-        if (!isUsableCardId(cardId)) return;
-
-        PersistentMarker marker =
-                new PersistentMarker(playerId, System.currentTimeMillis(), cardId);
-        setMarker(egg, eggOwnerKey, eggThrownAtKey, eggCardIdKey, marker);
-        putBounded(thrownEggs, egg.getUniqueId(), marker);
+        PersistentMarker marker = eggKeys.mark(egg, player);
+        if (marker != null) putBounded(thrownEggs, egg.getUniqueId(), marker);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -288,11 +240,10 @@ public final class BingoCardFiveChallengeListener implements BingoDetector {
         Egg egg = event.getEgg();
         PersistentMarker marker = thrownEggs.remove(egg.getUniqueId());
         if (marker == null) {
-            marker = markerFrom(egg, eggOwnerKey, eggThrownAtKey, eggCardIdKey);
+            marker = eggKeys.read(egg);
         }
-        clearMarker(egg, eggOwnerKey, eggThrownAtKey, eggCardIdKey);
-        if (marker == null
-                || !markerIsCurrent(marker)
+        eggKeys.clear(egg);
+        if (!markerIsCurrent(marker)
                 || !ChallengePolicy.isChickenHatch(
                         event.isHatching(), event.getNumHatches(), event.getHatchingType())) {
             return;
@@ -307,18 +258,10 @@ public final class BingoCardFiveChallengeListener implements BingoDetector {
     public void onEndCrystalPlaced(EntityPlaceEvent event) {
         if (!(event.getEntity() instanceof EnderCrystal crystal)) return;
 
-        clearMarker(crystal, endCrystalOwnerKey, endCrystalPlacedAtKey, endCrystalCardIdKey);
+        endCrystalKeys.clear(crystal);
         Player player = event.getPlayer();
         if (player != null && tracking.test(player, BingoTask.PLAYER_END_CRYSTAL_HOSTILE_KILL)) {
-            int cardId = activeCardId.getAsInt();
-            if (!isUsableCardId(cardId)) return;
-            setMarker(
-                    crystal,
-                    endCrystalOwnerKey,
-                    endCrystalPlacedAtKey,
-                    endCrystalCardIdKey,
-                    new PersistentMarker(
-                            player.getUniqueId(), System.currentTimeMillis(), cardId));
+            endCrystalKeys.mark(crystal, player);
         }
     }
 
@@ -331,14 +274,13 @@ public final class BingoCardFiveChallengeListener implements BingoDetector {
 
     @Override
     public void resetPlayer(UUID playerId) {
-        playerGenerations.merge(playerId, 1L, Long::sum);
-        playerResetAtMillis.put(playerId, System.currentTimeMillis());
+        super.resetPlayer(playerId);
         pillagerShots.values().removeIf(attempt -> attempt.playerId().equals(playerId));
         thrownEggs.entrySet().removeIf(entry -> {
             if (!entry.getValue().playerId().equals(playerId)) return false;
             Entity entity = Bukkit.getEntity(entry.getKey());
             if (entity instanceof Egg egg) {
-                clearMarker(egg, eggOwnerKey, eggThrownAtKey, eggCardIdKey);
+                eggKeys.clear(egg);
             }
             return true;
         });
@@ -346,92 +288,9 @@ public final class BingoCardFiveChallengeListener implements BingoDetector {
 
     @Override
     public void clear() {
-        detectorGeneration++;
+        super.clear();
         pillagerShots.clear();
         thrownEggs.clear();
-        playerGenerations.clear();
-        playerResetAtMillis.clear();
-    }
-
-    private AttemptToken attemptToken(UUID playerId) {
-        return new AttemptToken(
-                detectorGeneration, playerGenerations.getOrDefault(playerId, 0L));
-    }
-
-    private boolean isCurrent(UUID playerId, AttemptToken token) {
-        return token.detectorGeneration() == detectorGeneration
-                && token.playerGeneration()
-                        == playerGenerations.getOrDefault(playerId, 0L);
-    }
-
-    private PersistentMarker markerFrom(
-            Entity entity,
-            NamespacedKey ownerKey,
-            NamespacedKey timestampKey,
-            NamespacedKey cardIdKey) {
-        PersistentDataContainer data = entity.getPersistentDataContainer();
-        String owner = data.get(ownerKey, PersistentDataType.STRING);
-        Long timestamp = data.get(timestampKey, PersistentDataType.LONG);
-        Integer cardId = data.get(cardIdKey, PersistentDataType.INTEGER);
-        if (owner == null || timestamp == null || cardId == null) return null;
-        try {
-            return new PersistentMarker(UUID.fromString(owner), timestamp, cardId);
-        } catch (IllegalArgumentException ignored) {
-            clearMarker(entity, ownerKey, timestampKey, cardIdKey);
-            return null;
-        }
-    }
-
-    private boolean markerIsCurrent(PersistentMarker marker) {
-        long now = System.currentTimeMillis();
-        long resetAt = playerResetAtMillis.getOrDefault(marker.playerId(), 0L);
-        return markerMatchesCard(marker.cardId(), activeCardId.getAsInt())
-                && isFreshAttribution(
-                        marker.timestamp(),
-                        now,
-                        resetAt,
-                        MAX_PERSISTENT_ATTRIBUTION_MILLIS);
-    }
-
-    static boolean isFreshAttribution(
-            long timestamp,
-            long now,
-            long playerResetAt,
-            long maximumAge) {
-        return timestamp > playerResetAt
-                && timestamp <= now
-                && now - timestamp <= maximumAge;
-    }
-
-    static boolean markerMatchesCard(int markerCardId, int currentCardId) {
-        return isUsableCardId(currentCardId) && markerCardId == currentCardId;
-    }
-
-    private static boolean isUsableCardId(int cardId) {
-        return cardId != Integer.MIN_VALUE;
-    }
-
-    private static void setMarker(
-            Entity entity,
-            NamespacedKey ownerKey,
-            NamespacedKey timestampKey,
-            NamespacedKey cardIdKey,
-            PersistentMarker marker) {
-        PersistentDataContainer data = entity.getPersistentDataContainer();
-        data.set(ownerKey, PersistentDataType.STRING, marker.playerId().toString());
-        data.set(timestampKey, PersistentDataType.LONG, marker.timestamp());
-        data.set(cardIdKey, PersistentDataType.INTEGER, marker.cardId());
-    }
-
-    private static void clearMarker(
-            Entity entity,
-            NamespacedKey ownerKey,
-            NamespacedKey timestampKey,
-            NamespacedKey cardIdKey) {
-        PersistentDataContainer data = entity.getPersistentDataContainer();
-        data.remove(ownerKey);
-        data.remove(timestampKey);
-        data.remove(cardIdKey);
     }
 
     private static EnderCrystal exactEndCrystalSource(DamageSource source) {
@@ -440,17 +299,6 @@ public final class BingoCardFiveChallengeListener implements BingoDetector {
         Entity causing = source.getCausingEntity();
         return causing instanceof EnderCrystal crystal ? crystal : null;
     }
-
-    private static <K, V> void putBounded(Map<K, V> map, K key, V value) {
-        if (!map.containsKey(key) && map.size() >= MAX_TRANSIENT_ENTRIES) {
-            map.remove(map.keySet().iterator().next());
-        }
-        map.put(key, value);
-    }
-
-    private record AttemptToken(long detectorGeneration, long playerGeneration) {}
-
-    private record PersistentMarker(UUID playerId, long timestamp, int cardId) {}
 
     private record PillagerShotAttempt(
             UUID playerId, ItemStack crossbow, int shotTick, AttemptToken token) {}

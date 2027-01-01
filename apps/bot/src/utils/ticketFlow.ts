@@ -29,7 +29,7 @@ import {
   type EvidenceFile,
   type PlayerInfo,
 } from "./ticket.js";
-import { errorContainer, primaryContainer } from "./embeds.js";
+import { primaryContainer, componentError, componentMessage, privateError } from "./embeds.js";
 import { isUnknownChannelError } from "./discordErrors.js";
 
 /**
@@ -43,44 +43,22 @@ export async function getLiveOpenTicketsForCategory(
   category: TicketCategory,
 ): Promise<Ticket[]> {
   const open = await appDb.listOpenTicketsForUser(userId);
-  const sameCategory = open.filter((t) => t.category === category);
-
   const live: Ticket[] = [];
-  for (const ticket of sameCategory) {
+  for (const ticket of open) {
+    if (ticket.category !== category) continue;
     try {
-      const channel = await client.channels.fetch(ticket.channel_id, {
-        force: true,
-      });
-      if (channel) {
-        live.push(ticket);
+      const channel = await client.channels.fetch(ticket.channel_id, { force: true });
+      if (!channel) logger.warn(`Ticket: channel lookup returned no result for row #${ticket.id}; retaining row`);
+    } catch (error) {
+      if (isUnknownChannelError(error)) {
+        await appDb.deleteTicketRow(ticket.id)
+          .then(() => logger.info(`Ticket: pruned orphaned row #${ticket.id} (channel ${ticket.channel_id} missing)`))
+          .catch(e => logger.error(`Ticket: failed to prune orphaned row #${ticket.id}:`, e));
         continue;
       }
-      logger.warn(
-        `Ticket: channel lookup returned no result for row #${ticket.id}; retaining row`,
-      );
-      live.push(ticket);
-      continue;
-    } catch (e) {
-      if (!isUnknownChannelError(e)) {
-        logger.error(
-          `Ticket: failed to verify channel for row #${ticket.id}:`,
-          e,
-        );
-        live.push(ticket);
-        continue;
-      }
+      logger.error(`Ticket: failed to verify channel for row #${ticket.id}:`, error);
     }
-    // Orphaned row — the channel no longer exists. Clean it up.
-    await appDb
-      .deleteTicketRow(ticket.id)
-      .then(() =>
-        logger.info(
-          `Ticket: pruned orphaned row #${ticket.id} (channel ${ticket.channel_id} missing)`,
-        ),
-      )
-      .catch((e) =>
-        logger.error(`Ticket: failed to prune orphaned row #${ticket.id}:`, e),
-      );
+    live.push(ticket);
   }
   return live;
 }
@@ -113,9 +91,7 @@ export interface OpenTicketParams {
  * Components V2 reply so the editReply calls below render.
  */
 export async function openTicket(params: OpenTicketParams): Promise<void> {
-  const { interaction, meta, player, intake } = params;
-  const evidenceFiles = params.evidenceFiles ?? [];
-  const ticketInfractionInfo = params.ticketInfractionInfo ?? null;
+  const { interaction, meta, player, intake, evidenceFiles = [], ticketInfractionInfo = null } = params;
   const opener = params.opener ?? {
     id: interaction.user.id,
     username: interaction.user.username,
@@ -123,36 +99,28 @@ export async function openTicket(params: OpenTicketParams): Promise<void> {
   const onBehalf = opener.id !== interaction.user.id;
   const moderatorRoleId = await getModeratorRoleId(interaction.guildId);
   if (!moderatorRoleId) {
-    await interaction.editReply({
-      components: [errorContainer("The moderator role is unavailable. Please contact an administrator.")],
-      flags: MessageFlags.IsComponentsV2,
-    });
+    await interaction.editReply(componentError("The moderator role is unavailable. Please contact an administrator."));
     return;
   }
-  const staffRoleIds =
-    meta.category === "council" && config.COUNCIL_ROLE_ID !== moderatorRoleId
-      ? [moderatorRoleId, config.COUNCIL_ROLE_ID]
-      : [moderatorRoleId];
-
   // Resolve the ticket category. Each ticket is its own text channel created
   // beneath this category.
   const parentCategory = await interaction.guild?.channels
     .fetch(config.TICKET_CATEGORY_ID)
     .catch(() => null);
   if (!parentCategory || parentCategory.type !== ChannelType.GuildCategory) {
-    await interaction.editReply({
-      components: [
-        errorContainer(
-          "**Configuration error.** The ticket category could not be found. Please contact an administrator.",
-        ),
-      ],
-      flags: MessageFlags.IsComponentsV2,
-    });
+    await interaction.editReply(componentError(
+      "**Configuration error.** The ticket category could not be found. Please contact an administrator.",
+    ));
     return;
   }
 
   // Create the dedicated text channel. Permission overwrites hide it from
   // @everyone, grant the opener access, and grant the moderator role full access.
+  const { ViewChannel, SendMessages, ReadMessageHistory, ManageMessages } = PermissionFlagsBits;
+  const access = [ViewChannel, SendMessages, ReadMessageHistory];
+  const staff = new Set([moderatorRoleId]);
+  if (meta.category === "council") staff.add(config.COUNCIL_ROLE_ID);
+
   let ticketChannel: TextChannel;
   try {
     ticketChannel = (await interaction.guild!.channels.create({
@@ -162,39 +130,16 @@ export async function openTicket(params: OpenTicketParams): Promise<void> {
       topic: `Ticket opened by ${opener.username}. Category: ${meta.category}`,
       reason: `Ticket opened by ${opener.username} (${meta.category})`,
       permissionOverwrites: [
-        {
-          id: interaction.guild!.roles.everyone,
-          deny: [PermissionFlagsBits.ViewChannel],
-        },
-        {
-          id: opener.id,
-          allow: [
-            PermissionFlagsBits.ViewChannel,
-            PermissionFlagsBits.SendMessages,
-            PermissionFlagsBits.ReadMessageHistory,
-          ],
-        },
-        ...staffRoleIds.map((roleId) => ({
-          id: roleId,
-          allow: [
-            PermissionFlagsBits.ViewChannel,
-            PermissionFlagsBits.SendMessages,
-            PermissionFlagsBits.ReadMessageHistory,
-            PermissionFlagsBits.ManageMessages,
-          ],
-        })),
+        { id: interaction.guild!.roles.everyone, deny: [ViewChannel] },
+        { id: opener.id, allow: access },
+        ...Array.from(staff, id => ({ id, allow: [...access, ManageMessages] })),
       ],
     })) as TextChannel;
   } catch (e) {
     logger.error("Ticket: failed to create channel:", e);
-    await interaction.editReply({
-      components: [
-        errorContainer(
-          "**Error!** Failed to create the ticket channel. Please try again, or contact a moderator directly.",
-        ),
-      ],
-      flags: MessageFlags.IsComponentsV2,
-    });
+    await interaction.editReply(componentError(
+      "**Error!** Failed to create the ticket channel. Please try again, or contact a moderator directly.",
+    ));
     return;
   }
 
@@ -215,14 +160,7 @@ export async function openTicket(params: OpenTicketParams): Promise<void> {
   } catch (e) {
     logger.error("Ticket: failed to persist ticket:", e);
     await ticketChannel.delete("Ticket persistence failed").catch(() => null);
-    await interaction.editReply({
-      components: [
-        errorContainer(
-          "**Error!** Failed to save your ticket. Please try again in a moment.",
-        ),
-      ],
-      flags: MessageFlags.IsComponentsV2,
-    });
+    await interaction.editReply(componentError("**Error!** Failed to save your ticket. Please try again in a moment."));
     return;
   }
 
@@ -243,72 +181,35 @@ export async function openTicket(params: OpenTicketParams): Promise<void> {
     )
     .catch((e) => logger.error("Ticket: failed to set channel topic:", e));
 
-  const headerPlayer = {
-    minecraftUsername: player.minecraftUsername,
-    minecraftUuid: player.minecraftUuid,
-  };
-  // "Opened by" is the actual creator (the invoker). For staff-opened tickets
-  // the subject is shown as "For" and both are pinged.
-  const mentions = {
-    parse: [],
-    users: onBehalf ? [opener.id, interaction.user.id] : [opener.id],
-    roles: [],
-  };
-
-  // Evidence (griefing reports) rides inside the header container itself: media
-  // in an inline gallery, other files as native File components (re-attached).
-  const header = buildTicketHeader(
-    meta,
-    ticket.id,
-    interaction.user.id,
-    intake,
-    headerPlayer,
-    onBehalf ? opener.id : undefined,
-  );
-  const evidenceAttachments = appendEvidence(header, evidenceFiles);
-
-  // The header carries the ticket info + evidence + Close button and is pinned.
-  // It is never edited afterwards because its File components can't survive a
-  // re-send; close/reopen state is rendered on a separate notice message.
-  let openingMessage: Awaited<ReturnType<typeof ticketChannel.send>> | null = null;
-  try {
-    openingMessage = await ticketChannel.send({
+  // The pinned header carries the files. Rebuild it without evidence on a
+  // Discord media error and send the evidence URLs separately.
+  const subjectId = onBehalf ? opener.id : undefined;
+  const users = [...new Set([opener.id, interaction.user.id])];
+  const sendHeader = (files: EvidenceFile[]) => {
+    const header = buildTicketHeader(meta, ticket.id, interaction.user.id, intake, player, subjectId);
+    const attachments = appendEvidence(header, files);
+    return ticketChannel.send({
       components: [header, buildStaffButtons(ticket.id)],
-      files: evidenceAttachments.length > 0 ? evidenceAttachments : undefined,
-      allowedMentions: mentions,
+      files: attachments.length ? attachments : undefined,
+      allowedMentions: { parse: [], users, roles: [] },
       flags: MessageFlags.IsComponentsV2,
     });
-  } catch (e) {
-    // Most likely an evidence URL Discord wouldn't render — retry without it and
-    // post the evidence as plain links so the ticket still opens.
-    logger.error("Ticket: failed to send opening message with evidence:", e);
-    openingMessage = await ticketChannel
-      .send({
-        components: [
-          buildTicketHeader(
-            meta,
-            ticket.id,
-            interaction.user.id,
-            intake,
-            headerPlayer,
-            onBehalf ? opener.id : undefined,
-          ),
-          buildStaffButtons(ticket.id),
-        ],
-        allowedMentions: mentions,
-        flags: MessageFlags.IsComponentsV2,
-      })
-      .catch((e2) => {
-        logger.error("Ticket: failed to send fallback opening message:", e2);
-        return null;
-      });
-    if (openingMessage && evidenceFiles.length > 0) {
-      await ticketChannel
-        .send({
-          content: `**Evidence**\n${evidenceFiles.map((f) => f.url).join("\n")}`,
-          allowedMentions: { parse: [] },
-        })
-        .catch(() => null);
+  };
+
+  let openingMessage;
+  try {
+    openingMessage = await sendHeader(evidenceFiles);
+  } catch (error) {
+    logger.error("Ticket: failed to send opening message with evidence:", error);
+    openingMessage = await sendHeader([]).catch(e => {
+      logger.error("Ticket: failed to send fallback opening message:", e);
+      return null;
+    });
+    if (openingMessage && evidenceFiles.length) {
+      await ticketChannel.send({
+        content: `**Evidence**\n${evidenceFiles.map(f => f.url).join("\n")}`,
+        allowedMentions: { parse: [] },
+      }).catch(() => null);
     }
   }
 
@@ -323,14 +224,7 @@ export async function openTicket(params: OpenTicketParams): Promise<void> {
     if (channelDeleted) {
       await appDb.deleteTicketRow(ticket.id).catch(() => null);
     }
-    await interaction.editReply({
-      components: [
-        errorContainer(
-          "**Error!** Failed to finish creating your ticket. Please try again in a moment.",
-        ),
-      ],
-      flags: MessageFlags.IsComponentsV2,
-    });
+    await interaction.editReply(componentError("**Error!** Failed to finish creating your ticket. Please try again in a moment."));
     return;
   }
   await openingMessage
@@ -354,16 +248,28 @@ export async function openTicket(params: OpenTicketParams): Promise<void> {
       .catch((e) => logger.error("Ticket: failed to send infraction embed:", e));
   }
 
-  await interaction.editReply({
-    components: [
-      primaryContainer(
-        onBehalf
-          ? `Opened a **${meta.emoji} ${meta.label}** ticket for <@${opener.id}>: <#${ticketChannel.id}>`
-          : `Your **${meta.emoji} ${meta.label}** ticket has been created: <#${ticketChannel.id}>`,
-      ),
-    ],
-    flags: MessageFlags.IsComponentsV2,
-  });
+  await interaction.editReply(componentMessage(
+    primaryContainer(onBehalf
+      ? `Opened a **${meta.emoji} ${meta.label}** ticket for <@${opener.id}>: <#${ticketChannel.id}>`
+      : `Your **${meta.emoji} ${meta.label}** ticket has been created: <#${ticketChannel.id}>`),
+  ));
+}
+
+// Check both before opening the form and when a submitted form arrives.
+export async function replyIfTicketLimitReached(
+  interaction: OpenTicketParams["interaction"],
+  meta: CategoryMeta,
+): Promise<boolean> {
+  try {
+    const tickets = await getLiveOpenTicketsForCategory(interaction.client, interaction.user.id, meta.category);
+    if (tickets.length < meta.maxOpen) return false;
+    const notice = buildTicketLimitNotice(meta, tickets.map((t) => t.channel_id));
+    await interaction.reply(privateError(notice));
+    return true;
+  } catch (error) {
+    logger.error("Ticket: rate-limit check failed:", error);
+    return false;
+  }
 }
 
 /**
@@ -375,29 +281,7 @@ export async function beginTicketOpen(
   interaction: ButtonInteraction | ChatInputCommandInteraction,
   meta: CategoryMeta,
 ): Promise<void> {
-  try {
-    const sameCategory = await getLiveOpenTicketsForCategory(
-      interaction.client,
-      interaction.user.id,
-      meta.category,
-    );
-    if (sameCategory.length >= meta.maxOpen) {
-      await interaction.reply({
-        components: [
-          errorContainer(
-            buildTicketLimitNotice(
-              meta,
-              sameCategory.map((t) => t.channel_id),
-            ),
-          ),
-        ],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-      });
-      return;
-    }
-  } catch (e) {
-    logger.error("Ticket: rate-limit check failed:", e);
-  }
+  if (await replyIfTicketLimitReached(interaction, meta)) return;
 
   // Categories with no intake questions (e.g. General Question) open straight away.
   if (meta.fields.length === 0 && !meta.fileField) {
@@ -414,14 +298,7 @@ export async function beginTicketOpen(
   } catch (e) {
     logger.error("Ticket: failed to show intake modal:", e);
     await interaction
-      .reply({
-        components: [
-          errorContainer(
-            "**Error!** Couldn't open the ticket form. Please try again, or contact a moderator.",
-          ),
-        ],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-      })
+      .reply(privateError("**Error!** Couldn't open the ticket form. Please try again, or contact a moderator."))
       .catch(() => null);
   }
 }

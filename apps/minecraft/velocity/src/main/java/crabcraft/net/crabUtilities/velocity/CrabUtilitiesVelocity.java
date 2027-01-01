@@ -1,6 +1,9 @@
 package crabcraft.net.crabUtilities.velocity;
 
 import com.google.inject.Inject;
+import com.mojang.brigadier.tree.LiteralCommandNode;
+import com.velocitypowered.api.command.BrigadierCommand;
+import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.event.PostOrder;
 import com.velocitypowered.api.event.ResultedEvent;
 import com.velocitypowered.api.event.Subscribe;
@@ -31,14 +34,12 @@ import crabcraft.net.crabUtilities.velocity.db.TagRepository;
 import crabcraft.net.crabUtilities.velocity.tags.TagService;
 import crabcraft.net.crabUtilities.velocity.messaging.MessageManager;
 import crabcraft.net.crabUtilities.velocity.messaging.MsgCommand;
-import crabcraft.net.crabUtilities.velocity.messaging.SocialSpyCommand;
 import crabcraft.net.crabUtilities.velocity.messaging.VelocityChatBridge;
 import crabcraft.net.crabUtilities.velocity.staffchat.RedisStaffChat;
 import crabcraft.net.crabUtilities.velocity.voicechat.CallCommand;
 import crabcraft.net.crabUtilities.velocity.voicechat.CallManager;
 import crabcraft.net.crabUtilities.velocity.voicechat.PlayerLocationTracker;
 import crabcraft.net.crabUtilities.velocity.staffchat.StaffChatManager;
-import crabcraft.net.crabUtilities.velocity.staffchat.StaffChatToggleCommand;
 import crabcraft.net.crabUtilities.velocity.db.AltQueryService;
 import crabcraft.net.crabUtilities.velocity.moderation.ModerationCommands;
 import crabcraft.net.crabUtilities.velocity.moderation.ModerationService;
@@ -134,8 +135,6 @@ public class CrabUtilitiesVelocity {
         punishmentEditor.start();
         ModerationCommands.register(this);
         MsgCommand.register(this);
-        StaffChatToggleCommand.register(this);
-        SocialSpyCommand.register(this);
         ReloadCommand.register(this);
         CallCommand.register(this);
         NickCommand.register(this);
@@ -313,6 +312,14 @@ public class CrabUtilitiesVelocity {
             this.callManager.start();
             server.getEventManager().register(this, callManager);
         }
+    }
+
+    public void registerCommand(LiteralCommandNode<CommandSource> node, String... aliases) {
+        var manager = server.getCommandManager();
+        var command = new BrigadierCommand(node);
+        var metadata = manager.metaBuilder(command).plugin(this);
+        if (aliases.length > 0) metadata.aliases(aliases);
+        manager.register(metadata.build(), command);
     }
 
     public ProxyServer getServer() { return server; }

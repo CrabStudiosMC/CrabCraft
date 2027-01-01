@@ -126,17 +126,17 @@ public final class PaperTagService implements Listener, PluginMessageListener {
             plugin.getLogger().fine("Ignored malformed tag bridge packet: " + exception.getMessage());
             return;
         }
-        if (!carrier.getUniqueId().equals(packet.playerId())) return;
-        runOnMain(() -> receive(carrier, packet));
+        if (!(packet instanceof TagBridgeProtocol.Response response) || !carrier.getUniqueId().equals(response.playerId())) return;
+        runOnMain(() -> receive(carrier, response));
     }
 
-    private void receive(Player player, TagBridgeProtocol.Packet packet) {
+    private void receive(Player player, TagBridgeProtocol.Response response) {
         if (!running || !sameSession(player)) return;
-        if (packet.type() == TagBridgeProtocol.Type.STATE) {
-            if (packet.snapshot() != null) accept(packet.snapshot());
+        if (response instanceof TagBridgeProtocol.State state) {
+            accept(state.snapshot());
             return;
         }
-        if (packet.type() != TagBridgeProtocol.Type.RESULT) return;
+        if (!(response instanceof TagBridgeProtocol.Result packet)) return;
         Pending request = pending.get(player.getUniqueId());
         if (request == null || request.player() != player
                 || !request.requestId().equals(packet.requestId())) return;

@@ -15,7 +15,7 @@ import {
   TextInputStyle,
   resolveColor,
 } from "discord.js";
-import mysql from "./database.js";
+import { findDiscordAccount } from "./database.js";
 import logger from "./logger.js";
 import * as appDb from "./appDb.js";
 import type { TicketCategory } from "./appDb.js";
@@ -232,39 +232,24 @@ export async function getPlayerInfo(
   discordId: string,
   discordTag: string,
 ): Promise<PlayerInfo> {
-  let minecraftUsername: string | null = null;
-  let minecraftUuid: string | null = null;
-  let isWhitelisted = false;
-
-  try {
-    const link = await appDb.getPlayerLink(discordId);
-    if (link) {
-      minecraftUsername = link.minecraft_username;
-      minecraftUuid = link.minecraft_uuid;
-    }
-  } catch (e) {
-    logger.error("Ticket: failed to load player row:", e);
-  }
-
-  try {
-    const rows = await mysql.query(
-      "SELECT uuid FROM discordsrv_accounts WHERE discord = ? LIMIT 1",
-      [discordId],
-    );
-    if (rows.length > 0) {
-      isWhitelisted = true;
-      if (!minecraftUuid && rows[0].uuid) minecraftUuid = rows[0].uuid;
-    }
-  } catch (e) {
-    logger.error("Ticket: failed to check whitelist status:", e);
-  }
-
+  // Whitelist status and profile data come from independent services.
+  const [link, account] = await Promise.all([
+    appDb.getPlayerLink(discordId).catch(error => {
+      logger.error("Ticket: failed to load player row:", error);
+      return null;
+    }),
+    findDiscordAccount(discordId).catch(error => {
+      logger.error("Ticket: failed to check whitelist status:", error);
+      return null;
+    }),
+  ]);
+  const minecraftUuid = link?.minecraft_uuid || account?.uuid || null;
   return {
     discordId,
     discordTag,
-    minecraftUsername,
+    minecraftUsername: link?.minecraft_username ?? null,
     minecraftUuid,
-    isWhitelisted,
+    isWhitelisted: !!account,
     skinUrl: minecraftUuid
       ? `https://api.mineatar.io/body/full/${minecraftUuid}?scale=8`
       : null,

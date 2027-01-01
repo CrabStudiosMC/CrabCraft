@@ -1,4 +1,5 @@
 import {
+  type SQL,
   eq,
   and,
   or,
@@ -141,9 +142,9 @@ const GALLERY_STORAGE_DELETE_GRACE_SECONDS = 5 * 60;
 const GALLERY_STORAGE_WRITE_RESERVATION_SECONDS = 30 * 60;
 const GALLERY_STORAGE_RETRY_MAX_SECONDS = 60 * 60;
 
-type GalleryTransaction = Parameters<
-  Parameters<typeof db.transaction>[0]
->[0];
+const databaseTime = sql`EXTRACT(EPOCH FROM NOW())::INTEGER`;
+
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 function assertGalleryRevision(revision: number): void {
   if (!Number.isSafeInteger(revision) || revision <= 0) {
@@ -199,7 +200,7 @@ function assertGalleryReactions(
 }
 
 async function replaceGalleryPostReactionsInTransaction(
-  tx: GalleryTransaction,
+  tx: Transaction,
   threadId: string,
   reactions: GalleryReactionSyncInput[],
   revision: number,
@@ -235,8 +236,9 @@ async function replaceGalleryPostReactionsInTransaction(
 }
 
 async function lockGalleryChannelSyncState(
-  tx: GalleryTransaction,
+  tx: Transaction,
   channelId: string,
+  revision: number | null,
   expectedSeason?: number,
 ) {
   // A backfill can outlive the admin's channel selection. Hold the link until commit.
@@ -255,11 +257,14 @@ async function lockGalleryChannelSyncState(
   if (!state) {
     throw new Error(`Gallery channel sync state missing for ${channelId}`);
   }
+  // A newer channel deletion fences snapshots, but individual tombstones
+  // still need to record their own per-post revision.
+  if (revision !== null && state.deleted_revision !== null && state.deleted_revision >= revision) return null;
   return state;
 }
 
 async function acceptGalleryPostRevisions(
-  tx: GalleryTransaction,
+  tx: Transaction,
   threadIds: string[],
   revision: number,
 ): Promise<string[]> {
@@ -282,7 +287,7 @@ async function acceptGalleryPostRevisions(
 }
 
 async function lockGalleryStorageKeys(
-  tx: GalleryTransaction,
+  tx: Transaction,
   storageKeys: string[],
 ): Promise<void> {
   const keys = [...new Set(storageKeys)].sort();
@@ -294,7 +299,7 @@ async function lockGalleryStorageKeys(
 }
 
 async function lockActiveGalleryStorageClaims(
-  tx: GalleryTransaction,
+  tx: Transaction,
   storageKeys: string[],
 ): Promise<Array<{ storageKey: string; retryAfter: number }>> {
   if (storageKeys.length === 0) return [];
@@ -369,7 +374,7 @@ export async function prepareGalleryStorageWrites(
 }
 
 async function queueGalleryStorageDeletions(
-  tx: GalleryTransaction,
+  tx: Transaction,
   images: Array<{ storageKey: string; publicUrl: string }>,
   queuedAt: number,
 ): Promise<void> {
@@ -402,33 +407,42 @@ async function queueGalleryStorageDeletions(
     });
 }
 
-async function queueAndRemoveGalleryImages(
-  tx: GalleryTransaction,
-  threadIds: string[],
-  queuedAt: number,
-): Promise<void> {
-  if (threadIds.length === 0) return;
-  const images = await tx
-    .select({
-      storageKey: galleryImages.storage_key,
-      publicUrl: galleryImages.public_url,
-    })
-    .from(galleryImages)
-    .where(inArray(galleryImages.post_id, threadIds));
-  await queueGalleryStorageDeletions(tx, images, queuedAt);
-  await tx
-    .delete(galleryImages)
-    .where(inArray(galleryImages.post_id, threadIds));
+async function unpublishPosts(tx: Transaction, ids: string[], revision: number, deletedAt: number) {
+  const accepted = await acceptGalleryPostRevisions(tx, ids, revision);
+  if (!accepted.length) return 0;
+  const attached = inArray(galleryImages.post_id, accepted);
+  const images = await tx.select({
+    storageKey: galleryImages.storage_key,
+    publicUrl: galleryImages.public_url,
+  }).from(galleryImages).where(attached);
+  await queueGalleryStorageDeletions(tx, images, deletedAt);
+  await tx.delete(galleryImages).where(attached);
+  await tx.update(galleryPosts)
+    .set({ published: false, deleted_at: deletedAt, last_synced_at: deletedAt })
+    .where(inArray(galleryPosts.thread_id, accepted));
+  return accepted.length;
+}
+
+async function unpublishMissingPosts(
+  tx: Transaction,
+  channelId: string,
+  revision: number,
+  deletedAt: number,
+  liveIds: string[] = [],
+) {
+  const rows = await tx.select({ id: galleryPosts.thread_id }).from(galleryPosts).where(and(
+    eq(galleryPosts.channel_id, channelId),
+    notInArray(galleryPosts.thread_id, [...new Set(liveIds)]),
+  ));
+  return unpublishPosts(tx, rows.map(({ id }) => id), revision, deletedAt);
 }
 
 /** Allocate one total-order revision before fetching any Discord state. */
 export async function allocateGallerySyncRevision(): Promise<number> {
-  const rows = await db.execute(
+  const rows = await db.execute<{ revision: number | string }>(
     sql`SELECT nextval('gallery_sync_revision_seq') AS revision`,
   );
-  const revision = Number(
-    (rows as unknown as Array<{ revision: number | string }>)[0]?.revision,
-  );
+  const revision = Number(rows[0]?.revision);
   assertGalleryRevision(revision);
   return revision;
 }
@@ -456,24 +470,11 @@ export async function upsertGalleryPost(
   assertGalleryReactions(data.reactions);
 
   return db.transaction(async (tx) => {
-    const channelState = await lockGalleryChannelSyncState(tx, data.channelId, seasonNumber);
-    if (!channelState) return false;
-    // Do not compare tags_revision here. Revisions order operations, not the
-    // freshness of independent resources: this post was force-fetched and a
-    // newer tag rename must not suppress its message edit.
-    if (
-      channelState.deleted_revision !== null &&
-      channelState.deleted_revision >= data.revision
-    ) {
-      return false;
-    }
-
-    const accepted = await acceptGalleryPostRevisions(
-      tx,
-      [data.threadId],
-      data.revision,
-    );
-    if (accepted.length === 0) return false;
+    // Tag revisions order a different resource and must not suppress a post edit.
+    const state = await lockGalleryChannelSyncState(tx, data.channelId, data.revision, seasonNumber);
+    if (!state) return false;
+    const accepted = await acceptGalleryPostRevisions(tx, [data.threadId], data.revision);
+    if (!accepted.length) return false;
 
     const previousImages = await tx
       .select({
@@ -599,23 +600,21 @@ export async function upsertGalleryPost(
     await tx
       .delete(galleryImages)
       .where(eq(galleryImages.post_id, data.threadId));
-    if (data.images.length > 0) {
-      await tx.insert(galleryImages).values(
-        data.images.map((image) => ({
-          discord_attachment_id: image.discordAttachmentId,
-          post_id: data.threadId,
-          storage_key: image.storageKey,
-          public_url: image.publicUrl,
-          filename: image.filename,
-          alt: image.alt,
-          content_type: image.contentType,
-          size: image.size,
-          width: image.width,
-          height: image.height,
-          position: image.position,
-        })),
-      );
-    }
+    await tx.insert(galleryImages).values(
+      data.images.map((image) => ({
+        discord_attachment_id: image.discordAttachmentId,
+        post_id: data.threadId,
+        storage_key: image.storageKey,
+        public_url: image.publicUrl,
+        filename: image.filename,
+        alt: image.alt,
+        content_type: image.contentType,
+        size: image.size,
+        width: image.width,
+        height: image.height,
+        position: image.position,
+      })),
+    );
 
     await tx
       .delete(galleryPostTags)
@@ -668,15 +667,8 @@ export async function replaceGalleryChannelTags(
   assertGalleryTimestamp("tag sync", syncedAt);
   assertGalleryPositions("tag", tags);
   return db.transaction(async (tx) => {
-    const channelState = await lockGalleryChannelSyncState(tx, channelId);
-    if (!channelState) return false;
-    if (
-      channelState.tags_revision >= revision ||
-      (channelState.deleted_revision !== null &&
-        channelState.deleted_revision >= revision)
-    ) {
-      return false;
-    }
+    const channelState = await lockGalleryChannelSyncState(tx, channelId, revision);
+    if (!channelState || channelState.tags_revision >= revision) return false;
     const tagsChanged = channelState.tags_hash !== tagsHash;
     await tx
       .update(galleryChannelSyncState)
@@ -745,23 +737,9 @@ export async function markGalleryPostDeleted(
   assertGalleryRevision(revision);
   assertGalleryTimestamp("post deletion", deletedAt);
   return db.transaction(async (tx) => {
-    if (!await lockGalleryChannelSyncState(tx, mapping.channelId, gallerySeasonNumber(mapping.seasonId))) return false;
-    const accepted = await acceptGalleryPostRevisions(
-      tx,
-      [threadId],
-      revision,
-    );
-    if (accepted.length === 0) return false;
-    await queueAndRemoveGalleryImages(tx, accepted, deletedAt);
-    await tx
-      .update(galleryPosts)
-      .set({
-        published: false,
-        deleted_at: deletedAt,
-        last_synced_at: deletedAt,
-      })
-      .where(eq(galleryPosts.thread_id, threadId));
-    return true;
+    const state = await lockGalleryChannelSyncState(tx, mapping.channelId, null, gallerySeasonNumber(mapping.seasonId));
+    if (!state) return false;
+    return (await unpublishPosts(tx, [threadId], revision, deletedAt)) > 0;
   });
 }
 
@@ -773,14 +751,7 @@ export async function markGalleryChannelDeleted(
   assertGalleryRevision(revision);
   assertGalleryTimestamp("channel deletion", deletedAt);
   return db.transaction(async (tx) => {
-    const channelState = await lockGalleryChannelSyncState(tx, channelId);
-    if (!channelState) return false;
-    if (
-      channelState.deleted_revision !== null &&
-      channelState.deleted_revision >= revision
-    ) {
-      return false;
-    }
+    if (!await lockGalleryChannelSyncState(tx, channelId, revision)) return false;
     await tx
       .update(galleryChannelSyncState)
       .set({ deleted_revision: revision })
@@ -790,26 +761,7 @@ export async function markGalleryChannelDeleted(
       .set({ available: false, last_synced_at: deletedAt })
       .where(eq(galleryTags.channel_id, channelId));
 
-    const posts = await tx
-      .select({ threadId: galleryPosts.thread_id })
-      .from(galleryPosts)
-      .where(eq(galleryPosts.channel_id, channelId));
-    const accepted = await acceptGalleryPostRevisions(
-      tx,
-      posts.map((post) => post.threadId),
-      revision,
-    );
-    await queueAndRemoveGalleryImages(tx, accepted, deletedAt);
-    if (accepted.length > 0) {
-      await tx
-        .update(galleryPosts)
-        .set({
-          published: false,
-          deleted_at: deletedAt,
-          last_synced_at: deletedAt,
-        })
-        .where(inArray(galleryPosts.thread_id, accepted));
-    }
+    await unpublishMissingPosts(tx, channelId, revision, deletedAt);
     return true;
   });
 }
@@ -828,41 +780,9 @@ export async function markGalleryPostsDeletedExcept(
   assertGalleryRevision(revision);
   assertGalleryTimestamp("reconciliation", deletedAt);
   return db.transaction(async (tx) => {
-    const channelState = await lockGalleryChannelSyncState(tx, channelId, gallerySeasonNumber(seasonId));
-    if (!channelState) return 0;
-    if (
-      channelState.deleted_revision !== null &&
-      channelState.deleted_revision >= revision
-    ) {
-      return 0;
-    }
-    const conditions = [eq(galleryPosts.channel_id, channelId)];
-    if (liveThreadIds.length > 0) {
-      conditions.push(
-        notInArray(galleryPosts.thread_id, [...new Set(liveThreadIds)]),
-      );
-    }
-    const posts = await tx
-      .select({ threadId: galleryPosts.thread_id })
-      .from(galleryPosts)
-      .where(and(...conditions));
-    const accepted = await acceptGalleryPostRevisions(
-      tx,
-      posts.map((post) => post.threadId),
-      revision,
-    );
-    await queueAndRemoveGalleryImages(tx, accepted, deletedAt);
-    if (accepted.length > 0) {
-      await tx
-        .update(galleryPosts)
-        .set({
-          published: false,
-          deleted_at: deletedAt,
-          last_synced_at: deletedAt,
-        })
-        .where(inArray(galleryPosts.thread_id, accepted));
-    }
-    return accepted.length;
+    const state = await lockGalleryChannelSyncState(tx, channelId, revision, gallerySeasonNumber(seasonId));
+    if (!state) return 0;
+    return unpublishMissingPosts(tx, channelId, revision, deletedAt, liveThreadIds);
   });
 }
 
@@ -946,7 +866,13 @@ export async function claimDueGalleryStorageDeletions(
   if (leaseUntil <= now) {
     throw new Error("Gallery storage deletion lease must end after it starts");
   }
-  const rows = await db.execute(sql`
+  const rows = await db.execute<{
+    storage_key: string;
+    public_url: string;
+    attempts: number;
+    last_attempt_at: number;
+    delete_after: number;
+  }>(sql`
     WITH due AS (
       SELECT storage_key
       FROM gallery_storage_deletions
@@ -968,15 +894,7 @@ export async function claimDueGalleryStorageDeletions(
               deletion.last_attempt_at,
               deletion.delete_after
   `);
-  return (
-    rows as unknown as Array<{
-      storage_key: string;
-      public_url: string;
-      attempts: number;
-      last_attempt_at: number;
-      delete_after: number;
-    }>
-  ).map((row) => ({
+  return rows.map((row) => ({
     storageKey: row.storage_key,
     publicUrl: row.public_url,
     attempts: Number(row.attempts),
@@ -1107,10 +1025,25 @@ export async function upsertUser(data: UpsertUserData): Promise<void> {
           minecraft_username: sql`COALESCE(excluded.minecraft_username, ${players.minecraft_username})`,
           minecraft_uuid: sql`COALESCE(excluded.minecraft_uuid, ${players.minecraft_uuid})`,
           is_discord_member: true,
-          updated_at: sql`EXTRACT(EPOCH FROM NOW())::INTEGER`,
+          updated_at: databaseTime,
         },
       });
   });
+}
+
+type ApplicationAnswers = Omit<CreateApplicationData, "discordId" | "discordUsername" | "season">;
+
+function applicationAnswers(data: ApplicationAnswers) {
+  return {
+    minecraft_username: data.minecraftUsername,
+    minecraft_uuid: data.minecraftUuid ?? null,
+    age: data.age,
+    age_met: data.ageMet,
+    voice_chat: false,
+    join_reason: data.joinReason,
+    about_you: data.aboutYou,
+    referral_source: data.referralSource ?? null,
+  };
 }
 
 export async function createApplication(
@@ -1132,14 +1065,7 @@ export async function createApplication(
       .values({
         discord_id: data.discordId,
         discord_username: data.discordUsername,
-        minecraft_username: data.minecraftUsername,
-        minecraft_uuid: data.minecraftUuid ?? null,
-        age: data.age,
-        age_met: data.ageMet,
-        voice_chat: false,
-        join_reason: data.joinReason,
-        about_you: data.aboutYou,
-        referral_source: data.referralSource ?? null,
+        ...applicationAnswers(data),
         season: data.season,
       })
       .onConflictDoUpdate({
@@ -1314,28 +1240,11 @@ export async function getPendingApplication(discordId: string, seasonId: string)
 export async function updateApplication(
   discordId: string,
   seasonId: string,
-  data: {
-    minecraftUsername: string;
-    minecraftUuid: string;
-    age: number;
-    ageMet: boolean;
-    joinReason: string;
-    aboutYou: string;
-    referralSource?: string;
-  },
+  data: ApplicationAnswers & { minecraftUuid: string },
 ): Promise<boolean> {
   const updated = await db
     .update(applications)
-    .set({
-      minecraft_username: data.minecraftUsername,
-      minecraft_uuid: data.minecraftUuid,
-      age: data.age,
-      age_met: data.ageMet,
-      voice_chat: false,
-      join_reason: data.joinReason,
-      about_you: data.aboutYou,
-      referral_source: data.referralSource ?? null,
-    })
+    .set(applicationAnswers(data))
     .where(pendingApplication(discordId, seasonId))
     .returning({ id: applications.id });
   return updated.length > 0;
@@ -1463,13 +1372,7 @@ export async function getStreamChannelPollCandidates(): Promise<StreamChannelPol
 
 export const MAX_ALTS = 2;
 
-export interface PlayerAlt {
-  id: number;
-  discord_id: string;
-  minecraft_uuid: string;
-  minecraft_username: string;
-  created_at: number;
-}
+export type PlayerAlt = Omit<typeof playerAlts.$inferSelect, "nickname" | "nickname_raw">;
 
 export async function addPlayerAlt(
   discordId: string,
@@ -1486,8 +1389,9 @@ export async function addPlayerAlt(
 export async function removePlayerAlt(
   discordId: string,
   minecraftUuid: string,
+  database = db,
 ): Promise<boolean> {
-  const result = await db
+  const result = await database
     .delete(playerAlts)
     .where(
       and(
@@ -1495,7 +1399,7 @@ export async function removePlayerAlt(
         eq(playerAlts.minecraft_uuid, minecraftUuid),
       ),
     );
-  return (result as any).rowCount > 0;
+  return result.count > 0;
 }
 
 export async function getPlayerAlts(discordId: string): Promise<PlayerAlt[]> {
@@ -1503,15 +1407,11 @@ export async function getPlayerAlts(discordId: string): Promise<PlayerAlt[]> {
     .select()
     .from(playerAlts)
     .where(eq(playerAlts.discord_id, discordId));
-  return rows as PlayerAlt[];
+  return rows;
 }
 
 export async function getAltCountForUser(discordId: string): Promise<number> {
-  const rows = await db
-    .select({ count: sql<number>`COUNT(*)::INTEGER` })
-    .from(playerAlts)
-    .where(eq(playerAlts.discord_id, discordId));
-  return rows[0]?.count ?? 0;
+  return db.$count(playerAlts, eq(playerAlts.discord_id, discordId));
 }
 
 export async function deleteAllAltsForUser(discordId: string): Promise<void> {
@@ -1538,16 +1438,7 @@ export async function isAltUuidTaken(minecraftUuid: string): Promise<boolean> {
 
 // ── Starboard ──────────────────────────────────────────────────
 
-export interface StarboardPost {
-  message_id: string;
-  channel_id: string;
-  author_id: string;
-  starboard_message_id: string | null;
-  trigger_emoji_id: string | null;
-  trigger_emoji_name: string | null;
-  trigger_emoji_animated: boolean;
-  posted_at: number;
-}
+export type StarboardPost = typeof starboardPosts.$inferSelect;
 
 export async function hasStarboardPost(messageId: string): Promise<boolean> {
   const rows = await db
@@ -1566,7 +1457,7 @@ export async function getStarboardPost(
     .from(starboardPosts)
     .where(eq(starboardPosts.message_id, messageId))
     .limit(1);
-  return (row as StarboardPost | undefined) ?? null;
+  return row ?? null;
 }
 
 /**
@@ -1621,17 +1512,12 @@ export async function getStarboardPostsByAuthor(
     .from(starboardPosts)
     .where(eq(starboardPosts.author_id, authorId))
     .orderBy(desc(starboardPosts.posted_at));
-  return rows as StarboardPost[];
+  return rows;
 }
 
 // ── Counting ───────────────────────────────────────────────────
 
-export interface CountingState {
-  channel_id: string;
-  current_count: number;
-  last_user_id: string | null;
-  updated_at: number;
-}
+export type CountingState = typeof countingState.$inferSelect;
 
 export async function getCountingState(
   channelId: string,
@@ -1641,7 +1527,7 @@ export async function getCountingState(
     .from(countingState)
     .where(eq(countingState.channel_id, channelId))
     .limit(1);
-  return (row as CountingState | undefined) ?? null;
+  return row ?? null;
 }
 
 /**
@@ -1737,87 +1623,51 @@ export async function createTicket(data: CreateTicketData): Promise<Ticket> {
   return row;
 }
 
-export async function getTicketByChannelId(
-  channelId: string,
-): Promise<Ticket | null> {
-  const [row] = await db
-    .select()
-    .from(tickets)
-    .where(eq(tickets.channel_id, channelId))
-    .limit(1);
+async function findTicket(condition: SQL): Promise<Ticket | null> {
+  const [row] = await db.select().from(tickets).where(condition).limit(1);
   return row ?? null;
 }
 
-export async function getTicketById(id: number): Promise<Ticket | null> {
-  const [row] = await db
-    .select()
-    .from(tickets)
-    .where(eq(tickets.id, id))
-    .limit(1);
-  return row ?? null;
+export function getTicketByChannelId(channelId: string) {
+  return findTicket(eq(tickets.channel_id, channelId));
 }
 
-export async function countOpenTicketsForUserAndCategory(
-  discordId: string,
-  category: TicketCategory,
-): Promise<number> {
-  const rows = await db
-    .select({ count: sql<number>`COUNT(*)::INTEGER` })
-    .from(tickets)
-    .where(
-      and(
-        eq(tickets.opener_discord_id, discordId),
-        eq(tickets.category, category),
-        eq(tickets.status, "open"),
-      ),
-    );
-  return rows[0]?.count ?? 0;
+export function getTicketById(id: number) {
+  return findTicket(eq(tickets.id, id));
 }
 
-export async function closeTicket(
-  ticketId: number,
-  closedByDiscordId: string,
-  deleteAfter: number,
-): Promise<Ticket | null> {
+export async function countOpenTicketsForUserAndCategory(discordId: string, category: TicketCategory) {
+  return db.$count(tickets, and(
+    eq(tickets.opener_discord_id, discordId),
+    eq(tickets.category, category),
+    eq(tickets.status, "open"),
+  ));
+}
+
+type TicketChange =
+  | { status: "open" }
+  | { status: "closed"; closedByDiscordId: string; deleteAfter: number };
+
+async function changeTicket(id: number, change: TicketChange): Promise<Ticket | null> {
   const now = Math.floor(Date.now() / 1000);
-  const [row] = await db
-    .update(tickets)
-    .set({
-      status: "closed",
-      closed_by_discord_id: closedByDiscordId,
-      closed_at: now,
-      delete_after: deleteAfter,
-      updated_at: now,
-    })
-    .where(
-      and(
-        eq(tickets.id, ticketId),
-        eq(tickets.status, "open"),
-      ),
-    )
-    .returning();
+  const closing = change.status === "closed";
+  const resolution = closing
+    ? { closed_at: now, closed_by_discord_id: change.closedByDiscordId, delete_after: change.deleteAfter }
+    : { closed_at: null, closed_by_discord_id: null, delete_after: null };
+  const [row] = await db.update(tickets).set({
+    status: change.status,
+    ...resolution,
+    updated_at: now,
+  }).where(and(eq(tickets.id, id), eq(tickets.status, closing ? "open" : "closed"))).returning();
   return row ?? null;
 }
 
-export async function reopenTicket(ticketId: number): Promise<Ticket | null> {
-  const now = Math.floor(Date.now() / 1000);
-  const [row] = await db
-    .update(tickets)
-    .set({
-      status: "open",
-      closed_by_discord_id: null,
-      closed_at: null,
-      delete_after: null,
-      updated_at: now,
-    })
-    .where(
-      and(
-        eq(tickets.id, ticketId),
-        eq(tickets.status, "closed"),
-      ),
-    )
-    .returning();
-  return row ?? null;
+export function closeTicket(ticketId: number, closedByDiscordId: string, deleteAfter: number) {
+  return changeTicket(ticketId, { status: "closed", closedByDiscordId, deleteAfter });
+}
+
+export function reopenTicket(ticketId: number) {
+  return changeTicket(ticketId, { status: "open" });
 }
 
 export async function getExpiredClosedTickets(now: number): Promise<Ticket[]> {
@@ -1928,100 +1778,50 @@ export async function getSyncablePlayerIdentities(): Promise<SyncablePlayerIdent
     .from(players);
 }
 
-/** Preserve scores and reassign every season's medals when moderation changes eligibility. */
-export async function setPlayerAwardsExcluded(
+async function recomputeMedals(tx: Transaction) {
+  await tx.execute(RESET_AWARD_MEDALS);
+  await tx.execute(RECOMPUTE_ELIGIBLE_AWARD_MEDALS);
+}
+
+function updateEligibility(
   discordId: string,
-  excluded: boolean,
-): Promise<boolean> {
+  change: { awards_excluded: boolean } | { is_discord_member: boolean },
+) {
   return db.transaction(async (tx) => {
-    const rows = await tx
-      .update(players)
-      .set({
-        awards_excluded: excluded,
-        updated_at: sql`EXTRACT(EPOCH FROM NOW())::INTEGER`,
-      })
-      .where(eq(players.discord_id, discordId))
-      .returning({ discord_id: players.discord_id });
-
-    if (rows.length === 0) return false;
-
-    await tx.execute(RESET_AWARD_MEDALS);
-    await tx.execute(RECOMPUTE_ELIGIBLE_AWARD_MEDALS);
+    const rows = await tx.update(players)
+      .set({ ...change, updated_at: databaseTime })
+      .where(and(
+        eq(players.discord_id, discordId),
+        "is_discord_member" in change ? ne(players.is_discord_member, change.is_discord_member) : undefined,
+      )).returning({ discord_id: players.discord_id });
+    if (!rows.length) return false;
+    await recomputeMedals(tx);
     return true;
   });
 }
 
-/** Update one player's durable Discord-guild membership state. */
-export async function setPlayerDiscordMembership(
-  discordId: string,
-  isMember: boolean,
-): Promise<void> {
-  await db.transaction(async (tx) => {
-    const changedRows = await tx
-      .update(players)
-      .set({
-        is_discord_member: isMember,
-        updated_at: sql`EXTRACT(EPOCH FROM NOW())::INTEGER`,
-      })
-      .where(
-        and(
-          eq(players.discord_id, discordId),
-          ne(players.is_discord_member, isMember),
-        ),
-      )
-      .returning({ discord_id: players.discord_id });
-
-    if (changedRows.length === 0) return;
-
-    await tx.execute(RESET_AWARD_MEDALS);
-    await tx.execute(RECOMPUTE_ELIGIBLE_AWARD_MEDALS);
-  });
+export function setPlayerAwardsExcluded(discordId: string, excluded: boolean) {
+  return updateEligibility(discordId, { awards_excluded: excluded });
 }
 
-/**
- * Replace the stored membership snapshot atomically.
- *
- * Existing rows default to membership=true when the column is first deployed;
- * this startup reconciliation is therefore also the backfill for players who
- * left before membership tracking existed.
- */
-export async function reconcilePlayerDiscordMembership(
-  guildMemberDiscordIds: readonly string[],
-): Promise<{ members: number; nonMembers: number }> {
+export async function setPlayerDiscordMembership(discordId: string, isMember: boolean): Promise<void> {
+  await updateEligibility(discordId, { is_discord_member: isMember });
+}
+
+/** Seed guild membership and reassign every season's medals atomically. */
+export async function reconcilePlayerDiscordMembership(guildMemberDiscordIds: readonly string[]) {
   return db.transaction(async (tx) => {
-    await tx
-      .update(players)
-      .set({
-        is_discord_member: false,
-        updated_at: sql`EXTRACT(EPOCH FROM NOW())::INTEGER`,
-      });
-
-    if (guildMemberDiscordIds.length > 0) {
-      await tx
-        .update(players)
-        .set({
-          is_discord_member: true,
-          updated_at: sql`EXTRACT(EPOCH FROM NOW())::INTEGER`,
-        })
-        .where(inArray(players.discord_id, [...guildMemberDiscordIds]));
-    }
-
-    // Membership changes alter podium positions. Reassign every season's
-    // persisted medals inside the same transaction as the membership seed.
-    await tx.execute(RESET_AWARD_MEDALS);
-    await tx.execute(RECOMPUTE_ELIGIBLE_AWARD_MEDALS);
-
-    const [counts] = await tx
-      .select({
-        members: sql<number>`COUNT(*) FILTER (WHERE ${players.is_discord_member} = true)::int`,
-        nonMembers: sql<number>`COUNT(*) FILTER (WHERE ${players.is_discord_member} = false)::int`,
-      })
-      .from(players);
-
-    return {
-      members: Number(counts?.members ?? 0),
-      nonMembers: Number(counts?.nonMembers ?? 0),
-    };
+    // Drizzle renders an empty IN list as false. Update each player only once.
+    await tx.update(players).set({
+      is_discord_member: inArray(players.discord_id, [...guildMemberDiscordIds]),
+      updated_at: databaseTime,
+    });
+    await recomputeMedals(tx);
+    const [counts] = await tx.select({
+      members: sql<number>`COUNT(*) FILTER (WHERE ${players.is_discord_member})::int`,
+      nonMembers: sql<number>`COUNT(*) FILTER (WHERE NOT ${players.is_discord_member})::int`,
+    }).from(players);
+    return counts;
   });
 }
 
@@ -2105,7 +1905,7 @@ export async function updatePlayerDiscordUsername(
     .update(players)
     .set({
       discord_username: discordUsername,
-      updated_at: sql`EXTRACT(EPOCH FROM NOW())::INTEGER`,
+      updated_at: databaseTime,
     })
     .where(eq(players.discord_id, discordId));
 }
@@ -2118,7 +1918,7 @@ export async function updatePlayerMinecraftUsername(
     .update(players)
     .set({
       minecraft_username: minecraftUsername,
-      updated_at: sql`EXTRACT(EPOCH FROM NOW())::INTEGER`,
+      updated_at: databaseTime,
     })
     .where(eq(players.minecraft_uuid, minecraftUuid));
 }
@@ -2146,7 +1946,7 @@ export async function clearPlayerMinecraftLinkByUuid(
     .set({
       minecraft_uuid: null,
       minecraft_username: null,
-      updated_at: sql`EXTRACT(EPOCH FROM NOW())::INTEGER`,
+      updated_at: databaseTime,
     })
     .where(eq(players.minecraft_uuid, uuid))
     .returning({ discord_id: players.discord_id });
@@ -2162,7 +1962,7 @@ export async function clearPlayerMinecraftLinkByDiscordId(
     .set({
       minecraft_uuid: null,
       minecraft_username: null,
-      updated_at: sql`EXTRACT(EPOCH FROM NOW())::INTEGER`,
+      updated_at: databaseTime,
     })
     .where(eq(players.discord_id, discordId));
 }
@@ -2184,53 +1984,31 @@ const PLAYER_IDENTITY_COLUMNS = {
 } as const;
 
 /** Resolve a linked player by Minecraft username (case-insensitive). */
-export async function getPlayerByMinecraftUsername(
-  username: string,
-): Promise<PlayerIdentity | null> {
-  const [row] = await db
-    .select(PLAYER_IDENTITY_COLUMNS)
-    .from(players)
-    .where(ilike(players.minecraft_username, username))
-    .limit(1);
-  if (!row?.minecraft_uuid) return null;
-  return row as PlayerIdentity;
+export function getPlayerByMinecraftUsername(username: string) {
+  return playerIdentity(ilike(players.minecraft_username, username));
 }
 
-/** The linked Discord id for a Minecraft UUID, if any. */
-export async function getDiscordIdByMinecraftUuid(
-  uuid: string,
-): Promise<string | null> {
-  const [row] = await db
-    .select({ discord_id: players.discord_id })
-    .from(players)
-    .where(eq(players.minecraft_uuid, uuid))
-    .limit(1);
+export function getPlayerByMinecraftUuid(uuid: string) {
+  return playerIdentity(eq(players.minecraft_uuid, uuid));
+}
+
+async function playerIdentity(where: SQL): Promise<PlayerIdentity | null> {
+  const [row] = await db.select(PLAYER_IDENTITY_COLUMNS).from(players).where(where).limit(1);
+  if (!row?.minecraft_uuid) return null;
+  return { ...row, minecraft_uuid: row.minecraft_uuid };
+}
+
+async function discordIdFor(where: SQL): Promise<string | null> {
+  const [row] = await db.select({ discord_id: players.discord_id }).from(players).where(where).limit(1);
   return row?.discord_id ?? null;
 }
 
-/** The linked Discord id for a Minecraft username (case-insensitive), if any. */
-export async function getDiscordIdByMinecraftUsername(
-  username: string,
-): Promise<string | null> {
-  const [row] = await db
-    .select({ discord_id: players.discord_id })
-    .from(players)
-    .where(ilike(players.minecraft_username, username))
-    .limit(1);
-  return row?.discord_id ?? null;
+export function getDiscordIdByMinecraftUuid(uuid: string) {
+  return discordIdFor(eq(players.minecraft_uuid, uuid));
 }
 
-/** Resolve a linked player by Minecraft UUID. */
-export async function getPlayerByMinecraftUuid(
-  uuid: string,
-): Promise<PlayerIdentity | null> {
-  const [row] = await db
-    .select(PLAYER_IDENTITY_COLUMNS)
-    .from(players)
-    .where(eq(players.minecraft_uuid, uuid))
-    .limit(1);
-  if (!row?.minecraft_uuid) return null;
-  return row as PlayerIdentity;
+export function getDiscordIdByMinecraftUsername(username: string) {
+  return discordIdFor(ilike(players.minecraft_username, username));
 }
 
 export { getCurrentSeason } from "./seasons";
@@ -2292,7 +2070,7 @@ export async function createApplicationChannel(
         applicant_username: sql`excluded.applicant_username`,
         reminded: false,
         delete_after: null,
-        updated_at: sql`EXTRACT(EPOCH FROM NOW())::INTEGER`,
+        updated_at: databaseTime,
       },
     })
     .returning();

@@ -1,8 +1,7 @@
-import Event from "../structures/Event.js";
 import {
   ActionRowBuilder,
-  ButtonBuilder,
-  ButtonInteraction,
+  type Interaction,
+  type ButtonInteraction,
   ComponentType,
   GuildMember,
   MessageFlags,
@@ -15,19 +14,19 @@ import {
   TextInputStyle,
   type OverwriteResolvable,
 } from "discord.js";
-import { errorContainer, successContainer, successContainerWithThumbnail, primaryContainer, coloredContainer, logAccept } from "../utils/embeds.js";
+import { errorContainer, successContainer, successContainerWithThumbnail, primaryContainer, coloredContainer, logAccept, privateError, componentMessage, componentError } from "../utils/embeds.js";
 import config from "../utils/config.js";
 import { getModeratorRoleId, getSeasonAccess, isCouncilMember, isModerator } from "../utils/discordAccess.js";
 import logger from "../utils/logger.js";
 import { buildApplyButton, createApplicationChannelFor } from "../utils/applicationChannel.js";
 
-import mysql from "../utils/database.js";
+import mysql, { findDiscordAccount } from "../utils/database.js";
 import * as appDb from "../utils/appDb.js";
 import { resolveUsername } from "../utils/mojang.js";
 import { fetchPlayerInfractions } from "../utils/infractions.js";
 import { CHANNEL_DELETE_DELAY_MS, TICKET_DELETE_DELAY_MS } from "../utils/constants.js";
 import { saveTranscriptToLog } from "../utils/transcript.js";
-import { applicationAcceptedMessage } from "../utils/applicationMessages.js";
+import { applicationAcceptedMessage, disableApplicationButtons } from "../utils/applicationMessages.js";
 import {
   buildChannelName,
   buildClosedNotice,
@@ -297,51 +296,58 @@ async function followUpTicketError(
   interaction: ButtonInteraction,
   message: string,
 ): Promise<void> {
-  await interaction.followUp({
-    components: [errorContainer(message)],
-    flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+  await interaction.followUp(privateError(message));
+}
+
+type TicketAction = "ticket_close" | "ticket_reopen" | "ticket_delete";
+
+async function changeTicket(interaction: ButtonInteraction, action: TicketAction, ticketId: number) {
+  if (!Number.isFinite(ticketId)) return;
+  const verb = action.slice("ticket_".length);
+  if (action !== "ticket_close" && !await isModerator(interaction)) {
+    await interaction.reply(privateError(`**Missing permissions:** only staff can ${verb} tickets.`));
+    return;
+  }
+
+  if (action === "ticket_delete") {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    await interaction.editReply(componentMessage(primaryContainer("Deleting ticket… Saving the transcript before removing the channel.")));
+  } else {
+    await interaction.deferUpdate();
+  }
+
+  // Re-read under the per-ticket lock, including retries and stale notices.
+  await withTicketLifecycleLock(ticketId, async () => {
+    const fail = (reason: string) => followUpTicketError(interaction, reason);
+    let ticket: appDb.Ticket | null;
+    try {
+      ticket = await appDb.getTicketById(ticketId);
+    } catch (error) {
+      logger.error(`Ticket: ${verb} lookup failed:`, error);
+      return fail(`Failed to ${verb}. Please try again.`);
+    }
+    if (ticket && ticket.channel_id !== interaction.channelId) return fail("This button is not for this channel.");
+    const channel = interaction.channel as TextChannel | null;
+    if (!channel) return fail("Ticket channel not found.");
+
+    if (action === "ticket_delete") {
+      if (ticket && ticket.status !== "closed") return fail("This ticket is open and cannot be deleted.");
+      if (!ticket && !matchesTicketChannelId(channel, ticketId)) return fail("Ticket not found.");
+      return handleTicketDelete(interaction, channel, ticketId, ticket);
+    }
+    if (!ticket) return fail("Ticket not found.");
+    if (action === "ticket_close" && interaction.user.id !== ticket.opener_discord_id &&
+        !isCouncilMember(interaction) && !await isModerator(interaction)) {
+      return fail("Only the ticket opener or staff can close this ticket.");
+    }
+    await normalizeTicketChannelName(channel, ticket);
+    return action === "ticket_close"
+      ? handleTicketClose(interaction, channel, ticket)
+      : handleTicketReopen(interaction, channel, ticket);
   });
 }
 
-async function handleTicketClose(
-  interaction: ButtonInteraction,
-  ticketId: number,
-): Promise<void> {
-  let ticket: appDb.Ticket | null;
-  try {
-    ticket = await appDb.getTicketById(ticketId);
-  } catch (e) {
-    logger.error("Ticket: close lookup failed:", e);
-    await followUpTicketError(interaction, "Failed to close. Please try again.");
-    return;
-  }
-  if (!ticket) {
-    await followUpTicketError(interaction, "Ticket not found.");
-    return;
-  }
-  if (ticket.channel_id !== interaction.channelId) {
-    await followUpTicketError(
-      interaction,
-      "This button is not for this channel.",
-    );
-    return;
-  }
-  const isStaff = isCouncilMember(interaction) || await isModerator(interaction);
-  if (interaction.user.id !== ticket.opener_discord_id && !isStaff) {
-    await followUpTicketError(
-      interaction,
-      "Only the ticket opener or staff can close this ticket.",
-    );
-    return;
-  }
-  const ticketChannel = interaction.channel as TextChannel | null;
-  if (!ticketChannel) {
-    await followUpTicketError(interaction, "Ticket channel not found.");
-    return;
-  }
-
-  await normalizeTicketChannelName(ticketChannel, ticket);
-
+async function handleTicketClose(interaction: ButtonInteraction, ticketChannel: TextChannel, ticket: appDb.Ticket) {
   // The header's Close button intentionally stays attached and active. If a
   // previous close stopped after updating the DB, finish its Discord state.
   if (ticket.status === "closed") {
@@ -434,37 +440,7 @@ async function handleTicketClose(
   }
 }
 
-async function handleTicketReopen(
-  interaction: ButtonInteraction,
-  ticketId: number,
-): Promise<void> {
-  let ticket: appDb.Ticket | null;
-  try {
-    ticket = await appDb.getTicketById(ticketId);
-  } catch (e) {
-    logger.error("Ticket: reopen lookup failed:", e);
-    await followUpTicketError(interaction, "Failed to reopen. Please try again.");
-    return;
-  }
-  if (!ticket) {
-    await followUpTicketError(interaction, "Ticket not found.");
-    return;
-  }
-  if (ticket.channel_id !== interaction.channelId) {
-    await followUpTicketError(
-      interaction,
-      "This button is not for this channel.",
-    );
-    return;
-  }
-  const ticketChannel = interaction.channel as TextChannel | null;
-  if (!ticketChannel) {
-    await followUpTicketError(interaction, "Ticket channel not found.");
-    return;
-  }
-
-  await normalizeTicketChannelName(ticketChannel, ticket);
-
+async function handleTicketReopen(interaction: ButtonInteraction, ticketChannel: TextChannel, ticket: appDb.Ticket) {
   // Another control may already have reopened this ticket. Retire the stale
   // notice and return a visible result instead of silently acknowledging it.
   if (ticket.status === "open") {
@@ -537,42 +513,8 @@ async function handleTicketReopen(
 }
 
 async function handleTicketDelete(
-  interaction: ButtonInteraction,
-  ticketId: number,
-): Promise<void> {
-  let ticket: appDb.Ticket | null;
-  try {
-    ticket = await appDb.getTicketById(ticketId);
-  } catch (e) {
-    logger.error("Ticket: delete lookup failed:", e);
-    await followUpTicketError(interaction, "Failed to delete. Please try again.");
-    return;
-  }
-  const ticketChannel = interaction.channel as TextChannel | null;
-  if (!ticketChannel) {
-    await followUpTicketError(interaction, "Ticket channel not found.");
-    return;
-  }
-  if (ticket) {
-    if (ticket.channel_id !== interaction.channelId) {
-      await followUpTicketError(
-        interaction,
-        "This button is not for this channel.",
-      );
-      return;
-    }
-    if (ticket.status !== "closed") {
-      await followUpTicketError(
-        interaction,
-        "This ticket is open and cannot be deleted.",
-      );
-      return;
-    }
-  } else if (!matchesTicketChannelId(ticketChannel, ticketId)) {
-    await followUpTicketError(interaction, "Ticket not found.");
-    return;
-  }
-
+  interaction: ButtonInteraction, ticketChannel: TextChannel, ticketId: number, ticket: appDb.Ticket | null,
+) {
   // Save the transcript to the ticket-log channel before deletion.
   try {
     const logChannel = (await interaction.guild?.channels
@@ -612,744 +554,510 @@ async function handleTicketDelete(
     );
   }
 
-  await interaction.editReply({
-    components: [primaryContainer("Ticket deleted.")],
-    flags: MessageFlags.IsComponentsV2,
-  }).catch((e) => logger.error("Ticket: failed to confirm deletion:", e));
+  await interaction.editReply(componentMessage(primaryContainer("Ticket deleted."))).catch((e) => logger.error("Ticket: failed to confirm deletion:", e));
 }
 
-export default class ButtonInteractionEvent extends Event {
-  constructor() {
-    super("ButtonInteraction", "interactionCreate", false);
+
+async function openApplicationHub(interaction: ButtonInteraction) {
+  const member = interaction.member as GuildMember | null;
+  if (!member) {
+    await interaction.reply({
+      content: "Member information is missing. Please rejoin the server.",
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
   }
 
-  async execute(interaction: ButtonInteraction) {
-    if (!interaction.isButton() || interaction.guildId !== config.GUILD_ID) return;
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-    // I have no idea if bots can click buttons or not.. but this is here incase
-    if (interaction.user.bot) return;
+  // The whitelist database is the source of truth for membership; roles
+  // can drift (manual changes, partial wipes).
+  const alreadyMember = await findDiscordAccount(member.id).catch((e) => {
+    logger.error("App hub: whitelist lookup failed:", e);
+    return undefined;
+  });
+  if (alreadyMember) {
+    await interaction.editReply(componentMessage(
+      successContainer("## <:Crab:1397355651822256299> You're already in!\nYou're already a member of CrabCraft, so there's no need to apply again. Enjoy your stay!"),
+    ));
+    return;
+  }
 
-    // Application Hub: open (or point to) the member's application channel.
-    if (interaction.customId === "app_hub_open") {
-      const member = interaction.member as GuildMember | null;
-      if (!member) {
-        await interaction.reply({
-          content: "Member information is missing. Please rejoin the server.",
-          flags: MessageFlags.Ephemeral,
-        });
-        return;
-      }
+  // If they already have a live application channel, point them to it.
+  const existing = await appDb
+    .getApplicationChannelByApplicant(member.id)
+    .catch(() => null);
+  if (existing) {
+    const existingChannel = await interaction.guild?.channels
+      .fetch(existing.channel_id)
+      .catch(() => null);
+    if (existingChannel) {
+      await interaction.editReply(componentMessage(
+        primaryContainer(`You already have an open application channel: <#${existing.channel_id}>`),
+      ));
+      return;
+    }
+  }
 
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const channel = await createApplicationChannelFor(member);
+  if (!channel) {
+    await interaction.editReply(componentError("Sorry, I couldn't open an application channel. Please contact a moderator."));
+    return;
+  }
 
-      // The whitelist database is the source of truth for membership; roles
-      // can drift (manual changes, partial wipes).
-      let alreadyMember = false;
-      try {
-        const rows = await mysql.query(
-          "SELECT uuid FROM discordsrv_accounts WHERE discord = ?",
-          [member.id],
-        );
-        alreadyMember = rows.length > 0;
-      } catch (e) {
-        logger.error("App hub: whitelist lookup failed:", e);
-      }
-      if (alreadyMember) {
-        await interaction.editReply({
-          components: [
-            successContainer(
-              "## <:Crab:1397355651822256299> You're already in!\nYou're already a member of CrabCraft, so there's no need to apply again. Enjoy your stay!",
-            ),
-          ],
-          flags: MessageFlags.IsComponentsV2,
-        });
-        return;
-      }
+  await interaction.editReply(componentMessage(primaryContainer(`Your application channel is ready: <#${channel.id}>`)));
+}
 
-      // If they already have a live application channel, point them to it.
-      const existing = await appDb
-        .getApplicationChannelByApplicant(member.id)
-        .catch(() => null);
-      if (existing) {
-        const existingChannel = await interaction.guild?.channels
-          .fetch(existing.channel_id)
-          .catch(() => null);
-        if (existingChannel) {
-          await interaction.editReply({
-            components: [
-              primaryContainer(
-                `You already have an open application channel: <#${existing.channel_id}>`,
-              ),
-            ],
-            flags: MessageFlags.IsComponentsV2,
-          });
-          return;
-        }
-      }
+async function apply(interaction: ButtonInteraction) {
+  const hasPending = await appDb.hasPendingApplication(interaction.user.id);
+  if (hasPending) {
+    await interaction.reply(privateError(
+      "You've already submitted an application. Please wait for it to be reviewed, or use the **Edit Application** button to make changes.",
+    ));
+    return;
+  }
 
-      const channel = await createApplicationChannelFor(member);
-      if (!channel) {
-        await interaction.editReply({
-          components: [
-            errorContainer(
-              "Sorry, I couldn't open an application channel. Please contact a moderator.",
-            ),
-          ],
-          flags: MessageFlags.IsComponentsV2,
-        });
-        return;
-      }
+  const currentSeason = await appDb.getCurrentSeason().catch(() => null);
+  if (!currentSeason) {
+    await interaction.reply(privateError("Applications are closed until a season is active."));
+    return;
+  }
+  const applicationModal = buildApplicationModal(
+    `application:${currentSeason.id}`,
+    `${currentSeason.name} Application`.slice(0, 45),
+  );
 
-      await interaction.editReply({
-        components: [
-          primaryContainer(`Your application channel is ready: <#${channel.id}>`),
-        ],
-        flags: MessageFlags.IsComponentsV2,
-      });
+  await interaction.showModal(applicationModal);
+}
+
+async function claimRole(interaction: ButtonInteraction, isRoleClaim: boolean) {
+  if (!interaction.inCachedGuild()) {
+    await interaction.reply(privateError("**Error!** This button can only be used in a server."));
+    return;
+  }
+
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const { member, guild } = interaction;
+
+  if (isRoleClaim) {
+    const [roleId, postedSeason] = interaction.customId.slice(CLAIM_ROLE_PREFIX.length).split(":");
+    const claim = roleId ? await getClaimableRole(guild, roleId) : null;
+    if (!claim || (postedSeason && postedSeason !== claim.seasonId)) {
+      await interaction.editReply("This role is no longer available to claim.");
+      return;
+    }
+    const { role } = claim;
+    if (member.roles.cache.has(role.id)) {
+      await interaction.editReply("You already have this role.");
       return;
     }
 
-    if (interaction.customId == "apply") {
-      // Only the channel's applicant can use the apply button
-      const appRecord = await appDb
-        .getApplicationChannelByChannelId(interaction.channelId ?? "")
-        .catch(() => null);
-      if (!appRecord || appRecord.applicant_id !== interaction.user.id) {
-        await interaction.reply({
-          components: [errorContainer("This button is not for you.")],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      const hasPending = await appDb.hasPendingApplication(interaction.user.id);
-      if (hasPending) {
-        await interaction.reply({
-          components: [errorContainer("You've already submitted an application. Please wait for it to be reviewed, or use the **Edit Application** button to make changes.")],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      const currentSeason = await appDb.getCurrentSeason().catch(() => null);
-      if (!currentSeason) {
-        await interaction.reply({
-          components: [errorContainer("Applications are closed until a season is active.")],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-      const applicationModal = buildApplicationModal(
-        `application:${currentSeason.id}`,
-        `${currentSeason.name} Application`.slice(0, 45),
-      );
-
-      await interaction.showModal(applicationModal);
-    }
-
-    const isRoleClaim = interaction.customId.startsWith(CLAIM_ROLE_PREFIX);
-    if (isRoleClaim || interaction.customId === SEASON_PLAY_BUTTON_ID ||
-        interaction.customId.startsWith(`${SEASON_PLAY_BUTTON_ID}:`)) {
-      if (!interaction.inCachedGuild()) {
-        await interaction.reply({
-          components: [
-            errorContainer("**Error!** This button can only be used in a server."),
-          ],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-      const { member, guild } = interaction;
-
-      let claimSeasonId: string | null = null;
-      let claimedRoleId: string | null = null;
-      if (isRoleClaim) {
-        const [roleId, postedSeason] = interaction.customId.slice(CLAIM_ROLE_PREFIX.length).split(":");
-        const claim = roleId ? await getClaimableRole(guild, roleId) : null;
-        if (!claim || (postedSeason && postedSeason !== claim.seasonId)) {
-          await interaction.editReply("This role is no longer available to claim.");
-          return;
-        }
-        const { role } = claim;
-        if (member.roles.cache.has(role.id)) {
-          await interaction.editReply("You already have this role.");
-          return;
-        }
-
-        // The current season role uses the same whitelist checks as the season panel.
-        if (claim.seasonId === null) {
-          try {
-            await member.roles.add(role, "Claimed via /claimrole");
-          } catch (error) {
-            logger.error(`Failed to grant claimed role ${roleId}:`, error);
-            await interaction.editReply("I couldn't assign this role. Please contact a moderator.");
-            return;
-          }
-          await interaction.editReply(`You now have the ${role} role.`);
-          return;
-        }
-        claimSeasonId = claim.seasonId;
-        claimedRoleId = role.id;
-      }
-
-      // Whitelisted = linked in the DiscordSRV database AND in our own
-      // players table.
-      let srvLinked = false;
+    // The current season role uses the same whitelist checks as the season panel.
+    if (claim.seasonId === null) {
       try {
-        const rows = await mysql.query(
-          "SELECT uuid FROM discordsrv_accounts WHERE discord = ?",
-          [interaction.user.id],
-        );
-        srvLinked = rows.length > 0;
-      } catch (e) {
-        logger.error("Season access: DiscordSRV lookup failed:", e);
-      }
-
-      const link = srvLinked
-        ? await appDb.getPlayerLink(interaction.user.id).catch((e) => {
-            logger.error("Season access: player link lookup failed:", e);
-            return null;
-          })
-        : null;
-
-      if (!srvLinked || !link?.minecraft_uuid) {
-        await interaction.editReply({
-          components: [
-            errorContainer(
-              "There was an issue locating your Minecraft account. Please open a ticket.",
-            ),
-            buildOpenTicketButton(),
-          ],
-          flags: MessageFlags.IsComponentsV2,
-        });
-        return;
-      }
-
-      const season = await getSeasonAccess(interaction.guild);
-      if (!season) {
-        await interaction.editReply({
-          components: [
-            errorContainer(
-              "**Error!** Season access isn't set up yet. Please try again later.",
-            ),
-          ],
-          flags: MessageFlags.IsComponentsV2,
-        });
-        return;
-      }
-      const matchesSeason = isRoleClaim
-        ? claimSeasonId === season.id && claimedRoleId === season.roleId
-        : interaction.customId === `${SEASON_PLAY_BUTTON_ID}:${season.id}`;
-      if (!matchesSeason) {
-        await interaction.editReply({
-          components: [errorContainer(`This panel has expired. Please use the ${season.name} access panel.`)],
-          flags: MessageFlags.IsComponentsV2,
-        });
-        return;
-      }
-
-      try {
-        await member.roles.add(season.roleId);
-      } catch (e) {
-        logger.error("Season access: failed to add season role:", e);
-        await interaction.editReply({
-          components: [
-            errorContainer(
-              "**Error!** Something went wrong while granting access. Please try again.",
-            ),
-          ],
-          flags: MessageFlags.IsComponentsV2,
-        });
-        return;
-      }
-
-      const seasonName = season.name;
-      await interaction.editReply({
-        components: [
-          successContainerWithThumbnail(
-            link.minecraft_username
-              ? `## You're in!\n\`${link.minecraft_username}\` is confirmed for ${seasonName}.`
-              : `## You're in!\nYou're confirmed for ${seasonName}.`,
-            `https://render.crafty.gg/3d/bust/${link.minecraft_uuid}`,
-          ),
-        ],
-        flags: MessageFlags.IsComponentsV2,
-      });
-      return;
-    }
-
-    if (interaction.customId === "retry-username") {
-      const retryModal = new ModalBuilder()
-        .setCustomId("retry-application")
-        .setTitle("Retry Minecraft Username");
-
-      const minecraftUsername = new TextInputBuilder()
-        .setCustomId("minecraft-username")
-        .setLabel("Minecraft Username")
-        .setPlaceholder("Steve")
-        .setRequired(true)
-        .setStyle(TextInputStyle.Short);
-
-      retryModal.addComponents(
-        new ActionRowBuilder<TextInputBuilder>().addComponents(minecraftUsername),
-      );
-
-      await interaction.showModal(retryModal);
-    }
-
-    const [action, detail, reviewSeason] = interaction.customId.split(":");
-    const review = action === "app_accept" || action === "app_deny";
-    let seasonId = review ? reviewSeason : detail;
-    if (!seasonId && (review || action === "agree" || action === "disagree" || action === "edit_app")) {
-      const original = await appDb.getLegacyApplicationSeason(interaction.channelId, interaction.message.createdTimestamp);
-      if (!original) {
-        await interaction.reply({
-          components: [errorContainer("This application has expired."), ...(review ? [] : [buildApplyButton()])],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-      seasonId = original;
-    }
-    if (action === "agree" || action === "disagree") {
-      const record = await appDb
-        .getApplicationChannelByChannelId(interaction.channelId ?? "")
-        .catch(() => null);
-      if (!record || record.applicant_id !== interaction.user.id) {
-        await interaction.reply({
-          components: [errorContainer("This button is not for you.")],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      const agreed = action === "agree";
-      if (!(await appDb.setPolicyAgreed(interaction.user.id, agreed, seasonId))) {
-        await interaction.reply({
-          components: [errorContainer("This application is no longer pending for the current season."), buildApplyButton()],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      await interaction.update({
-        components: [
-          coloredContainer(
-            `You have **${agreed ? "agreed" : "disagreed"}** to **CrabCraft's Griefing & Stealing Policy**`,
-            agreed ? "Green" : "Red",
-          ),
-        ],
-        flags: MessageFlags.IsComponentsV2,
-      });
-
-      return;
-    }
-
-    // The message records the username and season the moderator reviewed.
-    if (action === "app_accept") {
-      if (!(await isModerator(interaction))) {
-        await interaction.reply({
-          content: "Only moderators can do this.",
-          flags: MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      // Acknowledge up-front: the work below (Mojang lookup, MariaDB, role add)
-      // can exceed the 3s window, and we post no visible reply on success.
-      await interaction.deferUpdate();
-
-      const logChannel = await interaction.guild?.channels
-        .fetch(config.LOG_CHANNEL_ID).catch(() => null) as TextChannel | null;
-
-      // Extract MC username from customId (V2) or fallback to embed fields (legacy)
-      const minecraftUsername = detail ?? interaction.message.embeds[0]?.fields.find(
-            (field) => field.name === "Minecraft Username",
-          )?.value;
-
-      if (!minecraftUsername) {
-        await interaction.followUp({
-          components: [
-            errorContainer(
-              "**Error!** Could not find the Minecraft username from the application.",
-            ),
-          ],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      const appChannel = interaction.channel as TextChannel;
-      const appRecord = await appDb
-        .getApplicationChannelByChannelId(interaction.channelId ?? "")
-        .catch(() => null);
-      const applicantId = appRecord?.applicant_id;
-
-      if (!applicantId) {
-        await interaction.followUp({
-          components: [
-            errorContainer(
-              "**Error!** Could not determine the applicant from the channel.",
-            ),
-          ],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      const applicant = await interaction.guild?.members
-        .fetch(applicantId)
-        .catch(() => null);
-
-      if (!applicant) {
-        await interaction.followUp({
-          components: [
-            errorContainer(
-              "**Error!** The applicant is no longer in the server.",
-            ),
-          ],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      const application = await appDb.getPendingApplication(applicantId, seasonId);
-      if (!application || application.minecraft_username !== minecraftUsername) {
-        await interaction.followUp({
-          components: [errorContainer("This application is no longer pending for the current season.")],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-      if (!application.policy_agreed) {
-        await interaction.followUp({
-          components: [
-            errorContainer(
-              "**Error!** The applicant hasn't agreed to the policy yet.",
-            ),
-          ],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      const resolved = await resolveUsername(minecraftUsername);
-      if (!resolved) {
-        await interaction.followUp({
-          components: [
-            errorContainer(
-              "**Error!** Failed to look up the Minecraft account. Please try again later.",
-            ),
-          ],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      const UUID = resolved.uuid;
-      const season = await getSeasonAccess(applicant.guild);
-      if (!season || application.season !== season.id) {
-        await interaction.followUp({
-          components: [errorContainer(season ? "This application belongs to a previous season." : SEASON_SETUP_ERROR)],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      // Atomic guard against a double-accept race (two mods clicking at the
-      // same time): only the click that actually flips the application from
-      // pending → accepted proceeds; the loser bails out here.
-      const won = await appDb
-        .acceptApplication(applicant.id, interaction.user.id, season.id, minecraftUsername)
-        .catch(() => false);
-      if (!won) {
-        await interaction.followUp({
-          components: [
-            errorContainer("This application has already been processed."),
-          ],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      try {
-        await mysql.query(
-          "INSERT INTO discordsrv_accounts (uuid, discord) VALUES (?, ?)",
-          [UUID, applicantId],
-        );
+        await member.roles.add(role, "Claimed via /claimrole");
       } catch (error) {
-        logger.error("Failed to insert whitelist record:", error);
-        // Undo the accept-time status flip so a moderator can retry.
-        await appDb.revertApplicationToPending(application.id).catch(() => null);
-        await interaction.followUp({
-          components: [
-            errorContainer(
-              "**Error!** Failed to add the user to the whitelist database. Please try again.",
-            ),
-          ],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
+        logger.error(`Failed to grant claimed role ${roleId}:`, error);
+        await interaction.editReply("I couldn't assign this role. Please contact a moderator.");
         return;
       }
-
-      if (logChannel) {
-        await logChannel.send({
-          content: logAccept(applicant.id, minecraftUsername, `${interaction.member}`),
-          allowedMentions: { parse: [] },
-        }).catch((e: unknown) => logger.error("Failed to send accept log:", e));
-      }
-
-      try {
-        await applicant.roles.add(season.roleId);
-      } catch (e) {
-        logger.error("Failed to add current season role:", e);
-        await interaction.followUp({
-          components: [errorContainer(`Whitelisted, but the ${season.name} role could not be granted. Check the bot's role permissions.`)],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        }).catch(() => null);
-      }
-
-      // Claim the MC link in `players` now (not at submit), detaching
-      // it from any prior owner. upsertUser handles the unique
-      // constraint on players.minecraft_uuid in a transaction.
-      try {
-        await appDb.upsertUser({
-          discordId: applicant.id,
-          discordUsername: applicant.user.username,
-          minecraftUsername: minecraftUsername,
-          minecraftUuid: UUID,
-        });
-      } catch (e) {
-        logger.error("Failed to upsert player on accept:", e);
-      }
-
-      // (application status was already flipped above as the race guard)
-
-      try {
-        await appChannel.send({
-          content: applicationAcceptedMessage(applicant.id),
-        });
-      } catch (e) {
-        logger.error("Failed to send acceptance message:", e);
-      }
-
-      if (logChannel) {
-        await saveTranscriptToLog(appChannel, logChannel);
-      }
-
-      // Schedule deletion: the periodic + startup cleanup scans remove the
-      // channel once this passes (restart-safe).
-      const acceptDeleteAt = Math.floor((Date.now() + CHANNEL_DELETE_DELAY_MS) / 1000);
-      await appDb
-        .setApplicationChannelDeleteAfter(appChannel.id, acceptDeleteAt)
-        .catch(() => null);
-
-      try {
-        const disabledRows = interaction.message.components
-          .filter((row): row is (typeof interaction.message.components[number] & { type: ComponentType.ActionRow; components: any[] }) => row.type === ComponentType.ActionRow)
-          .map((row) =>
-            new ActionRowBuilder<ButtonBuilder>().addComponents(
-              row.components.map((btn: any) => ButtonBuilder.from(btn.toJSON()).setDisabled(true)),
-            ),
-          );
-        const otherComponents = interaction.message.components.filter(
-          (row) => row.type !== ComponentType.ActionRow,
-        );
-        await interaction.message.edit({
-          components: [...otherComponents, ...disabledRows],
-          flags: MessageFlags.IsComponentsV2,
-        });
-      } catch (e) {
-        logger.error("Failed to disable accept/deny buttons:", e);
-      }
-      // No success reply — disabling the buttons + the acceptance message in
-      // the channel is the confirmation. The interaction was acked via
-      // deferUpdate above.
-    }
-
-    if (action === "app_deny") {
-      if (!(await isModerator(interaction))) {
-        await interaction.reply({
-          content: "Only moderators can do this.",
-          flags: MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      await interaction.showModal(buildDenyModal(seasonId));
-    }
-
-    // ── Tickets ──────────────────────────────────────────────────
-
-    // Open: show intake modal for the chosen category
-    if (interaction.customId.startsWith("ticket_open:")) {
-      const category = interaction.customId.split(":")[1];
-      const meta = getCategoryMeta(category);
-      if (!meta) {
-        await interaction.reply({
-          components: [errorContainer("Unknown ticket category.")],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      await beginTicketOpen(interaction, meta);
+      await interaction.editReply(`You now have the ${role} role.`);
       return;
     }
+    return grantSeasonRole(interaction, { roleId: role.id, seasonId: claim.seasonId });
+  }
+  return grantSeasonRole(interaction);
+}
 
-    // Appeal infraction navigation: update only the infraction panel in-place.
-    if (interaction.customId.startsWith(`${TICKET_INFRACTION_BUTTON_PREFIX}:`)) {
-      const [, ticketIdRaw, pageRaw] = interaction.customId.split(":");
-      const ticketId = Number(ticketIdRaw);
-      const page = Number(pageRaw);
-      if (!Number.isFinite(ticketId) || !Number.isFinite(page)) return;
+async function grantSeasonRole(
+  interaction: ButtonInteraction<"cached">,
+  claim?: { roleId: string; seasonId: string },
+) {
+  const { member } = interaction;
+  // Whitelisted = linked in the DiscordSRV database AND in our own
+  // players table.
+  const srvLinked = await findDiscordAccount(interaction.user.id).catch((e) => {
+    logger.error("Season access: DiscordSRV lookup failed:", e);
+    return undefined;
+  });
 
-      await interaction.deferUpdate();
+  const link = srvLinked
+    ? await appDb.getPlayerLink(interaction.user.id).catch((e) => {
+        logger.error("Season access: player link lookup failed:", e);
+        return null;
+      })
+    : null;
 
-      const ticket = await appDb.getTicketById(ticketId);
-      if (!ticket) {
-        await interaction.followUp({
-          components: [errorContainer("Ticket not found.")],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-      if (ticket.channel_id !== interaction.channelId) {
-        await interaction.followUp({
-          components: [errorContainer("This button is not for this channel.")],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
+  if (!srvLinked || !link?.minecraft_uuid) {
+    await interaction.editReply({
+      components: [
+        errorContainer(
+          "There was an issue locating your Minecraft account. Please open a ticket.",
+        ),
+        buildOpenTicketButton(),
+      ],
+      flags: MessageFlags.IsComponentsV2,
+    });
+    return;
+  }
 
-      const username =
-        intakeString(ticket.intake, "resolved_minecraft_username") ??
-        intakeString(ticket.intake, "mc_username");
-      const uuid = intakeString(ticket.intake, "resolved_minecraft_uuid");
-      if (!username || !uuid) {
-        await interaction.followUp({
-          components: [errorContainer("Infraction history is unavailable for this ticket.")],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
+  const season = await getSeasonAccess(interaction.guild);
+  if (!season) {
+    await interaction.editReply(componentError("**Error!** Season access isn't set up yet. Please try again later."));
+    return;
+  }
+  const matchesSeason = claim
+    ? claim.seasonId === season.id && claim.roleId === season.roleId
+    : interaction.customId === `${SEASON_PLAY_BUTTON_ID}:${season.id}`;
+  if (!matchesSeason) {
+    await interaction.editReply(componentError(`This panel has expired. Please use the ${season.name} access panel.`));
+    return;
+  }
 
-      const infractionInfo = await fetchPlayerInfractions(username, uuid, 25);
-      const infractionMessage = buildInfractionEmbedMessage(
-        ticket.id,
-        infractionInfo,
-        page,
-      );
-      if (!infractionMessage) {
-        await interaction.followUp({
-          components: [errorContainer("Could not update the infraction panel.")],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
+  try {
+    await member.roles.add(season.roleId);
+  } catch (e) {
+    logger.error("Season access: failed to add season role:", e);
+    await interaction.editReply(componentError("**Error!** Something went wrong while granting access. Please try again."));
+    return;
+  }
 
-      // The nav buttons live on the infraction embed message itself, so the
-      // deferred update edits exactly that message in place.
-      await interaction.editReply({
-        embeds: infractionMessage.embeds,
-        components: infractionMessage.components,
+  const seasonName = season.name;
+  await interaction.editReply({
+    components: [
+      successContainerWithThumbnail(
+        link.minecraft_username
+          ? `## You're in!\n\`${link.minecraft_username}\` is confirmed for ${seasonName}.`
+          : `## You're in!\nYou're confirmed for ${seasonName}.`,
+        `https://render.crafty.gg/3d/bust/${link.minecraft_uuid}`,
+      ),
+    ],
+    flags: MessageFlags.IsComponentsV2,
+  });
+}
+
+async function retryUsername(interaction: ButtonInteraction) {
+  const retryModal = new ModalBuilder()
+    .setCustomId("retry-application")
+    .setTitle("Retry Minecraft Username");
+
+  const minecraftUsername = new TextInputBuilder()
+    .setCustomId("minecraft-username")
+    .setLabel("Minecraft Username")
+    .setPlaceholder("Steve")
+    .setRequired(true)
+    .setStyle(TextInputStyle.Short);
+
+  retryModal.addComponents(
+    new ActionRowBuilder<TextInputBuilder>().addComponents(minecraftUsername),
+  );
+
+  await interaction.showModal(retryModal);
+}
+
+async function policy(interaction: ButtonInteraction, action: "agree" | "disagree", seasonId: string) {
+  const agreed = action === "agree";
+  if (!(await appDb.setPolicyAgreed(interaction.user.id, agreed, seasonId))) {
+    await interaction.reply({
+      components: [errorContainer("This application is no longer pending for the current season."), buildApplyButton()],
+      flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  await interaction.update({
+    components: [
+      coloredContainer(
+        `You have **${agreed ? "agreed" : "disagreed"}** to **CrabCraft's Griefing & Stealing Policy**`,
+        agreed ? "Green" : "Red",
+      ),
+    ],
+    flags: MessageFlags.IsComponentsV2,
+  });
+}
+
+async function editApplication(interaction: ButtonInteraction, seasonId: string) {
+  const application = await appDb.getPendingApplication(interaction.user.id, seasonId);
+  if (!application?.season) {
+    await interaction.reply({
+      components: [errorContainer("This application can no longer be edited."), buildApplyButton()],
+      flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  const editModal = buildApplicationModal(
+    `edit-application:${application.season}`,
+    "Edit Application",
+    {
+      minecraftUsername: application.minecraft_username,
+      age: application.age?.toString() ?? (application.age_met ? "17" : ""),
+      joinReason: application.join_reason ?? "",
+      aboutYou: application.about_you ?? "",
+      referralSource: application.referral_source ?? "",
+    },
+  );
+
+  await interaction.showModal(editModal);
+}
+
+async function acceptApplication(interaction: ButtonInteraction, detail: string, seasonId: string) {
+  // Acknowledge up-front: the work below (Mojang lookup, MariaDB, role add)
+  // can exceed the 3s window, and we post no visible reply on success.
+  await interaction.deferUpdate();
+
+  const logChannel = await interaction.guild?.channels
+    .fetch(config.LOG_CHANNEL_ID).catch(() => null) as TextChannel | null;
+
+  // Extract MC username from customId (V2) or fallback to embed fields (legacy)
+  const minecraftUsername = detail ?? interaction.message.embeds[0]?.fields.find(
+        (field) => field.name === "Minecraft Username",
+      )?.value;
+
+  if (!minecraftUsername) {
+    await interaction.followUp(privateError("**Error!** Could not find the Minecraft username from the application."));
+    return;
+  }
+
+  const appChannel = interaction.channel as TextChannel;
+  const appRecord = await appDb
+    .getApplicationChannelByChannelId(interaction.channelId ?? "")
+    .catch(() => null);
+  const applicantId = appRecord?.applicant_id;
+
+  if (!applicantId) {
+    await interaction.followUp(privateError("**Error!** Could not determine the applicant from the channel."));
+    return;
+  }
+
+  const applicant = await interaction.guild?.members
+    .fetch(applicantId)
+    .catch(() => null);
+
+  if (!applicant) {
+    await interaction.followUp(privateError("**Error!** The applicant is no longer in the server."));
+    return;
+  }
+
+  const application = await appDb.getPendingApplication(applicantId, seasonId);
+  if (!application || application.minecraft_username !== minecraftUsername) {
+    await interaction.followUp(privateError("This application is no longer pending for the current season."));
+    return;
+  }
+  if (!application.policy_agreed) {
+    await interaction.followUp(privateError("**Error!** The applicant hasn't agreed to the policy yet."));
+    return;
+  }
+
+  const resolved = await resolveUsername(minecraftUsername);
+  if (!resolved) {
+    await interaction.followUp(privateError("**Error!** Failed to look up the Minecraft account. Please try again later."));
+    return;
+  }
+
+  const UUID = resolved.uuid;
+  const season = await getSeasonAccess(applicant.guild);
+  if (!season || application.season !== season.id) {
+    await interaction.followUp(privateError(season ? "This application belongs to a previous season." : SEASON_SETUP_ERROR));
+    return;
+  }
+
+  // Atomic guard against a double-accept race (two mods clicking at the
+  // same time): only the click that actually flips the application from
+  // pending → accepted proceeds; the loser bails out here.
+  const won = await appDb
+    .acceptApplication(applicant.id, interaction.user.id, season.id, minecraftUsername)
+    .catch(() => false);
+  if (!won) {
+    await interaction.followUp(privateError("This application has already been processed."));
+    return;
+  }
+
+  try {
+    await mysql.query(
+      "INSERT INTO discordsrv_accounts (uuid, discord) VALUES (?, ?)",
+      [UUID, applicantId],
+    );
+  } catch (error) {
+    logger.error("Failed to insert whitelist record:", error);
+    // Undo the accept-time status flip so a moderator can retry.
+    await appDb.revertApplicationToPending(application.id).catch(() => null);
+    await interaction.followUp(privateError("**Error!** Failed to add the user to the whitelist database. Please try again."));
+    return;
+  }
+
+  await finishAcceptance(interaction, appChannel, logChannel, applicant, minecraftUsername, UUID, season);
+}
+
+async function finishAcceptance(
+  interaction: ButtonInteraction,
+  appChannel: TextChannel,
+  logChannel: TextChannel | null | undefined,
+  applicant: GuildMember,
+  minecraftUsername: string,
+  UUID: string,
+  season: NonNullable<Awaited<ReturnType<typeof getSeasonAccess>>>,
+) {
+  if (logChannel) {
+    await logChannel.send({
+      content: logAccept(applicant.id, minecraftUsername, `${interaction.member}`),
+      allowedMentions: { parse: [] },
+    }).catch((e: unknown) => logger.error("Failed to send accept log:", e));
+  }
+
+  try {
+    await applicant.roles.add(season.roleId);
+  } catch (e) {
+    logger.error("Failed to add current season role:", e);
+    await interaction.followUp(privateError(
+      `Whitelisted, but the ${season.name} role could not be granted. Check the bot's role permissions.`,
+    )).catch(() => null);
+  }
+
+  // Claim the MC link in `players` now (not at submit), detaching
+  // it from any prior owner. upsertUser handles the unique
+  // constraint on players.minecraft_uuid in a transaction.
+  try {
+    await appDb.upsertUser({
+      discordId: applicant.id,
+      discordUsername: applicant.user.username,
+      minecraftUsername: minecraftUsername,
+      minecraftUuid: UUID,
+    });
+  } catch (e) {
+    logger.error("Failed to upsert player on accept:", e);
+  }
+
+  try {
+    await appChannel.send({
+      content: applicationAcceptedMessage(applicant.id),
+    });
+  } catch (e) {
+    logger.error("Failed to send acceptance message:", e);
+  }
+
+  if (logChannel) {
+    await saveTranscriptToLog(appChannel, logChannel);
+  }
+
+  // Schedule deletion: the periodic + startup cleanup scans remove the
+  // channel once this passes (restart-safe).
+  const acceptDeleteAt = Math.floor((Date.now() + CHANNEL_DELETE_DELAY_MS) / 1000);
+  await appDb
+    .setApplicationChannelDeleteAfter(appChannel.id, acceptDeleteAt)
+    .catch(() => null);
+
+  await disableApplicationButtons(interaction.message);
+}
+
+async function openTicket(interaction: ButtonInteraction) {
+  const category = interaction.customId.split(":")[1];
+  const meta = getCategoryMeta(category);
+  if (!meta) {
+    await interaction.reply(privateError("Unknown ticket category."));
+    return;
+  }
+
+  await beginTicketOpen(interaction, meta);
+}
+
+async function showInfraction(interaction: ButtonInteraction) {
+  const [, ticketIdRaw, pageRaw] = interaction.customId.split(":");
+  const ticketId = Number(ticketIdRaw);
+  const page = Number(pageRaw);
+  if (!Number.isFinite(ticketId) || !Number.isFinite(page)) return;
+
+  await interaction.deferUpdate();
+
+  const ticket = await appDb.getTicketById(ticketId);
+  if (!ticket) {
+    await interaction.followUp(privateError("Ticket not found."));
+    return;
+  }
+  if (ticket.channel_id !== interaction.channelId) {
+    await interaction.followUp(privateError("This button is not for this channel."));
+    return;
+  }
+
+  const username =
+    intakeString(ticket.intake, "resolved_minecraft_username") ??
+    intakeString(ticket.intake, "mc_username");
+  const uuid = intakeString(ticket.intake, "resolved_minecraft_uuid");
+  if (!username || !uuid) {
+    await interaction.followUp(privateError("Infraction history is unavailable for this ticket."));
+    return;
+  }
+
+  const infractionInfo = await fetchPlayerInfractions(username, uuid, 25);
+  const infractionMessage = buildInfractionEmbedMessage(
+    ticket.id,
+    infractionInfo,
+    page,
+  );
+  if (!infractionMessage) {
+    await interaction.followUp(privateError("Could not update the infraction panel."));
+    return;
+  }
+
+  // The nav buttons live on the infraction embed message itself, so the
+  // deferred update edits exactly that message in place.
+  await interaction.editReply({
+    embeds: infractionMessage.embeds,
+    components: infractionMessage.components,
+  });
+}
+
+async function applicationAction(interaction: ButtonInteraction) {
+  const [action, detail, reviewSeason] = interaction.customId.split(":");
+  const review = action === "app_accept" || action === "app_deny";
+  if (!review && !["agree", "disagree", "edit_app"].includes(action) && interaction.customId !== "apply") return;
+  let seasonId = review ? reviewSeason : detail;
+  if (!seasonId && action !== "apply") {
+    const original = await appDb.getLegacyApplicationSeason(interaction.channelId, interaction.message.createdTimestamp);
+    if (!original) {
+      await interaction.reply({
+        components: [errorContainer("This application has expired."), ...(review ? [] : [buildApplyButton()])],
+        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
       });
       return;
     }
+    seasonId = original;
+  }
 
-    // Close: end the ticket immediately, save transcript, schedule deletion
-    if (interaction.customId.startsWith("ticket_close:")) {
-      const ticketId = Number(interaction.customId.split(":")[1]);
-      if (!Number.isFinite(ticketId)) return;
-
-      await interaction.deferUpdate();
-      await withTicketLifecycleLock(ticketId, () =>
-        handleTicketClose(interaction, ticketId),
-      );
+  if (review) {
+    if (!await isModerator(interaction)) {
+      await interaction.reply({ content: "Only moderators can do this.", flags: MessageFlags.Ephemeral });
       return;
     }
+    if (action === "app_accept") return acceptApplication(interaction, detail, seasonId);
+    await interaction.showModal(buildDenyModal(seasonId));
+    return;
+  }
 
-    // Reopen: mods only. Restores opener access, cancels the delete schedule.
-    if (interaction.customId.startsWith("ticket_reopen:")) {
-      const ticketId = Number(interaction.customId.split(":")[1]);
-      if (!Number.isFinite(ticketId)) return;
+  const record = await appDb.getApplicationChannelByChannelId(interaction.channelId ?? "").catch(() => null);
+  if (record?.applicant_id !== interaction.user.id) {
+    await interaction.reply(privateError("This button is not for you."));
+    return;
+  }
+  if (action === "agree" || action === "disagree") return policy(interaction, action, seasonId);
+  if (action === "edit_app") return editApplication(interaction, seasonId);
+  return apply(interaction);
+}
 
-      if (!(await isModerator(interaction))) {
-        await interaction.reply({
-          components: [errorContainer("**Missing permissions:** only staff can reopen tickets.")],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      await interaction.deferUpdate();
-      await withTicketLifecycleLock(ticketId, () =>
-        handleTicketReopen(interaction, ticketId),
-      );
-      return;
+export default class ButtonInteractionEvent {
+  async execute(interaction: Interaction) {
+    if (!interaction.isButton() || interaction.guildId !== config.GUILD_ID || interaction.user.bot) return;
+    const { customId } = interaction;
+    if (customId === "app_hub_open") return openApplicationHub(interaction);
+    if (customId === "retry-username") return retryUsername(interaction);
+    if (customId.startsWith(CLAIM_ROLE_PREFIX)) return claimRole(interaction, true);
+    const [action, detail] = customId.split(":");
+    if (action === SEASON_PLAY_BUTTON_ID) return claimRole(interaction, false);
+    if (customId.startsWith("ticket_open:")) return openTicket(interaction);
+    if (customId.startsWith(`${TICKET_INFRACTION_BUTTON_PREFIX}:`)) return showInfraction(interaction);
+    if (action === "ticket_close" || action === "ticket_reopen" || action === "ticket_delete") {
+      return changeTicket(interaction, action, Number(detail));
     }
-
-    // Delete: mods only. Saves the transcript, then removes the channel + row.
-    if (interaction.customId.startsWith("ticket_delete:")) {
-      const ticketId = Number(interaction.customId.split(":")[1]);
-      if (!Number.isFinite(ticketId)) return;
-
-      if (!(await isModerator(interaction))) {
-        await interaction.reply({
-          components: [errorContainer("**Missing permissions:** only staff can delete tickets.")],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-      await interaction.editReply({
-        components: [primaryContainer("Deleting ticket… Saving the transcript before removing the channel.")],
-        flags: MessageFlags.IsComponentsV2,
-      });
-      await withTicketLifecycleLock(ticketId, () =>
-        handleTicketDelete(interaction, ticketId),
-      );
-      return;
-    }
-
-    // Edit application button (lives on the application-submitted message)
-    if (action === "edit_app") {
-      const editRecord = await appDb
-        .getApplicationChannelByChannelId(interaction.channelId ?? "")
-        .catch(() => null);
-      if (!editRecord || editRecord.applicant_id !== interaction.user.id) {
-        await interaction.reply({
-          components: [errorContainer("This button is not for you.")],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      const application = await appDb.getPendingApplication(interaction.user.id, seasonId);
-      if (!application?.season) {
-        await interaction.reply({
-          components: [errorContainer("This application can no longer be edited."), buildApplyButton()],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      const editModal = buildApplicationModal(
-        `edit-application:${application.season}`,
-        "Edit Application",
-        {
-          minecraftUsername: application.minecraft_username,
-          age: application.age?.toString() ?? (application.age_met ? "17" : ""),
-          joinReason: application.join_reason ?? "",
-          aboutYou: application.about_you ?? "",
-          referralSource: application.referral_source ?? "",
-        },
-      );
-
-      await interaction.showModal(editModal);
-    }
+    return applicationAction(interaction);
   }
 }

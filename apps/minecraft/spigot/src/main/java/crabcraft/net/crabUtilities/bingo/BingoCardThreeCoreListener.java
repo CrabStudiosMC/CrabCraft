@@ -30,29 +30,22 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** Event-driven detectors for the core Bingo #3 tasks. */
-public final class BingoCardThreeCoreListener implements BingoDetector {
+public final class BingoCardThreeCoreListener extends BingoDetector.Timed {
     private static final long MAX_PERSISTENT_ATTRIBUTION_MILLIS = 7L * 24 * 60 * 60 * 1_000;
 
-    private final JavaPlugin plugin;
-    private final BiPredicate<Player, BingoTask> tracking;
-    private final BiConsumer<Player, BingoTask> completion;
     private final NamespacedKey sulfurOwnerKey;
     private final NamespacedKey sulfurFedAtKey;
     private final NamespacedKey foxTotemOwnerKey;
     private final NamespacedKey foxTotemDroppedAtKey;
     private final NamespacedKey foxTotemPickedUpByKey;
-    private final Map<UUID, Long> playerGenerations = new HashMap<>();
     private final Map<UUID, Long> playerResetAtMillis = new HashMap<>();
-    private long detectorGeneration;
     private long clearedAtMillis;
 
     public BingoCardThreeCoreListener(
             JavaPlugin plugin,
             BiPredicate<Player, BingoTask> tracking,
             BiConsumer<Player, BingoTask> completion) {
-        this.plugin = plugin;
-        this.tracking = tracking;
-        this.completion = completion;
+        super(plugin, tracking, completion);
         this.sulfurOwnerKey = new NamespacedKey(plugin, "bingo_card3_sulfur_owner");
         this.sulfurFedAtKey = new NamespacedKey(plugin, "bingo_card3_sulfur_fed_at");
         this.foxTotemOwnerKey = new NamespacedKey(plugin, "bingo_card3_fox_totem_owner");
@@ -71,7 +64,7 @@ public final class BingoCardThreeCoreListener implements BingoDetector {
                 && tracking.test(player, BingoTask.SULFUR_CUBE_TNT_IGNITE)) {
             UUID playerId = player.getUniqueId();
             UUID cubeId = cube.getUniqueId();
-            AttemptToken token = tokenFor(playerId);
+            AttemptToken token = attemptToken(playerId);
             Bukkit.getScheduler().runTask(
                     plugin, () -> confirmSulfurCubeFed(playerId, cubeId, token));
             return;
@@ -84,7 +77,7 @@ public final class BingoCardThreeCoreListener implements BingoDetector {
                 && tracking.test(player, BingoTask.SULFUR_CUBE_TNT_IGNITE)) {
             UUID playerId = player.getUniqueId();
             UUID cubeId = cube.getUniqueId();
-            AttemptToken token = tokenFor(playerId);
+            AttemptToken token = attemptToken(playerId);
             Bukkit.getScheduler().runTask(
                     plugin, () -> confirmSulfurCubeIgnited(playerId, cubeId, token));
         }
@@ -195,7 +188,7 @@ public final class BingoCardThreeCoreListener implements BingoDetector {
         if (player == null || !tracking.test(player, BingoTask.FOX_USES_TOTEM)) return;
 
         UUID foxId = fox.getUniqueId();
-        AttemptToken token = tokenFor(marker.playerId());
+        AttemptToken token = attemptToken(marker.playerId());
         Bukkit.getScheduler().runTask(
                 plugin, () -> confirmFoxTotemPickup(marker, foxId, token));
     }
@@ -252,14 +245,13 @@ public final class BingoCardThreeCoreListener implements BingoDetector {
 
     @Override
     public void resetPlayer(UUID playerId) {
-        playerGenerations.merge(playerId, 1L, Long::sum);
+        super.resetPlayer(playerId);
         playerResetAtMillis.put(playerId, System.currentTimeMillis());
     }
 
     @Override
     public void clear() {
-        detectorGeneration++;
-        playerGenerations.clear();
+        super.clear();
         playerResetAtMillis.clear();
         clearedAtMillis = System.currentTimeMillis();
     }
@@ -300,17 +292,6 @@ public final class BingoCardThreeCoreListener implements BingoDetector {
                 && marker.timestamp() <= now
                 && now - marker.timestamp() <= MAX_PERSISTENT_ATTRIBUTION_MILLIS;
     }
-
-    private AttemptToken tokenFor(UUID playerId) {
-        return new AttemptToken(detectorGeneration, playerGenerations.getOrDefault(playerId, 0L));
-    }
-
-    private boolean isCurrent(UUID playerId, AttemptToken token) {
-        return token.detectorGeneration() == detectorGeneration
-                && token.playerGeneration() == playerGenerations.getOrDefault(playerId, 0L);
-    }
-
-    private record AttemptToken(long detectorGeneration, long playerGeneration) {}
 
     private record PersistentMarker(UUID playerId, long timestamp) {}
 }

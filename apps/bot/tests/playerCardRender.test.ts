@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { fromJsx } from "@takumi-rs/helpers/jsx";
 import { AttachmentBuilder } from "discord.js";
 import sharp from "sharp";
@@ -227,4 +227,16 @@ test("Takumi helpers converts a React-shaped intrinsic JSX tree", async () => {
     style: { display: "flex" },
     children: [{ type: "text", tagName: "span", text: "CrabCraft" }],
   });
+});
+
+test("player info reports an outage if both upstream requests fail", async () => {
+  const fixture = fixtures[1];
+  const requests = spyOn(globalThis, "fetch").mockRejectedValue(new Error("test outage"));
+  try {
+    const reply = await buildPlayerInfoReply(fixture.target, fixture.seasonId, fixture.seasonName, []);
+    expect(reply).toEqual({ error: "Could not reach the CrabCraft API. Try again in a bit." });
+    expect(requests).toHaveBeenCalledTimes(2);
+  } finally {
+    requests.mockRestore();
+  }
 });

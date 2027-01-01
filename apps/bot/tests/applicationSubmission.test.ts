@@ -53,10 +53,10 @@ if (process.env.CRABCRAFT_TEST_APPLICATION_SUBMISSION_CHILD !== "1") {
   mock.module("../src/utils/retryStore.js", () => ({ getRetry, storeRetry }));
   mock.module("../src/utils/mojang.js", () => ({ resolveUsername }));
   mock.module("../src/utils/ticket.js", () => ({
-    buildTicketLimitNotice: mock(), getCategoryMeta: mock(), getPlayerInfo: mock(),
+    getCategoryMeta: mock(), getPlayerInfo: mock(),
   }));
   mock.module("../src/utils/ticketFlow.js", () => ({
-    getLiveOpenTicketsForCategory: mock(), openTicket: mock(),
+    replyIfTicketLimitReached: mock(), openTicket: mock(),
   }));
   const { MessageFlags } = await import("discord.js");
   const { default: ModalInteractionEvent } = await import("../src/events/ModalInteraction.js");

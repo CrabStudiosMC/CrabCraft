@@ -3,7 +3,7 @@ package crabcraft.net.crabUtilities.velocity.advancements;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.zaxxer.hikari.HikariDataSource;
-import crabcraft.net.crabUtilities.velocity.api.LeaderboardIdentity;
+import crabcraft.net.crabUtilities.velocity.api.Leaderboard;
 import crabcraft.net.crabUtilities.velocity.db.CurrentSeason;
 import org.slf4j.Logger;
 
@@ -16,6 +16,20 @@ import java.util.HashMap;
 import java.util.Map;
 
 public final class AdvancementQueryService {
+
+    private static final String FILTER = """
+            WHERE p.season = ? AND p.completed = true AND p.advancement_id = ANY (?)
+              AND EXISTS (SELECT 1 FROM players eligible_player
+                          WHERE eligible_player.minecraft_uuid = p.minecraft_uuid
+                            AND eligible_player.is_discord_member = true AND %s)
+            """.formatted(Leaderboard.VISIBILITY);
+    private static final String PAGE = """
+            SELECT p.minecraft_uuid, u.minecraft_username, u.nickname, u.awards_excluded AS hidden,
+                   COUNT(*)::int AS completed
+            FROM player_advancements p LEFT JOIN players u ON u.minecraft_uuid = p.minecraft_uuid
+            %s GROUP BY p.minecraft_uuid, u.minecraft_username, u.nickname, u.awards_excluded
+            ORDER BY completed DESC, p.minecraft_uuid LIMIT ? OFFSET ?
+            """.formatted(FILTER);
 
     private final HikariDataSource dataSource;
     private final Logger logger;
@@ -33,17 +47,10 @@ public final class AdvancementQueryService {
         if (season == null) return null;
 
         try (Connection conn = dataSource.getConnection()) {
-            String username = null;
-            try (PreparedStatement stmt = conn.prepareStatement(
-                    "SELECT minecraft_username FROM players WHERE minecraft_uuid = ? LIMIT 1")) {
-                stmt.setString(1, uuid);
-                try (ResultSet rs = stmt.executeQuery()) {
-                    if (rs.next()) username = rs.getString("minecraft_username");
-                }
-            }
-
-            Map<String, Boolean> completionStatus = new HashMap<>();
-            Map<String, Integer> timestamps = new HashMap<>();
+            var response = Leaderboard.profile(conn, uuid);
+            // The legacy writer recorded timestamps even for unfinished advancements.
+            // An absent key means unfinished, a present null means no known completion time.
+            Map<String, Integer> completions = new HashMap<>();
             try (PreparedStatement stmt = conn.prepareStatement("""
                     SELECT advancement_id, completed, completed_at
                     FROM player_advancements
@@ -54,12 +61,10 @@ public final class AdvancementQueryService {
                 stmt.setString(2, season);
                 try (ResultSet rs = stmt.executeQuery()) {
                     while (rs.next()) {
-                        String advId = rs.getString("advancement_id");
-                        completionStatus.put(advId, rs.getBoolean("completed"));
-                        int completedAt = rs.getInt("completed_at");
-                        if (!rs.wasNull()) {
-                            timestamps.put(advId, completedAt);
-                        }
+                        if (!rs.getBoolean("completed")) continue;
+                        String id = rs.getString("advancement_id");
+                        int timestamp = rs.getInt("completed_at");
+                        completions.put(id, rs.wasNull() ? null : timestamp);
                     }
                 }
             }
@@ -71,7 +76,7 @@ public final class AdvancementQueryService {
                 String advId = regEntry.getKey();
                 JsonObject meta = regEntry.getValue();
 
-                boolean done = Boolean.TRUE.equals(completionStatus.get(advId));
+                boolean done = completions.containsKey(advId);
                 if (done) completed++;
 
                 JsonObject entry = new JsonObject();
@@ -79,19 +84,10 @@ public final class AdvancementQueryService {
                 entry.addProperty("description", meta.get("description").getAsString());
                 entry.addProperty("category", meta.get("category").getAsString());
                 entry.addProperty("completed", done);
-                // Older writes also recorded the first criterion on unfinished advancements.
-                Integer ts = done ? timestamps.get(advId) : null;
-                if (ts != null) {
-                    entry.addProperty("completed_at", ts);
-                } else {
-                    entry.add("completed_at", null);
-                }
+                entry.addProperty("completed_at", completions.get(advId));
                 advancements.add(advId, entry);
             }
 
-            JsonObject response = new JsonObject();
-            response.addProperty("uuid", uuid);
-            response.addProperty("username", username);
             response.addProperty("completed", completed);
             response.addProperty("total", registry.getTotal());
             response.add("advancements", advancements);
@@ -111,8 +107,7 @@ public final class AdvancementQueryService {
                                                 String category, boolean showHidden) {
         String season = CurrentSeason.forQuery(dataSource, logger, seasonParam);
         if (season == null) return null;
-        if (limit <= 0 || limit > 100) limit = 100;
-        if (offset < 0) offset = 0;
+        var page = new Leaderboard.Page(limit, offset);
 
         boolean validCategory = registry.isValidCategory(category);
         String categoryPrefix = validCategory ? "minecraft:" + category + "/" : null;
@@ -125,17 +120,8 @@ public final class AdvancementQueryService {
         try (Connection conn = dataSource.getConnection()) {
             Array registeredIds = conn.createArrayOf("text", registeredAdvancementIds);
             try {
-                try (PreparedStatement stmt = conn.prepareStatement(
-                        "SELECT COUNT(DISTINCT p.minecraft_uuid)::int"
-                        + " FROM player_advancements p"
-                        + " WHERE p.season = ? AND p.completed = true"
-                        + " AND p.advancement_id = ANY (?)"
-                        + " AND EXISTS (SELECT 1 FROM players eligible_player"
-                        + " WHERE eligible_player.minecraft_uuid = p.minecraft_uuid"
-                        + " AND eligible_player.is_discord_member = true"
-                        + " AND (? OR (eligible_player.awards_excluded = false"
-                        + " AND eligible_player.last_mc_login_at >="
-                        + " EXTRACT(EPOCH FROM NOW())::INTEGER - 2592000)))")) {
+                try (var stmt = conn.prepareStatement(
+                        "SELECT COUNT(DISTINCT p.minecraft_uuid)::int FROM player_advancements p " + FILTER)) {
                     stmt.setString(1, season);
                     stmt.setArray(2, registeredIds);
                     stmt.setBoolean(3, showHidden);
@@ -144,39 +130,18 @@ public final class AdvancementQueryService {
                     }
                 }
 
-                try (PreparedStatement stmt = conn.prepareStatement(
-                        "SELECT"
-                        + " p.minecraft_uuid,"
-                        + " u.minecraft_username,"
-                        + " u.nickname,"
-                        + " u.awards_excluded AS hidden,"
-                        + " COUNT(*) FILTER (WHERE p.completed = true)::int AS completed"
-                        + " FROM player_advancements p"
-                        + " LEFT JOIN players u ON u.minecraft_uuid = p.minecraft_uuid"
-                        + " WHERE p.season = ?"
-                        + " AND p.advancement_id = ANY (?)"
-                        + " AND EXISTS (SELECT 1 FROM players eligible_player"
-                        + " WHERE eligible_player.minecraft_uuid = p.minecraft_uuid"
-                        + " AND eligible_player.is_discord_member = true"
-                        + " AND (? OR (eligible_player.awards_excluded = false"
-                        + " AND eligible_player.last_mc_login_at >="
-                        + " EXTRACT(EPOCH FROM NOW())::INTEGER - 2592000)))"
-                        + " GROUP BY p.minecraft_uuid, u.minecraft_username, u.nickname, u.awards_excluded"
-                        + " HAVING COUNT(*) FILTER (WHERE p.completed = true) > 0"
-                        + " ORDER BY completed DESC, p.minecraft_uuid"
-                        + " LIMIT ? OFFSET ?")) {
+                try (var stmt = conn.prepareStatement(PAGE)) {
                     stmt.setString(1, season);
                     stmt.setArray(2, registeredIds);
                     stmt.setBoolean(3, showHidden);
-                    stmt.setInt(4, limit);
-                    stmt.setInt(5, offset);
+                    page.bind(stmt, 4);
                     try (ResultSet rs = stmt.executeQuery()) {
-                        int rank = offset;
+                        int rank = page.offset();
                         while (rs.next()) {
                             rank++;
                             JsonObject entry = new JsonObject();
                             entry.addProperty("rank", rank);
-                            LeaderboardIdentity.addTo(entry, rs);
+                            Leaderboard.addIdentity(entry, rs);
                             entry.addProperty("completed", rs.getInt("completed"));
                             leaderboard.add(entry);
                         }
@@ -189,19 +154,9 @@ public final class AdvancementQueryService {
             logger.error("Failed to load advancement leaderboard", e);
         }
 
-        int advTotal = validCategory
-                ? registry.getTotalForCategory(category)
-                : registry.getTotal();
-
-        JsonObject response = new JsonObject();
-        response.add("leaderboard", leaderboard);
-        response.addProperty("total", total);
-        response.addProperty("totalAdvancements", advTotal);
-        if (validCategory) {
-            response.addProperty("category", category);
-        }
-        response.addProperty("offset", offset);
-        response.addProperty("limit", limit);
+        JsonObject response = page.addTo(new JsonObject(), leaderboard, total);
+        response.addProperty("totalAdvancements", registeredAdvancementIds.length);
+        if (validCategory) response.addProperty("category", category);
         return response;
     }
 }

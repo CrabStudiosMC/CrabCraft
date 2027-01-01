@@ -1,176 +1,80 @@
 package crabcraft.net.crabUtilities.chatbridge;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
+import crabcraft.net.crabUtilities.BridgeCodec;
+
 import java.util.UUID;
 
-/**
- * Wire format shared by the Paper and Velocity CrabUtilities plugins.
- */
 public final class ChatBridgeProtocol {
-
     public static final String CHANNEL = "crabcraft:chat_bridge";
-    private static final int MAX_PAYLOAD_BYTES = 30_000;
-    private static final int MAX_STRING_BYTES = 28_000;
+    private static final BridgeCodec CODEC = new BridgeCodec(28_000, false);
+    private static final int PRIVATE = 1, REPLY = 2, STAFF = 3, DELIVERY = 4;
+    // ID 5 was used by the retired staff chat prefix.
+    private static final int MUTE_STATE = 6, MUTE_REQUEST = 7;
 
     private ChatBridgeProtocol() {}
 
-    public enum Type {
-        PRIVATE_REQUEST(1),
-        REPLY_REQUEST(2),
-        STAFF_REQUEST(3),
-        DELIVERY(4),
-        // ID 5 was used by the retired staff chat prefix.
-        MUTE_STATE(6),
-        MUTE_REQUEST(7);
-
-        private final int id;
-
-        Type(int id) {
-            this.id = id;
-        }
-
-        private static Type fromId(int id) {
-            for (Type type : values()) {
-                if (type.id == id) return type;
-            }
-            throw new IllegalArgumentException("Unknown chat bridge packet type: " + id);
-        }
-    }
-
-    public record Packet(Type type, UUID playerId, String target, String content, boolean enabled,
-                         Long expiresAt) {
-        private Packet(Type type, UUID playerId, String target, String content, boolean enabled) {
-            this(type, playerId, target, content, enabled, null);
-        }
-    }
+    public sealed interface Packet {}
+    public record PrivateRequest(String target, String content) implements Packet {}
+    public record ReplyRequest(String content) implements Packet {}
+    public record StaffRequest(String content) implements Packet {}
+    public record MuteRequest() implements Packet {}
+    public sealed interface PlayerPacket extends Packet { UUID playerId(); }
+    public record Delivery(UUID playerId, String content) implements PlayerPacket {}
+    // No reason clears a mute. No expiry means a permanent mute.
+    public record MuteState(UUID playerId, String reason, Long expiresAt) implements PlayerPacket {}
 
     public static byte[] privateRequest(String target, String message) {
-        return encode(Type.PRIVATE_REQUEST, out -> {
-            writeString(out, target);
-            writeString(out, message);
+        return CODEC.encode(PRIVATE, out -> {
+            out.text(target);
+            out.text(message);
         });
     }
 
     public static byte[] replyRequest(String message) {
-        return encode(Type.REPLY_REQUEST, out -> writeString(out, message));
+        return CODEC.encode(REPLY, out -> out.text(message));
     }
 
     public static byte[] staffRequest(String componentJson) {
-        return encode(Type.STAFF_REQUEST, out -> writeString(out, componentJson));
+        return CODEC.encode(STAFF, out -> out.text(componentJson));
     }
 
     public static byte[] delivery(UUID playerId, String componentJson) {
-        return encode(Type.DELIVERY, out -> {
-            writeUuid(out, playerId);
-            writeString(out, componentJson);
+        return CODEC.encode(DELIVERY, out -> {
+            out.uuid(playerId);
+            out.text(componentJson);
         });
     }
 
     public static byte[] muteRequest() {
-        return new byte[] { (byte) Type.MUTE_REQUEST.id };
+        return new byte[]{MUTE_REQUEST};
     }
 
-    // No reason clears the mute. A reason without an expiry is a permanent mute.
     public static byte[] muteState(UUID playerId, String reason, Long expiresAt) {
-        return encode(Type.MUTE_STATE, out -> {
-            writeUuid(out, playerId);
+        return CODEC.encode(MUTE_STATE, out -> {
+            out.uuid(playerId);
             out.writeBoolean(reason != null);
             if (reason != null) {
-                writeString(out, reason);
+                out.text(reason);
                 out.writeLong(expiresAt == null ? 0 : expiresAt);
             }
         });
     }
 
     public static Packet decode(byte[] payload) {
-        if (payload == null || payload.length == 0 || payload.length > MAX_PAYLOAD_BYTES) {
-            throw new IllegalArgumentException("Invalid chat bridge payload length");
-        }
-
-        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload))) {
-            Type type = Type.fromId(in.readUnsignedByte());
-            Packet packet = switch (type) {
-                case PRIVATE_REQUEST ->
-                        new Packet(type, null, readString(in), readString(in), false);
-                case REPLY_REQUEST, STAFF_REQUEST ->
-                        new Packet(type, null, null, readString(in), false);
-                case DELIVERY ->
-                        new Packet(type, readUuid(in), null, readString(in), false);
-                case MUTE_REQUEST ->
-                        new Packet(type, null, null, null, false);
-                case MUTE_STATE -> {
-                    UUID id = readUuid(in);
-                    if (!in.readBoolean()) yield new Packet(type, id, null, null, false);
-                    String reason = readString(in);
-                    long expiry = in.readLong();
-                    yield new Packet(type, id, null, reason, true, expiry == 0 ? null : expiry);
-                }
-            };
-            if (in.available() != 0) {
-                throw new IllegalArgumentException("Trailing chat bridge payload data");
+        return CODEC.decode(payload, in -> switch (in.readUnsignedByte()) {
+            case PRIVATE -> new PrivateRequest(in.text(), in.text());
+            case REPLY -> new ReplyRequest(in.text());
+            case STAFF -> new StaffRequest(in.text());
+            case DELIVERY -> new Delivery(in.uuid(), in.text());
+            case MUTE_REQUEST -> new MuteRequest();
+            case MUTE_STATE -> {
+                UUID id = in.uuid();
+                if (!in.readBoolean()) yield new MuteState(id, null, null);
+                String reason = in.text();
+                long expiry = in.readLong();
+                yield new MuteState(id, reason, expiry == 0 ? null : expiry);
             }
-            return packet;
-        } catch (IOException e) {
-            throw new IllegalArgumentException("Malformed chat bridge payload", e);
-        }
-    }
-
-    private static byte[] encode(Type type, OutputWriter writer) {
-        try {
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            try (DataOutputStream out = new DataOutputStream(bytes)) {
-                out.writeByte(type.id);
-                writer.write(out);
-            }
-            byte[] payload = bytes.toByteArray();
-            if (payload.length > MAX_PAYLOAD_BYTES) {
-                throw new IllegalArgumentException("Chat bridge payload is too large");
-            }
-            return payload;
-        } catch (IOException e) {
-            throw new IllegalStateException("Unable to encode chat bridge payload", e);
-        }
-    }
-
-    private static void writeString(DataOutputStream out, String value) throws IOException {
-        if (value == null) {
-            throw new IllegalArgumentException("Chat bridge strings cannot be null");
-        }
-        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
-        if (bytes.length > MAX_STRING_BYTES) {
-            throw new IllegalArgumentException("Chat bridge string is too large");
-        }
-        out.writeInt(bytes.length);
-        out.write(bytes);
-    }
-
-    private static String readString(DataInputStream in) throws IOException {
-        int length = in.readInt();
-        if (length < 0 || length > MAX_STRING_BYTES || length > in.available()) {
-            throw new IllegalArgumentException("Invalid chat bridge string length");
-        }
-        return new String(in.readNBytes(length), StandardCharsets.UTF_8);
-    }
-
-    private static void writeUuid(DataOutputStream out, UUID uuid) throws IOException {
-        if (uuid == null) {
-            throw new IllegalArgumentException("Chat bridge UUID cannot be null");
-        }
-        out.writeLong(uuid.getMostSignificantBits());
-        out.writeLong(uuid.getLeastSignificantBits());
-    }
-
-    private static UUID readUuid(DataInputStream in) throws IOException {
-        return new UUID(in.readLong(), in.readLong());
-    }
-
-    @FunctionalInterface
-    private interface OutputWriter {
-        void write(DataOutputStream out) throws IOException;
+            default -> throw new IllegalArgumentException("Unknown chat bridge packet type");
+        });
     }
 }

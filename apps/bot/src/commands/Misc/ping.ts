@@ -1,6 +1,6 @@
 import SlashCommand from "../../structures/SlashCommand.js";
-import { primaryContainer } from "../../utils/embeds.js";
-import { MessageFlags, type ChatInputCommandInteraction } from "discord.js";
+import { primaryContainer, componentMessage } from "../../utils/embeds.js";
+import { type ChatInputCommandInteraction } from "discord.js";
 
 export default class PingCommand extends SlashCommand {
   constructor() {
@@ -12,13 +12,8 @@ export default class PingCommand extends SlashCommand {
 
     const ping = interaction.client.ws.ping;
 
-    await interaction.editReply({
-      components: [
-        primaryContainer(
-          `Currently latency is: [\`${ping}ms\`](https://discord.com/channels/${interaction.guild?.id}/${interaction.channel?.id}/${interaction.id})`,
-        ),
-      ],
-      flags: MessageFlags.IsComponentsV2,
-    });
+    await interaction.editReply(componentMessage(
+      primaryContainer(`Currently latency is: [\`${ping}ms\`](https://discord.com/channels/${interaction.guild?.id}/${interaction.channel?.id}/${interaction.id})`),
+    ));
   }
 }

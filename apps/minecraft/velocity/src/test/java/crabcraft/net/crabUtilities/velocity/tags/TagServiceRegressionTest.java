@@ -139,7 +139,7 @@ final class TagServiceRegressionTest {
 
     private static final class Fixture {
         final UUID id = UUID.randomUUID();
-        final List<TagBridgeProtocol.Packet> messages = new ArrayList<>();
+        final List<TagBridgeProtocol.Result> messages = new ArrayList<>();
         final FailingDataSource database = new FailingDataSource();
         ServerConnection backend = backend();
         Player player = player();
@@ -157,8 +157,8 @@ final class TagServiceRegressionTest {
             service = new TagService(plugin, repository, null);
         }
 
-        void query() { service.request(player, backend, TagBridgeProtocol.decode(TagBridgeProtocol.query(UUID.randomUUID()))); }
-        void select() { service.request(player, backend, TagBridgeProtocol.decode(TagBridgeProtocol.select(UUID.randomUUID(), "pumpkin", 0))); }
+        void query() { service.request(player, backend, (TagBridgeProtocol.Request) TagBridgeProtocol.decode(TagBridgeProtocol.query(UUID.randomUUID()))); }
+        void select() { service.request(player, backend, (TagBridgeProtocol.Request) TagBridgeProtocol.decode(TagBridgeProtocol.select(UUID.randomUUID(), "pumpkin", 0))); }
         void runAll() { while (!plugin.tasks.isEmpty()) plugin.tasks.remove().run(); }
 
         Player player() {
@@ -174,7 +174,7 @@ final class TagServiceRegressionTest {
         ServerConnection backend() {
             return mock(ServerConnection.class, (proxy, method, args) -> {
                 if (method.getName().equals("sendPluginMessage")) {
-                    messages.add(TagBridgeProtocol.decode((byte[]) args[1]));
+                    messages.add((TagBridgeProtocol.Result) TagBridgeProtocol.decode((byte[]) args[1]));
                     return true;
                 }
                 return defaultValue(proxy, method.getName(), method.getReturnType(), args);

@@ -2,6 +2,9 @@ import {
   type TextChannel,
   type Message,
   type APIEmbed,
+  type APIButtonComponent,
+  type APIMessageComponent,
+  SeparatorSpacingSize,
   ComponentType,
   ButtonStyle,
   AttachmentBuilder,
@@ -39,7 +42,7 @@ export async function saveTranscriptToLog(
 
 export async function generateTranscript(channel: TextChannel, maxMessages?: number): Promise<string> {
   const messages = await fetchAllMessages(channel, maxMessages);
-  const rendered = messages.map((msg) => renderMessage(msg)).join("\n");
+  const rendered = messages.map(renderMessage).join("\n");
   return wrapInHtml(channel.name, rendered);
 }
 
@@ -80,13 +83,13 @@ function renderMessage(msg: Message): string {
   }
 
   // V2 components
-  if (msg.components.length > 0) {
-    inner += renderComponents(msg.components);
+  for (const component of msg.components) {
+    inner += renderComponent(component.toJSON());
   }
 
   // Classic embeds
   for (const embed of msg.embeds) {
-    inner += renderEmbed(embed.data as APIEmbed);
+    inner += renderEmbed(embed.data);
   }
 
   // Attachments
@@ -107,31 +110,37 @@ function renderMessage(msg: Message): string {
 }
 
 // ── V2 Component rendering ───────────────────────────────────────────
-// Discord.js wraps API components in objects with getters.
-// Top-level components: `.components` has child wrapper objects.
-// Child wrapper objects: `.data` has raw API data with content/properties.
-
-function renderComponents(components: Message["components"]): string {
-  return components.map((c) => renderComponent(c)).join("");
-}
-
-function renderComponent(comp: any): string {
-  const type = comp.type ?? comp.data?.type;
-  switch (type) {
-    case ComponentType.Container:
-      return renderContainer(comp);
+// Serialize Discord.js wrappers once at the boundary. Nested components are
+// discriminated by their Discord API type.
+export function renderComponent(comp: APIMessageComponent): string {
+  switch (comp.type) {
+    case ComponentType.Container: {
+      const color = comp.accent_color
+        ? `border-left-color: #${comp.accent_color.toString(16).padStart(6, "0")}`
+        : "";
+      return `<div class="v2-container" style="${color}">${comp.components.map(renderComponent).join("")}</div>`;
+    }
     case ComponentType.TextDisplay:
-      return renderTextDisplay(comp);
-    case ComponentType.Section:
-      return renderSection(comp);
+      return `<div class="v2-text">${renderMarkdown(comp.content)}</div>`;
+    case ComponentType.Section: {
+      const text = comp.components.map(renderComponent).join("");
+      const accessory = renderComponent(comp.accessory);
+      return `<div class="v2-section"><div class="v2-section-text">${text}</div>${accessory ? `<div class="v2-section-accessory">${accessory}</div>` : ""}</div>`;
+    }
     case ComponentType.Thumbnail:
-      return renderThumbnail(comp);
-    case ComponentType.Separator:
-      return renderSeparator(comp);
-    case ComponentType.MediaGallery:
-      return renderMediaGallery(comp);
+      return renderMedia("v2-thumbnail", comp.media.url, comp.description);
+    case ComponentType.Separator: {
+      const large = comp.spacing === SeparatorSpacingSize.Large;
+      return comp.divider === false
+        ? `<div class="v2-spacer${large ? " v2-spacer-lg" : ""}"></div>`
+        : `<hr class="v2-separator${large ? " v2-separator-lg" : ""}" />`;
+    }
+    case ComponentType.MediaGallery: {
+      const items = comp.items.map((item) => renderMedia("v2-gallery-img", item.media.url, item.description));
+      return `<div class="v2-gallery">${items.join("")}</div>`;
+    }
     case ComponentType.ActionRow:
-      return renderActionRow(comp);
+      return `<div class="v2-action-row">${comp.components.map(renderComponent).join("")}</div>`;
     case ComponentType.Button:
       return renderButton(comp);
     default:
@@ -139,87 +148,32 @@ function renderComponent(comp: any): string {
   }
 }
 
-function renderContainer(comp: any): string {
-  const color = comp.accentColor
-    ? `border-left-color: #${comp.accentColor.toString(16).padStart(6, "0")}`
-    : "";
-  const children = (comp.components ?? []).map(renderComponent).join("");
-  return `<div class="v2-container" style="${color}">${children}</div>`;
+function renderMedia(style: string, src: string, description?: string | null): string {
+  const url = safeExternalUrl(src);
+  return url ? `<img class="${style}" src="${esc(url)}" alt="${esc(description ?? "")}" />` : "";
 }
 
-function renderTextDisplay(comp: any): string {
-  const content = comp.content ?? comp.data?.content ?? "";
-  return `<div class="v2-text">${renderMarkdown(content)}</div>`;
-}
+const BUTTON_CLASSES = {
+  [ButtonStyle.Primary]: "v2-btn-primary",
+  [ButtonStyle.Secondary]: "v2-btn-secondary",
+  [ButtonStyle.Success]: "v2-btn-success",
+  [ButtonStyle.Danger]: "v2-btn-danger",
+  [ButtonStyle.Link]: "v2-btn-link",
+  [ButtonStyle.Premium]: "v2-btn-secondary",
+};
 
-function renderSection(comp: any): string {
-  const textParts = (comp.components ?? []).map(renderComponent).join("");
-  const accessory = comp.accessory ? renderComponent(comp.accessory) : "";
-  return `<div class="v2-section"><div class="v2-section-text">${textParts}</div>${accessory ? `<div class="v2-section-accessory">${accessory}</div>` : ""}</div>`;
-}
-
-function renderThumbnail(comp: any): string {
-  const url = safeExternalUrl(comp.media?.url ?? comp.data?.media?.url ?? "");
-  const alt = comp.description ?? comp.data?.description ?? "";
-  if (!url) return "";
-  return `<img class="v2-thumbnail" src="${esc(url)}" alt="${esc(alt)}" />`;
-}
-
-function renderSeparator(comp: any): string {
-  const divider = (comp.divider ?? comp.data?.divider) !== false;
-  const large = (comp.spacing ?? comp.data?.spacing) === 2;
-  if (!divider) return `<div class="v2-spacer${large ? " v2-spacer-lg" : ""}"></div>`;
-  return `<hr class="v2-separator${large ? " v2-separator-lg" : ""}" />`;
-}
-
-function renderMediaGallery(comp: any): string {
-  const items = (comp.items ?? comp.data?.items ?? [])
-    .map((item: any) => {
-      const url = safeExternalUrl(item.media?.url ?? "");
-      const alt = item.description ?? "";
-      if (!url) return "";
-      return `<img class="v2-gallery-img" src="${esc(url)}" alt="${esc(alt)}" />`;
-    })
-    .join("");
-  return `<div class="v2-gallery">${items}</div>`;
-}
-
-function renderActionRow(comp: any): string {
-  const children = (comp.components ?? []).map(renderComponent).join("");
-  return `<div class="v2-action-row">${children}</div>`;
-}
-
-function renderButton(comp: any): string {
-  const data = comp.data ?? comp;
-  const style = data.style as number;
-  const styleClass = {
-    [ButtonStyle.Primary]: "v2-btn-primary",
-    [ButtonStyle.Secondary]: "v2-btn-secondary",
-    [ButtonStyle.Success]: "v2-btn-success",
-    [ButtonStyle.Danger]: "v2-btn-danger",
-    [ButtonStyle.Link]: "v2-btn-link",
-    [ButtonStyle.Premium]: "v2-btn-secondary",
-  }[style] ?? "v2-btn-secondary";
-
-  const disabled = data.disabled ? " v2-btn-disabled" : "";
-  const label = esc(data.label ?? "");
-  let emoji = "";
-  if (data.emoji) {
-    if (data.emoji.id) {
-      emoji = `<img class="v2-btn-emoji" src="https://cdn.discordapp.com/emojis/${data.emoji.id}.webp?size=20" alt="${esc(data.emoji.name ?? "")}" /> `;
-    } else if (data.emoji.name) {
-      emoji = `${data.emoji.name} `;
-    }
-  }
-
-  if (style === ButtonStyle.Link && data.url) {
-    const href = safeExternalUrl(data.url);
-    if (href) {
-      return `<a class="v2-button ${styleClass}${disabled}" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${emoji}${label} ↗</a>`;
-    }
-  }
-
-  return `<span class="v2-button ${styleClass}${disabled}">${emoji}${label}</span>`;
+function renderButton(data: APIButtonComponent): string {
+  const classes = `v2-button ${BUTTON_CLASSES[data.style]}${data.disabled ? " v2-btn-disabled" : ""}`;
+  const label = "label" in data ? esc(data.label ?? "") : "";
+  const icon = "emoji" in data ? data.emoji : null;
+  const name = esc(icon?.name ?? "");
+  const emoji = icon?.id
+    ? `<img class="v2-btn-emoji" src="https://cdn.discordapp.com/emojis/${esc(icon.id)}.webp?size=20" alt="${name}" /> `
+    : name && `${name} `;
+  const href = data.style === ButtonStyle.Link && safeExternalUrl(data.url);
+  return href
+    ? `<a class="${classes}" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${emoji}${label} ↗</a>`
+    : `<span class="${classes}">${emoji}${label}</span>`;
 }
 
 // ── Classic embed rendering ──────────────────────────────────────────

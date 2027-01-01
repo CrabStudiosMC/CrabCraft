@@ -1,41 +1,20 @@
-import type { BlockHuntClue, BlockHuntPuzzle } from "@/lib/blockHunt";
+import { clueTemplate, type ClueTexts, type HuntPuzzle } from "@/lib/huntClues";
 
-type ItemHuntPuzzle = Omit<BlockHuntPuzzle, "texture">;
+const cluesFor = clueTemplate(
+  ["data", "Inventory profile"],
+  ["data", "General use"],
+  ["world", "Obtaining"],
+  ["behaviour", "Use"],
+  ["behaviour", "Distinctive rule"],
+  ["world", "Identity"],
+);
 
-const clueKinds: readonly BlockHuntClue["kind"][] = [
-  "data",
-  "data",
-  "world",
-  "behaviour",
-  "behaviour",
-  "world",
-];
-
-const clueLabels = [
-  "Inventory profile",
-  "General use",
-  "Obtaining",
-  "Use",
-  "Distinctive rule",
-  "Identity",
-] as const;
-
-function itemPuzzle(
-  answer: string,
-  clues: readonly [string, string, string, string, string, string],
-): ItemHuntPuzzle {
-  return {
-    answer,
-    clues: clues.map((text, index) => ({
-      kind: clueKinds[index],
-      label: clueLabels[index],
-      text,
-    })),
-  };
+function itemPuzzle(answer: string, texts: ClueTexts): HuntPuzzle {
+  return { answer, clues: cluesFor(texts) };
 }
 
 // Facts are curated from the corresponding current Java Edition pages on Minecraft Wiki.
-export const ITEM_HUNT_PUZZLES: readonly ItemHuntPuzzle[] = [
+export const ITEM_HUNT_PUZZLES: readonly HuntPuzzle[] = [
   itemPuzzle("Echo Shard", [
     "This item has no durability and can be carried in stacks.",
     "Crafting is its only purpose; it has no direct use action.",

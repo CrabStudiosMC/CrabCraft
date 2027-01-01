@@ -1,5 +1,7 @@
 package crabcraft.net.crabUtilities.bingo;
 
+import static crabcraft.net.crabUtilities.bingo.BingoDetector.isFresh;
+
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.event.entity.EntityFertilizeEggEvent;
 import io.papermc.paper.registry.RegistryAccess;
@@ -8,7 +10,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -43,17 +44,12 @@ import org.bukkit.entity.Sniffer;
 import org.bukkit.entity.ZombieVillager;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
-import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
-import org.bukkit.event.block.BlockExplodeEvent;
-import org.bukkit.event.block.BlockPistonExtendEvent;
-import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityBreedEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
-import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.EntityPlaceEvent;
 import org.bukkit.event.entity.EntityPotionEffectEvent;
@@ -75,7 +71,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffectType;
 
 /** Event-driven detectors for the harder Bingo #1 card. */
-public final class HardBingoListener implements BingoDetector {
+public final class HardBingoListener extends BlockBingoDetector {
     private static final int MAX_OWNED_BLOCKS_PER_PLAYER = 2_048;
     private static final int MAX_ORE_BLOCKS_PER_PLAYER = 512;
     private static final int SHORT_CORRELATION_TICKS = 3;
@@ -91,17 +87,11 @@ public final class HardBingoListener implements BingoDetector {
         BlockFace.WEST
     };
 
-    private final JavaPlugin plugin;
-    private final BiPredicate<Player, BingoTask> tracking;
-    private final BiConsumer<Player, BingoTask> completion;
     private final BiConsumer<Player, HornProgress> hornProgress;
     private final Map<UUID, Set<String>> hornsByPlayer = new HashMap<>();
-    private final Map<BlockKey, OrePlacement> oreByBlock = new HashMap<>();
-    private final Map<UUID, Set<BlockKey>> oresByPlayer = new HashMap<>();
-    private final Map<BlockKey, UUID> scaffoldingOwnerByBlock = new HashMap<>();
-    private final Map<UUID, Set<BlockKey>> scaffoldingByPlayer = new HashMap<>();
-    private final Map<BlockKey, UUID> anvilOwnerByBlock = new HashMap<>();
-    private final Map<UUID, Set<BlockKey>> anvilsByPlayer = new HashMap<>();
+    private final OwnedBlocks<OrePlacement> oreByBlock = new OwnedBlocks<>(MAX_ORE_BLOCKS_PER_PLAYER, OrePlacement::playerId);
+    private final OwnedBlocks<UUID> scaffoldingOwnerByBlock = OwnedBlocks.players(MAX_OWNED_BLOCKS_PER_PLAYER);
+    private final OwnedBlocks<UUID> anvilOwnerByBlock = OwnedBlocks.players(MAX_OWNED_BLOCKS_PER_PLAYER);
     private final Map<UUID, UUID> fallingAnvilOwners = new HashMap<>();
     private final Map<UUID, TimedPlayer> anvilDamageByVictim = new HashMap<>();
     private final Map<UUID, UUID> boatOwners = new HashMap<>();
@@ -122,9 +112,7 @@ public final class HardBingoListener implements BingoDetector {
             BiPredicate<Player, BingoTask> tracking,
             BiConsumer<Player, BingoTask> completion,
             BiConsumer<Player, HornProgress> hornProgress) {
-        this.plugin = plugin;
-        this.tracking = tracking;
-        this.completion = completion;
+        super(plugin, tracking, completion);
         this.hornProgress = hornProgress;
     }
 
@@ -203,28 +191,18 @@ public final class HardBingoListener implements BingoDetector {
 
         OreFamily family = OreFamily.from(block.getType());
         if (family != null && tracking.test(player, BingoTask.CONNECT_ALL_ORE_TYPES)) {
-            setOre(key, new OrePlacement(player.getUniqueId(), family));
+            oreByBlock.put(key, new OrePlacement(player.getUniqueId(), family));
             if (hasAllOreFamilies(player.getUniqueId(), key)) {
                 completion.accept(player, BingoTask.CONNECT_ALL_ORE_TYPES);
             }
         }
         if (block.getType() == Material.SCAFFOLDING
                 && tracking.test(player, BingoTask.COLLAPSE_SCAFFOLDING_TOWER)) {
-            setOwnedBlock(
-                    key,
-                    player.getUniqueId(),
-                    scaffoldingOwnerByBlock,
-                    scaffoldingByPlayer,
-                    MAX_OWNED_BLOCKS_PER_PLAYER);
+            scaffoldingOwnerByBlock.put(key, player.getUniqueId());
         }
         if (isAnvil(block.getType())
                 && tracking.test(player, BingoTask.KILL_HOSTILE_WITH_ANVIL)) {
-            setOwnedBlock(
-                    key,
-                    player.getUniqueId(),
-                    anvilOwnerByBlock,
-                    anvilsByPlayer,
-                    MAX_OWNED_BLOCKS_PER_PLAYER);
+            anvilOwnerByBlock.put(key, player.getUniqueId());
         }
     }
 
@@ -239,26 +217,6 @@ public final class HardBingoListener implements BingoDetector {
             completion.accept(player, BingoTask.COLLAPSE_SCAFFOLDING_TOWER);
         }
         removeTrackedBlock(key);
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onBlockExplosion(BlockExplodeEvent event) {
-        event.blockList().forEach(block -> removeTrackedBlock(BlockKey.from(block)));
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onEntityExplosion(EntityExplodeEvent event) {
-        event.blockList().forEach(block -> removeTrackedBlock(BlockKey.from(block)));
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onPistonExtend(BlockPistonExtendEvent event) {
-        removePistonBlocks(event.getBlocks(), event.getDirection());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onPistonRetract(BlockPistonRetractEvent event) {
-        removePistonBlocks(event.getBlocks(), event.getDirection());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -349,7 +307,7 @@ public final class HardBingoListener implements BingoDetector {
         }
         BlockKey key = BlockKey.from(block);
         Bukkit.getScheduler().runTask(plugin, () -> {
-            Block current = blockAt(key);
+            Block current = key.resolve();
             Player player = Bukkit.getPlayer(shot.playerId());
             if (player != null
                     && current != null
@@ -526,8 +484,7 @@ public final class HardBingoListener implements BingoDetector {
                 || falling.getOrigin() == null) {
             return;
         }
-        UUID owner = removeOwnedBlock(
-                BlockKey.from(falling.getOrigin().getBlock()), anvilOwnerByBlock, anvilsByPlayer);
+        UUID owner = anvilOwnerByBlock.remove(BlockKey.from(falling.getOrigin().getBlock()));
         if (owner != null) {
             fallingAnvilOwners.put(falling.getUniqueId(), owner);
         }
@@ -543,20 +500,14 @@ public final class HardBingoListener implements BingoDetector {
         UUID owner = fallingAnvilOwners.get(fallingId);
         if (event.getTo().isAir()) {
             if (owner == null) {
-                owner = removeOwnedBlock(
-                        BlockKey.from(event.getBlock()), anvilOwnerByBlock, anvilsByPlayer);
+                owner = anvilOwnerByBlock.remove(BlockKey.from(event.getBlock()));
                 if (owner != null) fallingAnvilOwners.put(fallingId, owner);
             }
             return;
         }
         fallingAnvilOwners.remove(fallingId);
         if (owner != null && isAnvil(event.getTo())) {
-            setOwnedBlock(
-                    BlockKey.from(event.getBlock()),
-                    owner,
-                    anvilOwnerByBlock,
-                    anvilsByPlayer,
-                    MAX_OWNED_BLOCKS_PER_PLAYER);
+            anvilOwnerByBlock.put(BlockKey.from(event.getBlock()), owner);
         }
     }
 
@@ -573,10 +524,11 @@ public final class HardBingoListener implements BingoDetector {
 
     @Override
     public void resetPlayer(UUID playerId) {
+        super.resetPlayer(playerId);
         hornsByPlayer.remove(playerId);
-        removeOreBlocks(playerId);
-        removeOwnedBlocks(playerId, scaffoldingOwnerByBlock, scaffoldingByPlayer);
-        removeOwnedBlocks(playerId, anvilOwnerByBlock, anvilsByPlayer);
+        oreByBlock.reset(playerId);
+        scaffoldingOwnerByBlock.reset(playerId);
+        anvilOwnerByBlock.reset(playerId);
         fallingAnvilOwners.values().removeIf(playerId::equals);
         anvilDamageByVictim.values().removeIf(value -> value.playerId().equals(playerId));
         boatOwners.values().removeIf(playerId::equals);
@@ -588,13 +540,11 @@ public final class HardBingoListener implements BingoDetector {
 
     @Override
     public void clear() {
+        super.clear();
         hornsByPlayer.clear();
         oreByBlock.clear();
-        oresByPlayer.clear();
         scaffoldingOwnerByBlock.clear();
-        scaffoldingByPlayer.clear();
         anvilOwnerByBlock.clear();
-        anvilsByPlayer.clear();
         fallingAnvilOwners.clear();
         anvilDamageByVictim.clear();
         boatOwners.clear();
@@ -608,7 +558,7 @@ public final class HardBingoListener implements BingoDetector {
         OrePlacement anchorPlacement = oreByBlock.get(anchor);
         if (anchorPlacement == null || !anchorPlacement.playerId().equals(playerId)) return false;
         Set<BlockKey> visited = new HashSet<>();
-        Set<OreFamily> families = new HashSet<>();
+        Set<OreFamily> families = java.util.EnumSet.noneOf(OreFamily.class);
         ArrayDeque<BlockKey> queue = new ArrayDeque<>();
         queue.add(anchor);
         while (!queue.isEmpty()) {
@@ -617,7 +567,7 @@ public final class HardBingoListener implements BingoDetector {
             OrePlacement placement = oreByBlock.get(current);
             if (placement == null || !placement.playerId().equals(playerId)) continue;
             families.add(placement.family());
-            if (families.size() == OreFamily.values().length) return true;
+            if (families.size() == ORE_FAMILY_COUNT) return true;
             for (BlockFace face : FACES) queue.add(current.relative(face));
         }
         return false;
@@ -634,49 +584,11 @@ public final class HardBingoListener implements BingoDetector {
         return true;
     }
 
-    private void setOre(BlockKey key, OrePlacement placement) {
-        OrePlacement previous = oreByBlock.put(key, placement);
-        if (previous != null && !previous.playerId().equals(placement.playerId())) {
-            removeFromOwnerIndex(oresByPlayer, previous.playerId(), key);
-        }
-        Set<BlockKey> blocks = oresByPlayer.computeIfAbsent(
-                placement.playerId(), ignored -> new LinkedHashSet<>());
-        blocks.add(key);
-        while (blocks.size() > MAX_ORE_BLOCKS_PER_PLAYER) {
-            BlockKey oldest = blocks.iterator().next();
-            blocks.remove(oldest);
-            OrePlacement current = oreByBlock.get(oldest);
-            if (current != null && current.playerId().equals(placement.playerId())) {
-                oreByBlock.remove(oldest);
-            }
-        }
-    }
-
-    private void removeOre(BlockKey key) {
-        OrePlacement placement = oreByBlock.remove(key);
-        if (placement != null) removeFromOwnerIndex(oresByPlayer, placement.playerId(), key);
-    }
-
-    private void removeOreBlocks(UUID playerId) {
-        Set<BlockKey> blocks = oresByPlayer.remove(playerId);
-        if (blocks == null) return;
-        for (BlockKey block : blocks) {
-            OrePlacement placement = oreByBlock.get(block);
-            if (placement != null && placement.playerId().equals(playerId)) oreByBlock.remove(block);
-        }
-    }
-
-    private void removeTrackedBlock(BlockKey key) {
-        removeOre(key);
-        removeOwnedBlock(key, scaffoldingOwnerByBlock, scaffoldingByPlayer);
-        removeOwnedBlock(key, anvilOwnerByBlock, anvilsByPlayer);
-    }
-
-    private void removePistonBlocks(List<Block> blocks, BlockFace direction) {
-        for (Block block : blocks) {
-            removeTrackedBlock(BlockKey.from(block));
-            removeTrackedBlock(BlockKey.from(block.getRelative(direction)));
-        }
+    @Override
+    void removeTrackedBlock(BlockKey key) {
+        oreByBlock.remove(key);
+        scaffoldingOwnerByBlock.remove(key);
+        anvilOwnerByBlock.remove(key);
     }
 
     private void pruneTransientState(int tick) {
@@ -694,11 +606,6 @@ public final class HardBingoListener implements BingoDetector {
                 !isFresh(attempt.tick(), tick, SHORT_CORRELATION_TICKS));
     }
 
-    private Block blockAt(BlockKey key) {
-        World world = Bukkit.getWorld(key.worldId());
-        return world == null ? null : world.getBlockAt(key.x(), key.y(), key.z());
-    }
-
     private static Set<UUID> nearbyAllayIds(Allay allay) {
         Set<UUID> ids = new HashSet<>();
         ids.add(allay.getUniqueId());
@@ -707,50 +614,6 @@ public final class HardBingoListener implements BingoDetector {
                 .map(Entity::getUniqueId)
                 .forEach(ids::add);
         return ids;
-    }
-
-    private static void setOwnedBlock(
-            BlockKey key,
-            UUID playerId,
-            Map<BlockKey, UUID> owners,
-            Map<UUID, Set<BlockKey>> blocksByPlayer,
-            int maximum) {
-        UUID previous = owners.put(key, playerId);
-        if (previous != null && !previous.equals(playerId)) {
-            removeFromOwnerIndex(blocksByPlayer, previous, key);
-        }
-        Set<BlockKey> blocks = blocksByPlayer.computeIfAbsent(
-                playerId, ignored -> new LinkedHashSet<>());
-        blocks.add(key);
-        while (blocks.size() > maximum) {
-            BlockKey oldest = blocks.iterator().next();
-            blocks.remove(oldest);
-            owners.remove(oldest, playerId);
-        }
-    }
-
-    private static UUID removeOwnedBlock(
-            BlockKey key, Map<BlockKey, UUID> owners, Map<UUID, Set<BlockKey>> blocksByPlayer) {
-        UUID owner = owners.remove(key);
-        if (owner != null) removeFromOwnerIndex(blocksByPlayer, owner, key);
-        return owner;
-    }
-
-    private static void removeOwnedBlocks(
-            UUID playerId,
-            Map<BlockKey, UUID> owners,
-            Map<UUID, Set<BlockKey>> blocksByPlayer) {
-        Set<BlockKey> blocks = blocksByPlayer.remove(playerId);
-        if (blocks == null) return;
-        for (BlockKey block : blocks) owners.remove(block, playerId);
-    }
-
-    private static void removeFromOwnerIndex(
-            Map<UUID, Set<BlockKey>> blocksByPlayer, UUID playerId, BlockKey key) {
-        Set<BlockKey> blocks = blocksByPlayer.get(playerId);
-        if (blocks == null) return;
-        blocks.remove(key);
-        if (blocks.isEmpty()) blocksByPlayer.remove(playerId);
     }
 
     private static boolean isAnvil(Material material) {
@@ -763,24 +626,11 @@ public final class HardBingoListener implements BingoDetector {
         return material == Material.CAMPFIRE || material == Material.SOUL_CAMPFIRE;
     }
 
-    private static boolean sameWorld(Location first, Location second) {
-        return first.getWorld() != null && first.getWorld().equals(second.getWorld());
-    }
-
     private static boolean isTrustedBy(org.bukkit.entity.AnimalTamer tamer, UUID playerId) {
         return tamer != null && playerId.equals(tamer.getUniqueId());
     }
 
-    private static boolean isFresh(int earlier, int current, int maximumAge) {
-        int age = current - earlier;
-        return age >= 0 && age <= maximumAge;
-    }
-
-    private static ItemStack singleItem(ItemStack stack) {
-        ItemStack copy = stack.clone();
-        copy.setAmount(1);
-        return copy;
-    }
+    private static final int ORE_FAMILY_COUNT = OreFamily.values().length;
 
     private enum OreFamily {
         COAL,
@@ -813,23 +663,9 @@ public final class HardBingoListener implements BingoDetector {
         }
     }
 
-    private record BlockKey(UUID worldId, int x, int y, int z) {
-        static BlockKey from(Block block) {
-            return new BlockKey(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
-        }
-
-        BlockKey relative(BlockFace face) {
-            return new BlockKey(worldId, x + face.getModX(), y + face.getModY(), z + face.getModZ());
-        }
-    }
-
     private record OrePlacement(UUID playerId, OreFamily family) {}
 
     public record HornProgress(String instrument, int uniqueCount) {}
-
-    private record TimedPlayer(UUID playerId, int tick) {}
-
-    private record ProjectileShot(UUID playerId, Location origin, int tick) {}
 
     private record PendingSnifferEgg(UUID playerId, Location location, int tick) {}
 

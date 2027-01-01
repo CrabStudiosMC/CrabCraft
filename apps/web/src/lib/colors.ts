@@ -21,16 +21,8 @@ export function hexToRgb(hex: string): [number, number, number] {
 }
 
 export function rgbToHex(r: number, g: number, b: number): string {
-    return (
-        "#" +
-        [r, g, b]
-            .map((v) =>
-                Math.round(v)
-                    .toString(16)
-                    .padStart(2, "0")
-            )
-            .join("")
-    );
+    const byte = (value: number) => Math.round(value).toString(16).padStart(2, "0");
+    return `#${byte(r)}${byte(g)}${byte(b)}`;
 }
 
 export function interpolateColors(colors: string[], steps: number): string[] {
@@ -39,23 +31,16 @@ export function interpolateColors(colors: string[], steps: number): string[] {
     if (colors.length === 1) return Array(steps).fill(colors[0]);
 
     const result: string[] = [];
-    const segments = colors.length - 1;
+    const stops = colors.map(hexToRgb);
+    const segments = stops.length - 1;
 
     for (let i = 0; i < steps; i++) {
-        const t = i / (steps - 1);
-        const segment = Math.min(Math.floor(t * segments), segments - 1);
-        const localT = (t * segments) - segment;
-
-        const [r1, g1, b1] = hexToRgb(colors[segment]);
-        const [r2, g2, b2] = hexToRgb(colors[segment + 1]);
-
-        result.push(
-            rgbToHex(
-                r1 + (r2 - r1) * localT,
-                g1 + (g2 - g1) * localT,
-                b1 + (b2 - b1) * localT
-            )
-        );
+        const position = i / (steps - 1) * segments;
+        const index = Math.min(Math.floor(position), segments - 1);
+        const [r, g, b] = stops[index];
+        const [nextR, nextG, nextB] = stops[index + 1];
+        const t = position - index;
+        result.push(rgbToHex(r + (nextR - r) * t, g + (nextG - g) * t, b + (nextB - b) * t));
     }
 
     return result;
@@ -131,38 +116,6 @@ export function oklabToSrgb(L: number, a: number, b: number): [number, number, n
         linearToSrgbComponent(lg),
         linearToSrgbComponent(lb),
     ];
-}
-
-/**
- * Interpolate between two hex colours through OkLAB space,
- * producing `steps` evenly-spaced hex values (inclusive of both endpoints).
- */
-export function interpolateOklab(hex1: string, hex2: string, steps: number): string[] {
-    if (steps <= 0) return [];
-    if (steps === 1) return [hex1];
-
-    const [L1, a1, b1] = srgbToOklab(...hexToRgb(hex1));
-    const [L2, a2, b2] = srgbToOklab(...hexToRgb(hex2));
-
-    const result: string[] = [];
-    for (let i = 0; i < steps; i++) {
-        const t = i / (steps - 1);
-        const L = L1 + (L2 - L1) * t;
-        const a = a1 + (a2 - a1) * t;
-        const b = b1 + (b2 - b1) * t;
-        const [r, g, bVal] = oklabToSrgb(L, a, b);
-        result.push(rgbToHex(r, g, bVal));
-    }
-    return result;
-}
-
-/**
- * Perceptual colour distance (Euclidean distance in OkLAB space).
- */
-export function colorDistance(hex1: string, hex2: string): number {
-    const [L1, a1, b1] = srgbToOklab(...hexToRgb(hex1));
-    const [L2, a2, b2] = srgbToOklab(...hexToRgb(hex2));
-    return Math.sqrt((L1 - L2) ** 2 + (a1 - a2) ** 2 + (b1 - b2) ** 2);
 }
 
 /**

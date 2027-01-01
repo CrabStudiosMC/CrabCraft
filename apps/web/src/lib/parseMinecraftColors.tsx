@@ -10,7 +10,7 @@ interface ColorSegment {
   obfuscated?: boolean;
 }
 
-const STANDARD_COLORS: Record<string, string> = {
+const STANDARD_COLORS: Partial<Record<string, string>> = {
   "0": "#000000",
   "1": "#0000AA",
   "2": "#00AA00",
@@ -29,126 +29,48 @@ const STANDARD_COLORS: Record<string, string> = {
   f: "#FFFFFF",
 };
 
+const DECORATIONS: Partial<Record<string, Exclude<keyof ColorSegment, "text" | "color">>> = {
+  k: "obfuscated", l: "bold", m: "strikethrough", n: "underline", o: "italic",
+};
+
 export function parseMinecraftColors(raw: string): ColorSegment[] {
   const segments: ColorSegment[] = [];
-  let currentColor: string | undefined;
-  let bold = false;
-  let italic = false;
-  let underline = false;
-  let strikethrough = false;
-  let obfuscated = false;
-  let currentText = "";
+  let style: Omit<ColorSegment, "text"> = {};
+  let text = "";
 
-  const pushSegment = () => {
-    if (currentText) {
-      segments.push({
-        text: currentText,
-        color: currentColor,
-        bold: bold || undefined,
-        italic: italic || undefined,
-        underline: underline || undefined,
-        strikethrough: strikethrough || undefined,
-        obfuscated: obfuscated || undefined,
-      });
-      currentText = "";
-    }
-  };
-
-  const setColor = (color: string | undefined) => {
-    pushSegment();
-    currentColor = color;
-    bold = false;
-    italic = false;
-    underline = false;
-    strikethrough = false;
-    obfuscated = false;
-  };
-
-  let i = 0;
-  while (i < raw.length) {
+  for (let i = 0; i < raw.length; i++) {
     const marker = raw[i];
-    if ((marker === "\u00a7" || marker === "&") && i + 1 < raw.length) {
-      const code = raw[i + 1].toLowerCase();
-
-      if (marker === "&" && code === "#") {
-        const hex = raw.slice(i + 2, i + 8);
-        if (/^[0-9a-f]{6}$/i.test(hex)) {
-          setColor(`#${hex.toUpperCase()}`);
-          i += 8;
-          continue;
-        }
-      }
-
-      if (code === "x" && i + 13 < raw.length) {
-        // Hex colour: §x§R§R§G§G§B§B or &x&R&R&G&G&B&B
-        let hex = "#";
-        let valid = true;
-        for (let j = 0; j < 6; j++) {
-          const sectionIdx = i + 2 + j * 2;
-          if (raw[sectionIdx] === marker && /^[0-9a-f]$/i.test(raw[sectionIdx + 1])) {
-            hex += raw[sectionIdx + 1];
-          } else {
-            valid = false;
-            break;
-          }
-        }
-        if (valid) {
-          setColor(hex.toUpperCase());
-          i += 14; // skip §x + 6×(§digit)
-          continue;
-        }
-      }
-
-      if (STANDARD_COLORS[code]) {
-        setColor(STANDARD_COLORS[code]);
-        i += 2;
-        continue;
-      }
-
-      switch (code) {
-        case "k":
-          pushSegment();
-          obfuscated = true;
-          i += 2;
-          continue;
-        case "l":
-          pushSegment();
-          bold = true;
-          i += 2;
-          continue;
-        case "m":
-          pushSegment();
-          strikethrough = true;
-          i += 2;
-          continue;
-        case "n":
-          pushSegment();
-          underline = true;
-          i += 2;
-          continue;
-        case "o":
-          pushSegment();
-          italic = true;
-          i += 2;
-          continue;
-        case "r":
-          setColor(undefined);
-          i += 2;
-          continue;
-      }
-
-      // Skip unknown section codes, but preserve literal ampersands.
-      if (marker === "\u00a7") {
-        i += 2;
-        continue;
-      }
+    if ((marker !== "§" && marker !== "&") || i + 1 === raw.length) {
+      text += marker;
+      continue;
     }
 
-    currentText += raw[i];
-    i++;
+    const code = raw[i + 1].toLowerCase();
+    let color = STANDARD_COLORS[code];
+    let length = 2;
+    if (code === "#" && marker === "&" && /^[0-9a-f]{6}$/i.test(raw.slice(i + 2, i + 8))) {
+      color = raw.slice(i + 1, i + 8).toUpperCase();
+      length = 8;
+    } else if (code === "x" && /^([&§])x(?:\1[0-9a-f]){6}$/i.test(raw.slice(i, i + 14))) {
+      // Expanded hex codes repeat the same marker before each digit.
+      color = "#" + raw.slice(i + 2, i + 14).replaceAll(marker, "").toUpperCase();
+      length = 14;
+    }
+
+    const decoration = DECORATIONS[code];
+    if (!color && !decoration && code !== "r") {
+      if (marker === "§") i++; // Unknown section codes are discarded.
+      else text += marker;
+      continue;
+    }
+    if (text) segments.push({ text, ...style });
+    text = "";
+    if (decoration) style[decoration] = true;
+    else style = { color };
+    i += length - 1;
   }
 
-  pushSegment();
+  if (text) segments.push({ text, ...style });
   return segments;
 }
 

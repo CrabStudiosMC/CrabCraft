@@ -139,8 +139,8 @@ final class PaperTagServiceRegressionTest {
                 request, actor, TagBridgeProtocol.Status.OK, new TagSnapshot(actor, revision, selected, List.of(PUMPKIN))));
     }
 
-    private static TagBridgeProtocol.Packet lastRequest() {
-        return TagBridgeProtocol.decode(sent.getLast());
+    private static TagBridgeProtocol.Request lastRequest() {
+        return (TagBridgeProtocol.Request) TagBridgeProtocol.decode(sent.getLast());
     }
 
     private static Player player(UUID id) {

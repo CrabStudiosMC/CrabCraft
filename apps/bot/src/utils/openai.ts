@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from "./http.js";
 import config from "./config.js";
 import logger from "./logger.js";
 
@@ -10,20 +11,6 @@ const MAX_AUDIO_BYTES = 2 * 1024 * 1024;
 interface ChatCompletionResponse {
   choices?: Array<{ message?: { content?: string } }>;
   error?: { message?: string };
-}
-
-async function fetchWithTimeout(
-  input: string,
-  init: RequestInit,
-  timeoutMs: number,
-): Promise<Response> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(input, { ...init, signal: controller.signal });
-  } finally {
-    clearTimeout(timeout);
-  }
 }
 
 async function readBodyLimited(

@@ -33,10 +33,7 @@ public final class NickCommand {
 
     public static void register(CrabUtilitiesVelocity plugin) {
         NickCommand listener = new NickCommand(plugin);
-        BrigadierCommand command = new BrigadierCommand(listener.buildNode("nick"));
-        plugin.getServer().getCommandManager().register(
-                plugin.getServer().getCommandManager().metaBuilder(command)
-                        .aliases("nickname").plugin(plugin).build(), command);
+        plugin.registerCommand(listener.buildNode("nick"), "nickname");
         plugin.getServer().getEventManager().register(plugin, listener);
     }
 

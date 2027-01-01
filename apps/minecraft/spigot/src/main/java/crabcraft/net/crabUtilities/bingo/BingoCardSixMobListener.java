@@ -46,14 +46,11 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 
 /** Mob interaction and exact-entity attribution detectors for Bingo #6. */
-public final class BingoCardSixMobListener implements BingoDetector {
+public final class BingoCardSixMobListener extends BingoDetector.Timed {
     private static final long MAX_PERSISTENT_ATTRIBUTION_MILLIS =
             7L * 24 * 60 * 60 * 1_000;
     private static final int MAX_STARTUP_DEFERRAL_ATTEMPTS = 300;
 
-    private final JavaPlugin plugin;
-    private final BiPredicate<Player, BingoTask> tracking;
-    private final BiConsumer<Player, BingoTask> completion;
     private final IntSupplier activeCardId;
     private final NamespacedKey mendingOwnerKey;
     private final NamespacedKey mendingDroppedAtKey;
@@ -64,17 +61,13 @@ public final class BingoCardSixMobListener implements BingoDetector {
     private final NamespacedKey markerPlayerRunKey;
     private final NamespacedKey playerRunKey;
     private final Map<UUID, PendingLavaDestruction> pendingLavaDestructions = new HashMap<>();
-    private final Map<UUID, Long> playerGenerations = new HashMap<>();
-    private long detectorGeneration;
 
     public BingoCardSixMobListener(
             JavaPlugin plugin,
             BiPredicate<Player, BingoTask> tracking,
             BiConsumer<Player, BingoTask> completion,
             IntSupplier activeCardId) {
-        this.plugin = plugin;
-        this.tracking = tracking;
-        this.completion = completion;
+        super(plugin, tracking, completion);
         this.activeCardId = activeCardId;
         this.mendingOwnerKey = new NamespacedKey(plugin, "bingo6_mending_owner");
         this.mendingDroppedAtKey = new NamespacedKey(plugin, "bingo6_mending_dropped");
@@ -357,7 +350,7 @@ public final class BingoCardSixMobListener implements BingoDetector {
 
     @Override
     public void resetPlayer(UUID playerId) {
-        playerGenerations.merge(playerId, 1L, Long::sum);
+        super.resetPlayer(playerId);
         Player player = Bukkit.getPlayer(playerId);
         if (player != null) {
             PersistentDataContainer data = player.getPersistentDataContainer();
@@ -372,22 +365,8 @@ public final class BingoCardSixMobListener implements BingoDetector {
 
     @Override
     public void clear() {
-        detectorGeneration++;
+        super.clear();
         pendingLavaDestructions.clear();
-        playerGenerations.clear();
-    }
-
-    private AttemptToken attemptToken(UUID playerId) {
-        return new AttemptToken(
-                detectorGeneration, playerGenerations.getOrDefault(playerId, 0L));
-    }
-
-    private boolean isCurrent(UUID playerId, AttemptToken token) {
-        return attemptIsCurrent(
-                detectorGeneration,
-                playerGenerations.getOrDefault(playerId, 0L),
-                token.detectorGeneration(),
-                token.playerGeneration());
     }
 
     private PersistentMarker currentMarker(
@@ -639,20 +618,9 @@ public final class BingoCardSixMobListener implements BingoDetector {
                 && attempts < maximumAttempts;
     }
 
-    static boolean attemptIsCurrent(
-            long detectorGeneration,
-            long playerGeneration,
-            long tokenDetectorGeneration,
-            long tokenPlayerGeneration) {
-        return detectorGeneration == tokenDetectorGeneration
-                && playerGeneration == tokenPlayerGeneration;
-    }
-
     private static boolean activelyBlocksWithShield(Player player) {
         return player.getActiveItem().getType() == Material.SHIELD;
     }
-
-    private record AttemptToken(long detectorGeneration, long playerGeneration) {}
 
     private record PersistentMarker(
             UUID playerId, long timestamp, int cardId, long playerRun) {}

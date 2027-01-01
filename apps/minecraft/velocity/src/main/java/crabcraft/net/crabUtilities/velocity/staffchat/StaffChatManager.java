@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public class StaffChatManager {
 
-    static final String PERMISSION = "crabutilities.staffchat";
+    public static final String PERMISSION = "crabutilities.staffchat";
     private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
 
     private final CrabUtilitiesVelocity plugin;

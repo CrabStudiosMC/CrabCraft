@@ -1,5 +1,6 @@
 import {
   ContainerBuilder,
+  MessageFlags,
   SectionBuilder,
   ThumbnailBuilder,
   resolveColor,
@@ -102,4 +103,21 @@ export function logAdminWipe(
 ) {
   const extraLine = extra ? ` ${extra}` : "";
   return `<:PlayerLeft:1251574076061913179> **${target}** was wiped by **${moderator}**. \`${mcUsername}\` was removed from the whitelist.${extraLine}`;
+}
+
+/** Components V2 flags are required even when editing a deferred reply. */
+export function componentMessage(component: ContainerBuilder) {
+  return { components: [component], flags: MessageFlags.IsComponentsV2 as const };
+}
+
+export function privateMessage(component: ContainerBuilder) {
+  return { components: [component], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral };
+}
+
+export function componentError(text: string) {
+  return componentMessage(errorContainer(text));
+}
+
+export function privateError(text: string) {
+  return privateMessage(errorContainer(text));
 }

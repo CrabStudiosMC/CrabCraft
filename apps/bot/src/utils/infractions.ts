@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from "./http.js";
 import logger from "./logger.js";
 import config from "./config.js";
 
@@ -31,11 +32,7 @@ export async function fetchPlayerInfractions(
   const safeLimit = Math.max(1, Math.min(25, limit));
   const url = `${config.CRABCRAFT_API_URL}/players/${uuid}/infractions?limit=${safeLimit}`;
   try {
-    const ctrl = new AbortController();
-    const timeout = setTimeout(() => ctrl.abort(), 5000);
-    const res = await fetch(url, { signal: ctrl.signal }).finally(() =>
-      clearTimeout(timeout),
-    );
+    const res = await fetchWithTimeout(url, {}, 5000);
     if (!res.ok) {
       return {
         username,

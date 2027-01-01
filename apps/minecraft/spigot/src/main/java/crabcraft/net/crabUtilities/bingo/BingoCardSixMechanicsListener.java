@@ -38,7 +38,7 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** Inventory, crafting and per-player progress detectors for Bingo #6. */
-public final class BingoCardSixMechanicsListener implements BingoDetector {
+public final class BingoCardSixMechanicsListener extends BingoDetector.Timed {
     private static final int FISH_TREASURE = 1;
     private static final int FISH_JUNK = 2;
     private static final int ALL_FISH_CATEGORIES = FISH_TREASURE | FISH_JUNK;
@@ -62,26 +62,19 @@ public final class BingoCardSixMechanicsListener implements BingoDetector {
             Material.TRIPWIRE_HOOK,
             Material.BAMBOO);
 
-    private final JavaPlugin plugin;
-    private final BiPredicate<Player, BingoTask> tracking;
-    private final BiConsumer<Player, BingoTask> completion;
     private final IntSupplier activeCardId;
     private final NamespacedKey progressCardKey;
     private final NamespacedKey fishFlagsKey;
     private final NamespacedKey enchantedItemsKey;
-    private final Map<UUID, Long> playerGenerations = new HashMap<>();
     private final Map<UUID, PendingResult> pendingPotCrafts = new HashMap<>();
     private final Map<UUID, PendingResult> pendingSmithingDrops = new HashMap<>();
-    private long detectorGeneration;
 
     public BingoCardSixMechanicsListener(
             JavaPlugin plugin,
             BiPredicate<Player, BingoTask> tracking,
             BiConsumer<Player, BingoTask> completion,
             IntSupplier activeCardId) {
-        this.plugin = plugin;
-        this.tracking = tracking;
-        this.completion = completion;
+        super(plugin, tracking, completion);
         this.activeCardId = activeCardId;
         this.progressCardKey = new NamespacedKey(plugin, "bingo6_progress_card");
         this.fishFlagsKey = new NamespacedKey(plugin, "bingo6_fish_flags");
@@ -152,7 +145,7 @@ public final class BingoCardSixMechanicsListener implements BingoDetector {
 
     private void scheduleEnderChestCheck(Player player) {
         UUID playerId = player.getUniqueId();
-        AttemptToken token = tokenFor(playerId);
+        AttemptToken token = attemptToken(playerId);
         Bukkit.getScheduler().runTask(plugin, () -> {
             Player current = Bukkit.getPlayer(playerId);
             if (current != null
@@ -182,7 +175,7 @@ public final class BingoCardSixMechanicsListener implements BingoDetector {
         ItemStack expectedResult = result.clone();
         StackSnapshot[] inputs = smithingInputs(inventory);
         UUID playerId = player.getUniqueId();
-        AttemptToken token = tokenFor(playerId);
+        AttemptToken token = attemptToken(playerId);
         if (event.getAction() != InventoryAction.MOVE_TO_OTHER_INVENTORY) {
             PendingResult pending = new PendingResult(expectedResult, token);
             pendingSmithingDrops.put(playerId, pending);
@@ -234,7 +227,7 @@ public final class BingoCardSixMechanicsListener implements BingoDetector {
         if (!hasFourDistinctSherds(matrix)) return;
 
         UUID playerId = player.getUniqueId();
-        AttemptToken token = tokenFor(playerId);
+        AttemptToken token = attemptToken(playerId);
         PendingResult pending = new PendingResult(event.getCurrentItem().clone(), token);
         pendingPotCrafts.put(playerId, pending);
         Bukkit.getScheduler().runTask(
@@ -257,7 +250,7 @@ public final class BingoCardSixMechanicsListener implements BingoDetector {
 
     @Override
     public void resetPlayer(UUID playerId) {
-        playerGenerations.merge(playerId, 1L, Long::sum);
+        super.resetPlayer(playerId);
         pendingPotCrafts.remove(playerId);
         pendingSmithingDrops.remove(playerId);
         Player player = Bukkit.getPlayer(playerId);
@@ -266,8 +259,7 @@ public final class BingoCardSixMechanicsListener implements BingoDetector {
 
     @Override
     public void clear() {
-        detectorGeneration++;
-        playerGenerations.clear();
+        super.clear();
         pendingPotCrafts.clear();
         pendingSmithingDrops.clear();
     }
@@ -289,16 +281,6 @@ public final class BingoCardSixMechanicsListener implements BingoDetector {
         data.remove(progressCardKey);
         data.remove(fishFlagsKey);
         data.remove(enchantedItemsKey);
-    }
-
-    private AttemptToken tokenFor(UUID playerId) {
-        return new AttemptToken(
-                detectorGeneration, playerGenerations.getOrDefault(playerId, 0L));
-    }
-
-    private boolean isCurrent(UUID playerId, AttemptToken token) {
-        return detectorGeneration == token.detectorGeneration()
-                && playerGenerations.getOrDefault(playerId, 0L) == token.playerGeneration();
     }
 
     static int fishingCategory(ItemStack item) {
@@ -453,8 +435,6 @@ public final class BingoCardSixMechanicsListener implements BingoDetector {
         return action == InventoryAction.DROP_ALL_SLOT
                 || action == InventoryAction.DROP_ONE_SLOT;
     }
-
-    private record AttemptToken(long detectorGeneration, long playerGeneration) {}
 
     private record PendingResult(ItemStack result, AttemptToken token) {}
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Rank from "./Rank";
 import LeaderboardRows from "@/components/LeaderboardRows";
 import {
   LeaderboardPlayerLink,
@@ -86,26 +87,7 @@ export default function AwardLeaderboardRows({ awardId, unit, showHidden, initia
                 : "bg-paper/60 dark:bg-[#2a221b]/40"
             }`}
           >
-            <span
-              className={`w-9 sm:w-14 text-sm font-bold shrink-0 ${
-                entry.rank === 1
-                  ? "text-yellow-500"
-                  : entry.rank === 2
-                    ? "text-gray-400"
-                    : entry.rank === 3
-                      ? "text-amber-600"
-                      : "text-gray-400 dark:text-gray-500"
-              }`}
-            >
-              {entry.rank}
-              {entry.rank === 1
-                ? "st"
-                : entry.rank === 2
-                  ? "nd"
-                  : entry.rank === 3
-                    ? "rd"
-                    : "th"}
-            </span>
+            <Rank rank={entry.rank} className="w-9 sm:w-14 shrink-0" />
             <LeaderboardPlayerAvatar
               player={entry}
               size={32}

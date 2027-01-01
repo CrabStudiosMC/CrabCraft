@@ -1,5 +1,7 @@
 package crabcraft.net.crabUtilities.bingo;
 
+import static crabcraft.net.crabUtilities.bingo.BingoDetector.isFresh;
+
 import io.papermc.paper.event.player.PlayerStopUsingItemEvent;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -18,7 +20,6 @@ import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Breeze;
 import org.bukkit.entity.BreezeWindCharge;
 import org.bukkit.entity.Enemy;
-import org.bukkit.entity.Entity;
 import org.bukkit.entity.Firework;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
@@ -39,21 +40,16 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** Event-driven detectors for the combat and projectile tasks in Bingo #4. */
-public final class BingoCardFourCombatListener implements BingoDetector {
-    private static final int MAX_TRANSIENT_ENTRIES = 4_096;
+public final class BingoCardFourCombatListener extends BingoDetector.Timed {
     private static final int SPEAR_SESSION_RETENTION_TICKS = 20 * 16;
     private static final int BREEZE_CHARGE_RETENTION_TICKS = 20 * 60;
     private static final int PROJECTILE_RETENTION_TICKS = 20 * 60 * 5;
     private static final double POT_MINIMUM_DISTANCE_SQUARED = 10.0 * 10.0;
 
-    private final JavaPlugin plugin;
-    private final BiPredicate<Player, BingoTask> tracking;
-    private final BiConsumer<Player, BingoTask> completion;
     private final Map<UUID, SpearSession> spearSessions = new HashMap<>();
     private final Map<UUID, BreezeChargeAttempt> breezeCharges = new HashMap<>();
     private final Map<UUID, ProjectileAttempt> potProjectiles = new HashMap<>();
     private final Map<UUID, FireworkAttempt> fireworkShots = new HashMap<>();
-    private final Map<UUID, Long> playerGenerations = new HashMap<>();
     private long detectorGeneration;
     private int lastPruneTick = Integer.MIN_VALUE;
 
@@ -61,9 +57,7 @@ public final class BingoCardFourCombatListener implements BingoDetector {
             JavaPlugin plugin,
             BiPredicate<Player, BingoTask> tracking,
             BiConsumer<Player, BingoTask> completion) {
-        this.plugin = plugin;
-        this.tracking = tracking;
-        this.completion = completion;
+        super(plugin, tracking, completion);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -313,7 +307,7 @@ public final class BingoCardFourCombatListener implements BingoDetector {
     @Override
     public void clear() {
         detectorGeneration++;
-        playerGenerations.clear();
+        super.clear();
         lastPruneTick = Integer.MIN_VALUE;
         spearSessions.clear();
         breezeCharges.clear();
@@ -340,7 +334,7 @@ public final class BingoCardFourCombatListener implements BingoDetector {
     }
 
     private void invalidatePlayerAttempts(UUID playerId) {
-        playerGenerations.merge(playerId, 1L, Long::sum);
+        super.resetPlayer(playerId);
         spearSessions.remove(playerId);
         potProjectiles.values().removeIf(attempt -> attempt.playerId().equals(playerId));
         fireworkShots.values().removeIf(attempt -> attempt.playerId().equals(playerId));
@@ -367,15 +361,6 @@ public final class BingoCardFourCombatListener implements BingoDetector {
                         || !isCurrent(attempt.playerId(), attempt.token()));
     }
 
-    private AttemptToken attemptToken(UUID playerId) {
-        return new AttemptToken(detectorGeneration, playerGenerations.getOrDefault(playerId, 0L));
-    }
-
-    private boolean isCurrent(UUID playerId, AttemptToken token) {
-        return token.detectorGeneration() == detectorGeneration
-                && token.playerGeneration() == playerGenerations.getOrDefault(playerId, 0L);
-    }
-
     private static boolean isSpear(ItemStack item) {
         return item != null && isSpear(item.getType());
     }
@@ -392,18 +377,6 @@ public final class BingoCardFourCombatListener implements BingoDetector {
         double y = block.getY() + 0.5 - attempt.y();
         double z = block.getZ() + 0.5 - attempt.z();
         return x * x + y * y + z * z;
-    }
-
-    private static boolean isFresh(int earlier, int current, int maximumAge) {
-        int age = current - earlier;
-        return age >= 0 && age <= maximumAge;
-    }
-
-    private static <K, V> void putBounded(Map<K, V> map, K key, V value) {
-        if (!map.containsKey(key) && map.size() >= MAX_TRANSIENT_ENTRIES) {
-            map.remove(map.keySet().iterator().next());
-        }
-        map.put(key, value);
     }
 
     static final class CombatPolicy {
@@ -457,8 +430,6 @@ public final class BingoCardFourCombatListener implements BingoDetector {
                     && distanceSquared >= minimumDistanceSquared;
         }
     }
-
-    private record AttemptToken(long detectorGeneration, long playerGeneration) {}
 
     private record SpearSession(
             UUID playerId,

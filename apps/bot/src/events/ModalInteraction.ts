@@ -1,21 +1,15 @@
-import Event from "../structures/Event.js";
 import config from "../utils/config.js";
 import { isModerator } from "../utils/discordAccess.js";
-import {
-  errorContainer,
-  primaryContainer,
-  logAutoReject,
-  logDeny,
-} from "../utils/embeds.js";
+import { errorContainer, primaryContainer, logAutoReject, logDeny, privateError, componentError, componentMessage } from "../utils/embeds.js";
 import logger from "../utils/logger.js";
 import {
   type GuildMember,
+  type Interaction,
   type ModalSubmitInteraction,
   type TextChannel,
   ButtonBuilder,
   ButtonStyle,
   ActionRowBuilder,
-  ComponentType,
   ContainerBuilder,
   SectionBuilder,
   ThumbnailBuilder,
@@ -24,25 +18,25 @@ import {
 
 import mysql from "../utils/database.js";
 import * as appDb from "../utils/appDb.js";
-import { storeRetry, getRetry } from "../utils/retryStore.js";
+import { storeRetry, getRetry, type FullAppData } from "../utils/retryStore.js";
 import { resolveUsername } from "../utils/mojang.js";
 import { CHANNEL_DELETE_DELAY_MS } from "../utils/constants.js";
 import { saveTranscriptToLog } from "../utils/transcript.js";
 import {
   applicationDeniedMessage,
+  disableApplicationButtons,
 } from "../utils/applicationMessages.js";
 import {
   fetchPlayerInfractions,
   type TicketInfractionInfo,
 } from "../utils/infractions.js";
 import {
-  buildTicketLimitNotice,
   getCategoryMeta,
   getPlayerInfo,
   type EvidenceFile,
 } from "../utils/ticket.js";
 import {
-  getLiveOpenTicketsForCategory,
+  replyIfTicketLimitReached,
   openTicket,
 } from "../utils/ticketFlow.js";
 import {
@@ -90,728 +84,386 @@ function buildApplicationActionRow(
   );
 }
 
-export default class ModalInteractionEvent extends Event {
-  constructor() {
-    super("ModalInteraction", "interactionCreate", false);
+function readAnswers({ fields }: ModalSubmitInteraction, seasonId: string): FullAppData | null {
+  const age = parseApplicantAge(fields.getTextInputValue("age"));
+  if (age === null) return null;
+  return {
+    type: "full", seasonId, age,
+    joinReason: fields.getTextInputValue("join-reason"),
+    aboutYou: fields.getTextInputValue("about-you"),
+    referralSource: fields.getStringSelectValues("referral-source")[0] ?? "",
+  };
+}
+
+function applicationData(answers: FullAppData, minecraftUsername: string, minecraftUuid: string) {
+  const { age, joinReason, aboutYou, referralSource } = answers;
+  return { minecraftUsername, minecraftUuid, age, ageMet: true, joinReason, aboutYou, referralSource: referralSource || undefined };
+}
+
+function submission(data: ReturnType<typeof applicationData>, season: string, edited: boolean) {
+  const { minecraftUsername, minecraftUuid, age, joinReason, aboutYou, referralSource } = data;
+  const fields = [
+    `**${APPLICATION_QUESTIONS.age}**\n${age}`,
+    `**${APPLICATION_QUESTIONS.joinReason}**\n${joinReason}`,
+    `**${APPLICATION_QUESTIONS.aboutYou}**\n${aboutYou}`,
+  ];
+  if (referralSource)
+    fields.push(`**${APPLICATION_QUESTIONS.referralSource}**\n${referralSource}`);
+
+  const title = edited ? "Application Submitted (Edited)" : "Application Submitted";
+  const section = new SectionBuilder()
+    .addTextDisplayComponents(td => td.setContent(`## ${title}\n**Minecraft Username**\n${minecraftUsername}`))
+    .setThumbnailAccessory(new ThumbnailBuilder().setURL(`https://api.mineatar.io/body/full/${minecraftUuid}?scale=12`));
+  const container = new ContainerBuilder()
+    .addSectionComponents(section)
+    .addTextDisplayComponents(td => td.setContent(fields.join("\n\n")));
+  return {
+    components: [container, buildApplicationActionRow(minecraftUsername, season)],
+    flags: MessageFlags.IsComponentsV2 as const,
+  };
+}
+
+async function clearSource(interaction: ModalSubmitInteraction) {
+  await interaction.message?.delete().catch(() => null);
+  await interaction.deleteReply().catch(() => null);
+}
+
+type Submission = { kind: "new"; seasonId: string } | { kind: "retry" };
+
+async function submitApplication(interaction: ModalSubmitInteraction, source: Submission) {
+  const retry = source.kind === "retry";
+  if (!retry && !interaction.member) {
+    await interaction.reply(componentError("Member information is missing. Please rejoin the server."));
+    return;
+  }
+  // Acknowledge before consuming the retry or starting any remote request.
+  if (retry) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const answers = retry ? getRetry(interaction.user.id) : readAnswers(interaction, source.seasonId);
+  if (answers?.type !== "full") {
+    if (retry) await interaction.editReply(componentError("Your saved application answers are unavailable. Please start a new application."));
+    else await interaction.reply(privateError("Please enter your age as a whole number."));
+    return;
+  }
+  if (!retry) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  const channel = interaction.channel as TextChannel;
+  const log = await (interaction.member as GuildMember).guild.channels
+    .fetch(config.LOG_CHANNEL_ID).catch(() => null) as TextChannel | null;
+  if (answers.age < 17) {
+    await channel.send(componentError("**Sorry**, you must be 17 or older to join CrabCraft."));
+    await clearSource(interaction);
+    await log?.send({
+      content: logAutoReject(interaction.user.id, "Age requirement not met (must be 17+)"),
+      allowedMentions: { parse: [] },
+    }).catch(() => null);
+    return;
   }
 
-  async execute(interaction: ModalSubmitInteraction) {
-    if (!interaction.isModalSubmit() || interaction.guildId !== config.GUILD_ID) return;
+  const username = interaction.fields.getTextInputValue("minecraft-username");
+  const resolved = await resolveUsername(username);
+  if (!resolved) {
+    storeRetry(interaction.user.id, answers);
+    const instruction = retry ? "try again" : "try a different username";
+    const error = errorContainer(
+      `**Sorry**, the provided username: \`${username}\` is not a valid Minecraft Java username.\n\nClick below to ${instruction}.`,
+    );
+    await channel.send({ components: [error, retryButtonRow("retry-username")], flags: MessageFlags.IsComponentsV2 });
+    return clearSource(interaction);
+  }
+  await saveApplication(interaction, log, answers.seasonId, applicationData(answers, username, resolved.uuid));
+}
 
-    // ── Full Application ──────────────────────────────────────────────
-    const [action, seasonId, denialSeason] = interaction.customId.split(":");
-    if (((action === "application" || action === "edit-application") && !seasonId)
-      || (action === "deny_modal" && !denialSeason)) {
-      await interaction.reply({
-        components: [errorContainer("This form has expired. Open it again to continue.")],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-      });
-      return;
-    }
-    if (action === "application") {
-      const ageInput = interaction.fields.getTextInputValue("age");
-      const minecraftUsername =
-        interaction.fields.getTextInputValue("minecraft-username");
-      const joinReason = interaction.fields.getTextInputValue("join-reason");
-      const aboutYou = interaction.fields.getTextInputValue("about-you");
-      const referralSource =
-        interaction.fields.getStringSelectValues("referral-source")[0] ?? "";
-
-      if (!interaction.member) {
-        await interaction.reply({
-          components: [
-            errorContainer(
-              "Member information is missing. Please rejoin the server.",
-            ),
-          ],
-          flags: MessageFlags.IsComponentsV2,
-        });
-        return;
-      }
-
-      const age = parseApplicantAge(ageInput);
-      if (age === null) {
-        await interaction.reply({
-          components: [
-            errorContainer("Please enter your age as a whole number."),
-          ],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      // Discord requires an acknowledgement before any potentially slow lookup.
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-      const logChannel = await (
-        interaction.member as GuildMember
-      ).guild.channels.fetch(config.LOG_CHANNEL_ID).catch(() => null) as TextChannel | null;
-
-      if (age < 17) {
-        await (interaction.channel as TextChannel).send({
-          components: [
-            errorContainer(
-              "**Sorry**, you must be 17 or older to join CrabCraft.",
-            ),
-          ],
-          flags: MessageFlags.IsComponentsV2,
-        });
-        await interaction.message?.delete().catch(() => null);
-        await interaction.deleteReply().catch(() => null);
-        if (logChannel) {
-          await logChannel.send({
-            content: logAutoReject(
-              interaction.user.id,
-              "Age requirement not met (must be 17+)",
-            ),
-            allowedMentions: { parse: [] },
-          }).catch(() => null);
-        }
-        return;
-      }
-
-      const resolved = await resolveUsername(minecraftUsername);
-      if (!resolved) {
-        storeRetry(interaction.user.id, {
-          type: "full",
-          seasonId,
-          age,
-          joinReason,
-          aboutYou,
-          referralSource,
-        });
-        await (interaction.channel as TextChannel).send({
-          components: [
-            errorContainer(
-              `**Sorry**, the provided username: \`${minecraftUsername}\` is not a valid Minecraft Java username.\n\nClick below to try a different username.`,
-            ),
-            retryButtonRow("retry-username"),
-          ],
-          flags: MessageFlags.IsComponentsV2,
-        });
-        await interaction.message?.delete().catch(() => null);
-        await interaction.deleteReply().catch(() => null);
-        return;
-      }
-
-      await this.processFullApplication(
-        interaction,
-        logChannel,
-        minecraftUsername,
-        resolved.uuid,
-        age,
-        joinReason,
-        aboutYou,
-        referralSource,
-        seasonId,
-      );
-      return;
-    }
-
-    // ── Full Application Retry ────────────────────────────────────────
-    if (interaction.customId === "retry-application") {
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-      const minecraftUsername =
-        interaction.fields.getTextInputValue("minecraft-username");
-      const stored = getRetry(interaction.user.id);
-
-      if (!stored || stored.type !== "full") {
-        await interaction.editReply({
-          components: [
-            errorContainer(
-              "Your saved application answers are unavailable. Please start a new application.",
-            ),
-          ],
-          flags: MessageFlags.IsComponentsV2,
-        });
-        return;
-      }
-
-      const logChannel = await (
-        interaction.member as GuildMember
-      ).guild.channels.fetch(config.LOG_CHANNEL_ID).catch(() => null) as TextChannel | null;
-
-      const resolved = await resolveUsername(minecraftUsername);
-      if (!resolved) {
-        // Re-store so they can retry again
-        storeRetry(interaction.user.id, stored);
-        await (interaction.channel as TextChannel).send({
-          components: [
-            errorContainer(
-              `**Sorry**, the provided username: \`${minecraftUsername}\` is not a valid Minecraft Java username.\n\nClick below to try again.`,
-            ),
-            retryButtonRow("retry-username"),
-          ],
-          flags: MessageFlags.IsComponentsV2,
-        });
-        await interaction.message?.delete().catch(() => null);
-        await interaction.deleteReply().catch(() => null);
-        return;
-      }
-
-      await this.processFullApplication(
-        interaction,
-        logChannel,
-        minecraftUsername,
-        resolved.uuid,
-        stored.age,
-        stored.joinReason,
-        stored.aboutYou,
-        stored.referralSource,
-        stored.seasonId,
-      );
-      return;
-    }
-
-    // ── Edit Application ──────────────────────────────────────────────
-    if (action === "edit-application") {
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-      const minecraftUsername = interaction.fields.getTextInputValue("minecraft-username");
-      const ageInput = interaction.fields.getTextInputValue("age");
-      const joinReason = interaction.fields.getTextInputValue("join-reason");
-      const aboutYou = interaction.fields.getTextInputValue("about-you");
-      const referralSource =
-        interaction.fields.getStringSelectValues("referral-source")[0] ?? "";
-
-      // Verify application is still pending
-      const application = await appDb.getPendingApplication(interaction.user.id, seasonId);
-      if (!application?.season) {
-        await interaction.editReply({
-          components: [errorContainer("Your application can no longer be edited.")],
-          flags: MessageFlags.IsComponentsV2,
-        });
-        return;
-      }
-
-      const age = parseApplicantAge(ageInput);
-      if (age === null) {
-        await interaction.editReply({
-          components: [errorContainer("Please enter your age as a whole number.")],
-          flags: MessageFlags.IsComponentsV2,
-        });
-        return;
-      }
-      if (age < 17) {
-        await interaction.editReply({
-          components: [errorContainer("You must be 17 or older to join CrabCraft.")],
-          flags: MessageFlags.IsComponentsV2,
-        });
-        return;
-      }
-
-      // Validate MC username
-      const resolved = await resolveUsername(minecraftUsername);
-      if (!resolved) {
-        await interaction.editReply({
-          components: [
-            errorContainer(
-              `**Sorry**, the provided username: \`${minecraftUsername}\` is not a valid Minecraft Java username.`,
-            ),
-          ],
-          flags: MessageFlags.IsComponentsV2,
-        });
-        return;
-      }
-
-      // Update database. The MC link in `players` is claimed at accept
-      // time only — here we just refresh the application row and keep
-      // the player's discord_username current.
-      try {
-        const updated = await appDb.updateApplication(interaction.user.id, application.season, {
-          minecraftUsername: minecraftUsername,
-          minecraftUuid: resolved.uuid,
-          age,
-          ageMet: true,
-          joinReason: joinReason,
-          aboutYou,
-          referralSource: referralSource || undefined,
-        });
-        if (!updated) {
-          await interaction.editReply({
-            components: [errorContainer("Your application can no longer be edited.")],
-            flags: MessageFlags.IsComponentsV2,
-          });
-          return;
-        }
-        await appDb.upsertUser({
-          discordId: interaction.user.id,
-          discordUsername: interaction.user.username,
-        });
-      } catch (e) {
-        logger.error("Failed to update application in database:", e);
-        await interaction.editReply({
-          components: [errorContainer("**Error!** Failed to update your application. Please contact a moderator.")],
-          flags: MessageFlags.IsComponentsV2,
-        });
-        return;
-      }
-
-      // Re-render the application-submitted message (the one this modal was
-      // opened from) with the updated details after acknowledging the modal.
-      const fields = [
-        `**${APPLICATION_QUESTIONS.age}**\n${age}`,
-        `**${APPLICATION_QUESTIONS.joinReason}**\n${joinReason}`,
-        `**${APPLICATION_QUESTIONS.aboutYou}**\n${aboutYou}`,
-      ];
-      if (referralSource)
-        fields.push(`**${APPLICATION_QUESTIONS.referralSource}**\n${referralSource}`);
-
-      const updatedContainer = new ContainerBuilder()
-        .addSectionComponents(
-          new SectionBuilder()
-            .addTextDisplayComponents((td) =>
-              td.setContent(
-                `## Application Submitted (Edited)\n**Minecraft Username**\n${minecraftUsername}`,
-              ),
-            )
-            .setThumbnailAccessory(
-              new ThumbnailBuilder().setURL(
-                `https://api.mineatar.io/body/full/${resolved.uuid}?scale=12`,
-              ),
-            ),
-        )
-        .addTextDisplayComponents((td) => td.setContent(fields.join("\n\n")));
-
-      if (interaction.isFromMessage()) {
-        await interaction.message.edit({
-          components: [
-            updatedContainer,
-            buildApplicationActionRow(minecraftUsername, application.season),
-          ],
-          flags: MessageFlags.IsComponentsV2,
-        });
-        await interaction.deleteReply().catch(() => null);
-      } else {
-        await interaction.editReply({
-          components: [primaryContainer("Your application has been updated.")],
-          flags: MessageFlags.IsComponentsV2,
-        });
-      }
-      return;
-    }
-
-    // ── Ticket Intake Modal ──────────────────────────────────────────
-    if (interaction.customId.startsWith("ticket_modal:")) {
-      const category = interaction.customId.split(":")[1];
-      const meta = getCategoryMeta(category);
-      if (!meta) {
-        await interaction.reply({
-          components: [errorContainer("Unknown ticket category.")],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      // Re-check the rate limit (the user might have opened another since clicking).
-      try {
-        const sameCategory = await getLiveOpenTicketsForCategory(
-          interaction.client,
-          interaction.user.id,
-          meta.category,
-        );
-        if (sameCategory.length >= meta.maxOpen) {
-          await interaction.reply({
-            components: [
-              errorContainer(
-                buildTicketLimitNotice(
-                  meta,
-                  sameCategory.map((t) => t.channel_id),
-                ),
-              ),
-            ],
-            flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-          });
-          return;
-        }
-      } catch (e) {
-        logger.error("Ticket: rate-limit re-check failed:", e);
-      }
-
-      // Defer with the Components V2 flag so the follow-up editReply containers
-      // render. The flag is fixed at message creation and cannot be added later.
-      await interaction.deferReply({
-        flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2,
-      });
-
-      // Collect intake field values.
-      const intake: Record<string, string> = {};
-      for (const field of meta.fields) {
-        try {
-          const value = interaction.fields.getTextInputValue(field.id);
-          if (value && value.trim().length > 0) intake[field.id] = value.trim();
-        } catch {
-          // Field missing — skip.
-        }
-      }
-
-      const missingRequired = meta.fields
-        .filter((field) => field.required && !intake[field.id])
-        .map((field) => field.display);
-      if (missingRequired.length > 0) {
-        await interaction.editReply({
-          components: [
-            errorContainer(
-              `**Missing required field.** Please reopen the form and complete: ${missingRequired.join(", ")}.`,
-            ),
-          ],
-          flags: MessageFlags.IsComponentsV2,
-        });
-        return;
-      }
-
-      // Collect any uploaded evidence files (griefing reports).
-      const evidenceFiles: EvidenceFile[] = [];
-      if (meta.fileField) {
-        try {
-          const files = interaction.fields.getUploadedFiles(meta.fileField.id);
-          if (files) {
-            for (const file of files.values()) {
-              evidenceFiles.push({
-                url: file.url,
-                name: file.name ?? "file",
-                contentType: file.contentType ?? null,
-              });
-            }
-          }
-        } catch {
-          // No files uploaded — fine, the field is optional.
-        }
-      }
-
-      // Pull player context up-front: it provides the linked Minecraft account
-      // used for the appeal punishment lookup, and is reused for the ticket row
-      // and header below.
-      const player = await getPlayerInfo(
-        interaction.user.id,
-        interaction.user.tag,
-      );
-
-      // Appeals: only load punishment history for the Discord account's
-      // verified Minecraft link. A typed username is not proof of ownership.
-      let ticketInfractionInfo: TicketInfractionInfo | null = null;
-      if (meta.category === "appeal") {
-        let uuid = player.minecraftUuid;
-        let name = player.minecraftUsername;
-
-        if (uuid) {
-          const lookupName = name ?? interaction.user.username;
-          intake.resolved_minecraft_username = lookupName;
-          intake.resolved_minecraft_uuid = uuid;
-          ticketInfractionInfo = await fetchPlayerInfractions(
-            lookupName,
-            uuid,
-            25,
-          );
-        } else {
-          ticketInfractionInfo = {
-            username: name ?? interaction.user.username,
-            uuid: null,
-            infractions: null,
-            error: "no verified Minecraft account is linked to this Discord user",
-          };
-        }
-      }
-
-      await openTicket({
-        interaction,
-        meta,
-        player,
-        intake,
-        evidenceFiles,
-        ticketInfractionInfo,
-      });
-      return;
-    }
-
-    // ── Deny Modal ──
-    if (
-      interaction.customId === "deny_modal" ||
-      interaction.customId.startsWith("deny_modal:")
-    ) {
-      if (!(await isModerator(interaction))) {
-        await interaction.reply({
-          content: "Only moderators can do this.",
-          flags: MessageFlags.Ephemeral,
-        });
-        return;
-      }
-      // Acknowledge without a visible reply; disabling the buttons + the
-      // denial message in the channel is the confirmation. (The deny modal is
-      // always shown from the Deny button, so it is from a message.)
-      if (!interaction.isFromMessage()) return;
-      await interaction.deferUpdate();
-
-      // The deny modal leads with a preset-reason dropdown and a custom-reason
-      // text box. Either may be absent (both are optional), so read each
-      // defensively and let resolveDenyReason combine them.
-      let presetValue: string | undefined;
-      try {
-        presetValue = interaction.fields.getStringSelectValues(
-          DENY_REASON_PRESET_SELECT_ID,
-        )[0];
-      } catch {
-        presetValue = undefined;
-      }
-      let customReason = "";
-      try {
-        customReason = interaction.fields.getTextInputValue(
-          DENY_REASON_CUSTOM_ID,
-        );
-      } catch {
-        customReason = "";
-      }
-      const reason = resolveDenyReason(presetValue, customReason);
-
-      const appChannel = interaction.channel as TextChannel;
-      const denyRecord = await appDb
-        .getApplicationChannelByChannelId(interaction.channelId ?? "")
-        .catch(() => null);
-
-      if (!interaction.guild) return;
-      const applicantId = denyRecord?.applicant_id;
-      const denied = applicantId
-        ? await appDb.denyApplication(applicantId, reason, interaction.user.id, denialSeason)
-          .catch((error) => {
-            logger.error("Failed to deny application:", error);
-            return null;
-          })
-        : null;
-      if (!denied || !applicantId) {
-        await interaction.followUp({
-          components: [errorContainer("Could not deny this application. Check that it is pending for the current season.")],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
-        return;
-      }
-      const logChannel = await interaction.guild.channels
-        .fetch(config.LOG_CHANNEL_ID)
-        .catch(() => null) as TextChannel | null;
-
-      if (interaction.message) {
-        try {
-          const disabledRows = interaction.message.components
-            .filter(
-              (
-                row,
-              ): row is (typeof interaction.message.components)[number] & {
-                type: ComponentType.ActionRow;
-                components: any[];
-              } => row.type === ComponentType.ActionRow,
-            )
-            .map((row) =>
-              new ActionRowBuilder<ButtonBuilder>().addComponents(
-                row.components.map((btn: any) =>
-                  ButtonBuilder.from(btn.toJSON()).setDisabled(true),
-                ),
-              ),
-            );
-          const otherComponents = interaction.message.components.filter(
-            (row) => row.type !== ComponentType.ActionRow,
-          );
-          await interaction.message.edit({
-            components: [...otherComponents, ...disabledRows],
-            flags: MessageFlags.IsComponentsV2,
-          });
-        } catch (e) {
-          logger.error("Failed to disable accept/deny buttons:", e);
-        }
-      }
-
-      try {
-        await appChannel.send({
-          content: applicationDeniedMessage(reason),
-        });
-      } catch (e) {
-        logger.error("Failed to send denial message:", e);
-      }
-
-      if (logChannel) {
-        await logChannel.send({
-          content: logDeny(applicantId, denied.minecraftUsername, reason, `${interaction.user}`),
-          allowedMentions: { parse: [] },
-        }).catch(() => null);
-        await saveTranscriptToLog(appChannel, logChannel);
-      }
-
-      // Schedule deletion: the periodic + startup cleanup scans remove the
-      // channel once this passes (restart-safe).
-      const denyDeleteAt = Math.floor((Date.now() + CHANNEL_DELETE_DELAY_MS) / 1000);
-      await appDb
-        .setApplicationChannelDeleteAfter(appChannel.id, denyDeleteAt)
-        .catch(() => null);
-      return;
-    }
+async function editApplication(interaction: ModalSubmitInteraction, seasonId: string) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const application = await appDb.getPendingApplication(interaction.user.id, seasonId);
+  if (!application?.season) {
+    await interaction.editReply(componentError("Your application can no longer be edited."));
+    return;
+  }
+  const answers = readAnswers(interaction, seasonId);
+  if (!answers || answers.age < 17) {
+    await interaction.editReply(componentError(answers
+      ? "You must be 17 or older to join CrabCraft."
+      : "Please enter your age as a whole number."));
+    return;
+  }
+  const minecraftUsername = interaction.fields.getTextInputValue("minecraft-username");
+  // Validate MC username
+  const resolved = await resolveUsername(minecraftUsername);
+  if (!resolved) {
+    await interaction.editReply(componentError(
+      `**Sorry**, the provided username: \`${minecraftUsername}\` is not a valid Minecraft Java username.`,
+    ));
+    return;
   }
 
-  // ── Shared: process a validated full application ───────────────────
-  private async processFullApplication(
-    interaction: ModalSubmitInteraction,
-    logChannel: TextChannel | null,
-    minecraftUsername: string,
-    UUID: string,
-    age: number,
-    joinReason: string,
-    aboutYou: string,
-    referralSource: string,
-    seasonId: string,
-  ) {
-    const channel = interaction.channel as TextChannel;
-
-    const currentSeason = await appDb.getCurrentSeason().catch(() => null);
-    if (!currentSeason || seasonId !== currentSeason.id) {
-      await interaction.editReply({
-        components: [errorContainer("This season is no longer active. Open a new application for the current season.")],
-        flags: MessageFlags.IsComponentsV2,
-      });
+  const data = applicationData(answers, minecraftUsername, resolved.uuid);
+  try {
+    const updated = await appDb.updateApplication(interaction.user.id, application.season, data);
+    if (!updated) {
+      await interaction.editReply(componentError("Your application can no longer be edited."));
       return;
     }
+    await appDb.upsertUser({
+      discordId: interaction.user.id,
+      discordUsername: interaction.user.username,
+    });
+  } catch (e) {
+    logger.error("Failed to update application in database:", e);
+    await interaction.editReply(componentError("**Error!** Failed to update your application. Please contact a moderator."));
+    return;
+  }
 
-    // Check MariaDB (already whitelisted)
-    const mysqlRows = await mysql.query(
-      "SELECT * FROM discordsrv_accounts WHERE uuid = ? OR discord = ?",
-      [UUID, interaction.user.id],
-    );
-
-    if (mysqlRows.length > 0) {
-      await interaction.editReply({
-        components: [
-          errorContainer("**Error!** You are already a member of CrabCraft."),
-        ],
-        flags: MessageFlags.IsComponentsV2,
-      });
-      if (logChannel) {
-        await logChannel.send({
-          content: logAutoReject(interaction.user.id, "Already a member"),
-          allowedMentions: { parse: [] },
-        }).catch(() => null);
-      }
-      return;
-    }
-
-    const fields = [
-      `**${APPLICATION_QUESTIONS.age}**\n${age}`,
-      `**${APPLICATION_QUESTIONS.joinReason}**\n${joinReason}`,
-      `**${APPLICATION_QUESTIONS.aboutYou}**\n${aboutYou}`,
-    ];
-    if (referralSource)
-      fields.push(`**${APPLICATION_QUESTIONS.referralSource}**\n${referralSource}`);
-
-    const submittedContainer = new ContainerBuilder()
-      .addSectionComponents(
-        new SectionBuilder()
-          .addTextDisplayComponents((td) =>
-            td.setContent(
-              `## Application Submitted\n**Minecraft Username**\n${minecraftUsername}`,
-            ),
-          )
-          .setThumbnailAccessory(
-            new ThumbnailBuilder().setURL(
-              `https://api.mineatar.io/body/full/${UUID}?scale=12`,
-            ),
-          ),
-      )
-      .addTextDisplayComponents((td) => td.setContent(fields.join("\n\n")));
-
-    // Persist to database first; only post the application + policy if it
-    // saved. The MC link in `players` is claimed at accept time only.
-    let persisted = false;
-    try {
-      await appDb.upsertUser({
-        discordId: interaction.user.id,
-        discordUsername: interaction.user.username,
-      });
-      await appDb.createApplication({
-        discordId: interaction.user.id,
-        discordUsername: interaction.user.username,
-        minecraftUsername: minecraftUsername,
-        minecraftUuid: UUID,
-        age,
-        ageMet: true,
-        joinReason: joinReason,
-        aboutYou,
-        referralSource: referralSource || undefined,
-        season: currentSeason.id,
-      });
-      persisted = true;
-    } catch (e) {
-      logger.error("Failed to persist application to database:", e);
-    }
-
-    if (!persisted) {
-      await interaction.editReply({
-        components: [
-          errorContainer(
-            "**Error!** Failed to save your application. Please contact a moderator.",
-          ),
-        ],
-        flags: MessageFlags.IsComponentsV2,
-      });
-      return;
-    }
-
-    // Application-submitted message (fresh) with Accept / Deny / Edit.
-    const submittedMessage = await channel
-      .send({
-        components: [
-          submittedContainer,
-          buildApplicationActionRow(minecraftUsername, currentSeason.id),
-        ],
-        flags: MessageFlags.IsComponentsV2,
-      })
-      .catch((e) => {
-        logger.error("Failed to send application message:", e);
-        return null;
-      });
-
-    if (!submittedMessage) {
-      await interaction.editReply({
-        components: [errorContainer("Your application was saved, but I couldn't post it in this channel. Please contact a moderator.")],
-        flags: MessageFlags.IsComponentsV2,
-      });
-      return;
-    }
-
-    // Policy message — sent as a reply to the application-submitted message.
-    const policyContainer = primaryContainer(
-      "## CrabCraft's Griefing & Stealing Policy\n**Just before we review your application, we need to ensure that you understand our policy on stealing.**\n\nWe have a zero tolerance policy towards stealing. If you steal from another player, you will be banned from the server.\nAll block interactions are logged, and all players are able to look into chest logs. This means any stealing will be traced back to the offending player.",
-    );
-    const policyRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder()
-        .setCustomId(`agree:${currentSeason.id}`)
-        .setLabel("I Agree")
-        .setStyle(ButtonStyle.Success),
-      new ButtonBuilder()
-        .setCustomId(`disagree:${currentSeason.id}`)
-        .setLabel("I Disagree")
-        .setStyle(ButtonStyle.Danger),
-    );
-
-    const policyMessage = await channel
-      .send({
-        components: [policyContainer, policyRow],
-        flags: MessageFlags.IsComponentsV2,
-        reply: {
-          messageReference: submittedMessage.id,
-          failIfNotExists: false,
-        },
-      })
-      .catch((e) => {
-        logger.error("Failed to send policy message:", e);
-        return null;
-      });
-
-    if (!policyMessage) {
-      await interaction.editReply({
-        components: [errorContainer("Your application was saved, but I couldn't post the policy agreement. Please contact a moderator.")],
-        flags: MessageFlags.IsComponentsV2,
-      });
-      return;
-    }
-
-    // Keep the welcome/retry message until both replacement messages exist.
-    await interaction.message?.delete().catch(() => null);
+  if (interaction.isFromMessage()) {
+    await interaction.message.edit(submission(data, application.season, true));
     await interaction.deleteReply().catch(() => null);
+  } else {
+    await interaction.editReply(componentMessage(primaryContainer("Your application has been updated.")));
+  }
+}
+
+function optionalField<T>(read: () => T) {
+  try {
+    return read();
+  } catch {
+    return undefined;
+  }
+}
+
+async function ticketIntake(interaction: ModalSubmitInteraction, category: string) {
+  const meta = getCategoryMeta(category);
+  if (!meta) {
+    await interaction.reply(privateError("Unknown ticket category."));
+    return;
+  }
+
+  // Re-check the rate limit (the user might have opened another since clicking).
+  if (await replyIfTicketLimitReached(interaction, meta)) return;
+
+  // Defer with the Components V2 flag so the follow-up editReply containers
+  // render. The flag is fixed at message creation and cannot be added later.
+  await interaction.deferReply({
+    flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2,
+  });
+
+  // Collect intake field values.
+  const intake: Record<string, string> = {};
+  for (const field of meta.fields) {
+    const value = optionalField(() => interaction.fields.getTextInputValue(field.id).trim());
+    if (value) intake[field.id] = value;
+  }
+
+  const missingRequired = meta.fields
+    .filter((field) => field.required && !intake[field.id])
+    .map((field) => field.display);
+  if (missingRequired.length > 0) {
+    await interaction.editReply(componentError(
+      `**Missing required field.** Please reopen the form and complete: ${missingRequired.join(", ")}.`,
+    ));
+    return;
+  }
+
+  const uploadId = meta.fileField?.id;
+  const files = uploadId ? optionalField(() => interaction.fields.getUploadedFiles(uploadId)) : null;
+  const evidenceFiles: EvidenceFile[] = Array.from(files?.values() ?? [], file => ({
+    url: file.url, name: file.name ?? "file", contentType: file.contentType ?? null,
+  }));
+  const player = await getPlayerInfo(interaction.user.id, interaction.user.tag);
+
+  // Only use the verified link for appeals. A typed name cannot establish ownership.
+  let ticketInfractionInfo: TicketInfractionInfo | null = null;
+  if (meta.category === "appeal") {
+    const { minecraftUuid: uuid } = player;
+    const username = player.minecraftUsername ?? interaction.user.username;
+    if (uuid) {
+      intake.resolved_minecraft_username = username;
+      intake.resolved_minecraft_uuid = uuid;
+      ticketInfractionInfo = await fetchPlayerInfractions(username, uuid, 25);
+    } else {
+      ticketInfractionInfo = {
+        username, uuid: null, infractions: null,
+        error: "no verified Minecraft account is linked to this Discord user",
+      };
+    }
+  }
+  await openTicket({ interaction, meta, player, intake, evidenceFiles, ticketInfractionInfo });
+}
+
+async function denyApplication(interaction: ModalSubmitInteraction, denialSeason: string) {
+  if (!(await isModerator(interaction))) {
+    await interaction.reply({
+      content: "Only moderators can do this.",
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+  // Acknowledge without a visible reply; disabling the buttons + the
+  // denial message in the channel is the confirmation. (The deny modal is
+  // always shown from the Deny button, so it is from a message.)
+  if (!interaction.isFromMessage()) return;
+  await interaction.deferUpdate();
+
+  const reason = resolveDenyReason(
+    optionalField(() => interaction.fields.getStringSelectValues(DENY_REASON_PRESET_SELECT_ID)[0]),
+    optionalField(() => interaction.fields.getTextInputValue(DENY_REASON_CUSTOM_ID)) ?? "",
+  );
+  const appChannel = interaction.channel as TextChannel;
+  const denyRecord = await appDb
+    .getApplicationChannelByChannelId(interaction.channelId ?? "")
+    .catch(() => null);
+
+  if (!interaction.guild) return;
+  const applicantId = denyRecord?.applicant_id;
+  const denied = applicantId
+    ? await appDb.denyApplication(applicantId, reason, interaction.user.id, denialSeason)
+      .catch((error) => {
+        logger.error("Failed to deny application:", error);
+        return null;
+      })
+    : null;
+  if (!denied || !applicantId) {
+    await interaction.followUp(privateError("Could not deny this application. Check that it is pending for the current season."));
+    return;
+  }
+  const logChannel = await interaction.guild.channels
+    .fetch(config.LOG_CHANNEL_ID)
+    .catch(() => null) as TextChannel | null;
+
+  await disableApplicationButtons(interaction.message);
+
+  try {
+    await appChannel.send({
+      content: applicationDeniedMessage(reason),
+    });
+  } catch (e) {
+    logger.error("Failed to send denial message:", e);
+  }
+
+  if (logChannel) {
+    await logChannel.send({
+      content: logDeny(applicantId, denied.minecraftUsername, reason, `${interaction.user}`),
+      allowedMentions: { parse: [] },
+    }).catch(() => null);
+    await saveTranscriptToLog(appChannel, logChannel);
+  }
+
+  // Schedule deletion: the periodic + startup cleanup scans remove the
+  // channel once this passes (restart-safe).
+  const denyDeleteAt = Math.floor((Date.now() + CHANNEL_DELETE_DELAY_MS) / 1000);
+  await appDb
+    .setApplicationChannelDeleteAfter(appChannel.id, denyDeleteAt)
+    .catch(() => null);
+}
+
+async function saveApplication(
+  interaction: ModalSubmitInteraction,
+  logChannel: TextChannel | null,
+  seasonId: string,
+  data: ReturnType<typeof applicationData>,
+) {
+  const channel = interaction.channel as TextChannel;
+
+  const currentSeason = await appDb.getCurrentSeason().catch(() => null);
+  if (!currentSeason || seasonId !== currentSeason.id) {
+    await interaction.editReply(componentError("This season is no longer active. Open a new application for the current season."));
+    return;
+  }
+
+  // Check MariaDB (already whitelisted)
+  const mysqlRows = await mysql.query(
+    "SELECT * FROM discordsrv_accounts WHERE uuid = ? OR discord = ?",
+    [data.minecraftUuid, interaction.user.id],
+  );
+
+  if (mysqlRows.length > 0) {
+    await interaction.editReply(componentError("**Error!** You are already a member of CrabCraft."));
+    if (logChannel) {
+      await logChannel.send({
+        content: logAutoReject(interaction.user.id, "Already a member"),
+        allowedMentions: { parse: [] },
+      }).catch(() => null);
+    }
+    return;
+  }
+
+  // Only acceptance claims the Minecraft link. Save before posting the two replacement messages.
+  const user = { discordId: interaction.user.id, discordUsername: interaction.user.username };
+  try {
+    await appDb.upsertUser(user);
+    await appDb.createApplication({ ...user, ...data, season: currentSeason.id });
+  } catch (error) {
+    logger.error("Failed to persist application to database:", error);
+    await interaction.editReply(componentError("**Error!** Failed to save your application. Please contact a moderator."));
+    return;
+  }
+
+  const submittedMessage = await channel
+    .send(submission(data, currentSeason.id, false))
+    .catch((e) => {
+      logger.error("Failed to send application message:", e);
+      return null;
+    });
+
+  if (!submittedMessage) {
+    await interaction.editReply(componentError(
+      "Your application was saved, but I couldn't post it in this channel. Please contact a moderator.",
+    ));
+    return;
+  }
+
+  // Policy message — sent as a reply to the application-submitted message.
+  const policyContainer = primaryContainer(
+    "## CrabCraft's Griefing & Stealing Policy\n**Just before we review your application, we need to ensure that you understand our policy on stealing.**\n\nWe have a zero tolerance policy towards stealing. If you steal from another player, you will be banned from the server.\nAll block interactions are logged, and all players are able to look into chest logs. This means any stealing will be traced back to the offending player.",
+  );
+  const policyRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`agree:${currentSeason.id}`)
+      .setLabel("I Agree")
+      .setStyle(ButtonStyle.Success),
+    new ButtonBuilder()
+      .setCustomId(`disagree:${currentSeason.id}`)
+      .setLabel("I Disagree")
+      .setStyle(ButtonStyle.Danger),
+  );
+
+  const policyMessage = await channel
+    .send({
+      components: [policyContainer, policyRow],
+      flags: MessageFlags.IsComponentsV2,
+      reply: {
+        messageReference: submittedMessage.id,
+        failIfNotExists: false,
+      },
+    })
+    .catch((e) => {
+      logger.error("Failed to send policy message:", e);
+      return null;
+    });
+
+  if (!policyMessage) {
+    await interaction.editReply(componentError(
+      "Your application was saved, but I couldn't post the policy agreement. Please contact a moderator.",
+    ));
+    return;
+  }
+
+  // Keep the welcome/retry message until both replacement messages exist.
+  await clearSource(interaction);
+}
+
+export default class ModalInteractionEvent {
+  async execute(interaction: Interaction) {
+    if (!interaction.isModalSubmit() || interaction.guildId !== config.GUILD_ID) return;
+    const [action, detail, denialSeason] = interaction.customId.split(":");
+    if (((action === "application" || action === "edit-application") && !detail)
+        || (action === "deny_modal" && !denialSeason)) {
+      await interaction.reply(privateError("This form has expired. Open it again to continue."));
+      return;
+    }
+    if (action === "application") return submitApplication(interaction, { kind: "new", seasonId: detail });
+    if (interaction.customId === "retry-application") return submitApplication(interaction, { kind: "retry" });
+    if (action === "edit-application") return editApplication(interaction, detail);
+    if (action === "deny_modal") return denyApplication(interaction, denialSeason);
+    if (interaction.customId.startsWith("ticket_modal:")) return ticketIntake(interaction, detail);
   }
 }

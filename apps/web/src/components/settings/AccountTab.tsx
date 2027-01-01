@@ -2,6 +2,7 @@ import Image from "next/image";
 import PixelIcon from "@/components/PixelIcon";
 import Squircle from "@/components/Squircle";
 import type { Application } from "@/lib/types";
+import ApplicationStatus from "@/components/ApplicationStatus";
 import { formatUnixDate as formatDate } from "@/lib/formatUnixDate";
 
 function ordinal(n: number): string {
@@ -9,12 +10,6 @@ function ordinal(n: number): string {
   const v = n % 100;
   return n + (s[(v - 20) % 10] || s[v] || s[0]);
 }
-
-const STATUS_STYLES: Record<string, { bg: string; text: string; label: string }> = {
-  accepted: { bg: "bg-green-500/20", text: "text-green-400", label: "Accepted" },
-  pending: { bg: "bg-yellow-500/20", text: "text-yellow-400", label: "Pending" },
-  denied: { bg: "bg-red-500/20", text: "text-red-400", label: "Denied" },
-};
 
 const ROLE_COLORS: Record<string, string> = {
   admin: "bg-red-500/20 text-red-400",
@@ -112,13 +107,10 @@ export default function AccountTab({
           {applications
             .filter((app) => app.join_reason)
             .map((app, i) => {
-              const style = STATUS_STYLES[app.status] ?? STATUS_STYLES.pending;
               return (
                 <Squircle key={i} cornerRadius={20} className="bg-[var(--paper-2)] p-5">
                   <div className="flex flex-wrap items-center gap-3 mb-3">
-                    <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold ${style.bg} ${style.text}`}>
-                      {style.label}
-                    </span>
+                    <ApplicationStatus status={app.status} />
                     {app.season && (
                       <span className="text-xs opacity-50">Season {app.season}</span>
                     )}

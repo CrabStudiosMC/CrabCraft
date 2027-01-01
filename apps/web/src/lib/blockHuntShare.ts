@@ -13,14 +13,14 @@ type HuntShareInput = BlockHuntShareInput & {
   kind: HuntKind;
 };
 
-function formatDuration(milliseconds: number): string {
+export function formatDuration(milliseconds: number): string {
   const totalSeconds = Math.floor(milliseconds / 1000);
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
-function formatGuessCount(count: number): string {
+export function formatGuessCount(count: number): string {
   return `${count} ${count === 1 ? "guess" : "guesses"}`;
 }
 

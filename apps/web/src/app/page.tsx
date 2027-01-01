@@ -7,7 +7,7 @@ import CopyIPCard from "@/components/CopyIPCard";
 import PixelIcon from "@/components/PixelIcon";
 import Squircle from "@/components/Squircle";
 import { getCurrentSeasonWhitelistedPlayerCount } from "@/lib/discord";
-import { getOnlinePlayers, leaderboardApiUrl } from "@/lib/leaderboardApi";
+import { fetchCrowns, getOnlinePlayers } from "@/lib/leaderboardApi";
 import { getHomepageStats } from "@/lib/queries";
 import { getRandomGalleryImage } from "@crabcraft/db/queries/web";
 import { galleryMediaUrl } from "@/data/gallery-media";
@@ -26,10 +26,6 @@ export const metadata: Metadata = {
 };
 
 export default async function HomePage() {
-  let topPlayers: { uuid: string; name: string; points: number }[] = [];
-  let seasonCount = 0;
-  let whitelistedPlayers = 0;
-
   const homepageStatsPromise = getHomepageStats().catch(() => ({
     seasonCount: 0,
     acceptedCurrentSeasonPlayerCount: 0,
@@ -41,17 +37,14 @@ export default async function HomePage() {
       })
     : Promise.resolve(null);
   const playersPromise = getOnlinePlayers().catch(() => ({ count: 0, players: [] }));
-  const crownsPromise = fetch(leaderboardApiUrl("/awards/crowns?limit=5"), {
-    signal: AbortSignal.timeout(5000),
-    next: { revalidate: 30 },
-  }).catch(() => null);
+  const crownsPromise = fetchCrowns(new URLSearchParams({ limit: "5" })).catch(() => []);
   const galleryImagePromise = getRandomGalleryImage().catch(() => null);
 
   const [
     homepageStats,
     currentSeasonPlayerCount,
     online,
-    crownsRes,
+    crowns,
     galleryImage,
   ] =
     await Promise.all([
@@ -65,26 +58,20 @@ export default async function HomePage() {
     ? galleryMediaUrl(galleryImage.url, "detail")
     : "/wrapped/1.webp";
 
-  seasonCount = homepageStats.seasonCount;
-  whitelistedPlayers =
+  const { seasonCount } = homepageStats;
+  const whitelistedPlayers =
     currentSeasonPlayerCount ?? homepageStats.acceptedCurrentSeasonPlayerCount;
-
-  if (crownsRes?.ok) {
-    try {
-      const data = await crownsRes.json();
-      topPlayers = (data.leaderboard ?? []).map((p: any) => ({
-        uuid: p.uuid,
-        name: playerDisplayName(p.nickname, p.username),
-        points: p.crown_score,
-      }));
-    } catch {}
-  }
+  const topPlayers = crowns.filter((player) => !player.hidden).map((player) => ({
+    uuid: player.uuid,
+    name: playerDisplayName(player.nickname, player.username),
+    points: player.crown_score,
+  }));
 
   return (
     <div className="min-h-screen relative">
       <section className="relative gap-8 mt-16">
         <div className="container mx-auto px-4 relative grid grid-cols-1 lg:grid-cols-8 gap-6 lg:gap-8 h-auto lg:h-[570px]">
-          {(config.home.hero as any[]).map((item: any, index: number) => (
+          {config.home.hero.map((item, index) => (
             <Squircle
               cornerRadius={32}
               key={index}

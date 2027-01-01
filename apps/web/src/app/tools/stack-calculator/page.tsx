@@ -1,57 +1,26 @@
-import type { Metadata } from "next";
+import { toolInfo } from "../toolInfo";
 import dynamic from "next/dynamic";
 
 const StackCalculator = dynamic(() => import("@/components/StackCalculator"));
 
-export const metadata: Metadata = {
+const tool = toolInfo({
+  slug: "stack-calculator",
   title: "Minecraft Stack Calculator",
-  description:
-    "Convert Minecraft item counts into stacks, shulker boxes, double chests, and split materials between builders — free online tool.",
-  alternates: {
-    canonical: "https://www.crabcraft.net/tools/stack-calculator",
-  },
-  openGraph: {
-    title: "Minecraft Stack Calculator - CrabCraft",
-    description:
-      "Convert item counts into stacks, shulker boxes, double chests, and builder splits.",
-    url: "https://www.crabcraft.net/tools/stack-calculator",
-    images: ["/logo.png"],
-  },
+  description: "Convert Minecraft item counts into stacks, shulker boxes, double chests, and split materials between builders — free online tool.",
+  social: "Convert item counts into stacks, shulker boxes, double chests, and builder splits.",
+  schema: "Convert Minecraft item counts into stacks, shulker boxes, double chests, and builder splits.",
   keywords: [
-    "Minecraft",
-    "stack calculator",
-    "shulker calculator",
-    "item calculator",
-    "material calculator",
-    "storage calculator",
-    "double chest",
-    "building tool",
+    "stack calculator", "shulker calculator", "item calculator", "material calculator",
+    "storage calculator", "double chest", "building tool",
   ],
-};
+});
 
-const jsonLd = {
-  "@context": "https://schema.org",
-  "@type": "WebApplication",
-  name: "Minecraft Stack Calculator",
-  description:
-    "Convert Minecraft item counts into stacks, shulker boxes, double chests, and builder splits.",
-  url: "https://www.crabcraft.net/tools/stack-calculator",
-  applicationCategory: "GameApplication",
-  operatingSystem: "Any",
-  offers: {
-    "@type": "Offer",
-    price: "0",
-    priceCurrency: "USD",
-  },
-};
+export const metadata = tool.metadata;
 
 export default function StackCalculatorPage() {
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-      />
+      {tool.script}
       <StackCalculator />
     </>
   );

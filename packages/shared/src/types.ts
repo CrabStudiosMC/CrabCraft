@@ -55,7 +55,7 @@ export interface LeaderboardEntry {
   rank: number;
 }
 
-export interface AdminUser {
+export type AdminUser = {
   discord_id: string;
   discord_username: string;
   minecraft_username: string | null;
@@ -64,7 +64,7 @@ export interface AdminUser {
   last_login_at: number | null;
   created_at: number;
   joined_season: string | null;
-}
+};
 
 export interface Application {
   discord_id: string;
@@ -74,7 +74,7 @@ export interface Application {
   age: number | null;
   age_met: boolean;
   policy_agreed: boolean;
-  status: "pending" | "accepted" | "denied";
+  status: "pending" | "accepted" | "denied" | "cancelled";
   join_reason: string;
   about_you: string;
   referral_source: string;

@@ -1,71 +1,27 @@
 "use client";
 
+import { isRecord, ToolHeader } from "./Calculator";
+import ResetConfirmation from "./ResetConfirmation";
 import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import { GripVertical } from "lucide-react";
 import { useWebHaptics } from "web-haptics/react";
 import SwatchColorPicker from "./SwatchColorPicker";
 import Squircle from "@/components/Squircle";
-import { rgbToHex, interpolateColors } from "@/lib/colors";
-
-type Format = "minimessage" | "ampersand" | "section" | "ampersand-hex";
+import { interpolateColors } from "@/lib/colors";
 
 interface ColorStop {
     color: string;
     id: number;
 }
 
-function formatChar(char: string, hex: string, format: Format, bold: boolean, italic: boolean, underline: boolean, strikethrough: boolean): string {
-    const h = hex.replace("#", "");
-    let prefix = "";
+const FORMAT_BUTTONS = [
+    { label: "B", name: "Bold", key: "bold", style: "font-bold", code: "&l" },
+    { label: "I", name: "Italic", key: "italic", style: "italic", code: "&o" },
+    { label: "U", name: "Underline", key: "underline", style: "underline", code: "&n" },
+    { label: "S", name: "Strikethrough", key: "strikethrough", style: "line-through", code: "&m" },
+] as const;
 
-    switch (format) {
-        case "minimessage": {
-            let tags = `<color:${hex}>`;
-            if (bold) tags += "<bold>";
-            if (italic) tags += "<italic>";
-            if (underline) tags += "<underline>";
-            if (strikethrough) tags += "<strikethrough>";
-            return tags + char;
-        }
-        case "ampersand-hex":
-            prefix = `&#${h}`;
-            if (bold) prefix += "&l";
-            if (italic) prefix += "&o";
-            if (underline) prefix += "&n";
-            if (strikethrough) prefix += "&m";
-            return prefix + char;
-        case "ampersand":
-            prefix = `&x${h.split("").map((c) => "&" + c).join("")}`;
-            if (bold) prefix += "&l";
-            if (italic) prefix += "&o";
-            if (underline) prefix += "&n";
-            if (strikethrough) prefix += "&m";
-            return prefix + char;
-        case "section":
-            prefix = `\u00a7x${h.split("").map((c) => "\u00a7" + c).join("")}`;
-            if (bold) prefix += "\u00a7l";
-            if (italic) prefix += "\u00a7o";
-            if (underline) prefix += "\u00a7n";
-            if (strikethrough) prefix += "\u00a7m";
-            return prefix + char;
-        default:
-            return char;
-    }
-}
-
-const FORMAT_LABELS: Record<Format, string> = {
-    minimessage: "MiniMessage",
-    "ampersand-hex": "&#rrggbb",
-    ampersand: "&x&r&r&g&g&b&b",
-    section: "\u00a7x\u00a7r\u00a7r\u00a7g\u00a7g\u00a7b\u00a7b",
-};
-
-interface CharFormat {
-    bold: boolean;
-    italic: boolean;
-    underline: boolean;
-    strikethrough: boolean;
-}
+type CharFormat = Record<typeof FORMAT_BUTTONS[number]["key"], boolean>;
 
 const defaultFormat: CharFormat = { bold: false, italic: false, underline: false, strikethrough: false };
 
@@ -88,12 +44,12 @@ const WHITESPACE_RE = /\s/g;
 
 const STORAGE_KEY = "crabcraft-rgb";
 
-function loadSaved() {
-    if (typeof window === "undefined") return null;
-    try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        return raw ? JSON.parse(raw) : null;
-    } catch { return null; }
+function isFormat(value: unknown): value is CharFormat {
+    return isRecord(value) && FORMAT_BUTTONS.every(({ key }) => typeof value[key] === "boolean");
+}
+
+function isStop(value: unknown): value is Pick<ColorStop, "color"> {
+    return isRecord(value) && typeof value.color === "string" && /^#[0-9a-f]{6}$/i.test(value.color);
 }
 
 export default function RGBGenerator() {
@@ -105,7 +61,6 @@ export default function RGBGenerator() {
         { color: "#F97316", id: 0 },
         { color: "#FB923C", id: 1 },
     ]);
-    const [format] = useState<Format>("ampersand-hex");
     const [charsPerColor, setCharsPerColor] = useState(1);
     const [hydrated, setHydrated] = useState(false);
 
@@ -126,27 +81,32 @@ export default function RGBGenerator() {
 
     // Load saved state after hydration
     useEffect(() => {
-        const saved = loadSaved();
-        if (saved) {
-            if (saved.text) setText(saved.text);
-            if (saved.charFormats) setCharFormats(saved.charFormats);
-            if (saved.colorStops) {
-                // Reassign fresh sequential ids on load: guarantees uniqueness
-                // (heals any older saved state with duplicate ids) and keeps the
-                // id counter in sync so new colours can't collide.
-                const restored = saved.colorStops.map((s: ColorStop, i: number) => ({ color: s.color, id: i }));
-                setColorStops(restored);
-                nextIdRef.current = restored.length;
+        try {
+            const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
+            if (!isRecord(saved)) return;
+            if (typeof saved.text === "string" && saved.text) setText(saved.text.slice(0, 64));
+            if (Array.isArray(saved.charFormats) && saved.charFormats.every(isFormat)) setCharFormats(saved.charFormats);
+            if (Array.isArray(saved.colorStops) && saved.colorStops.length && saved.colorStops.every(isStop)) {
+                // Reassign ids to repair duplicate keys from older saves.
+                setColorStops(saved.colorStops.map(({ color }, id) => ({ color, id })));
+                nextIdRef.current = saved.colorStops.length;
             }
-            if (saved.charsPerColor) setCharsPerColor(saved.charsPerColor);
+            if (typeof saved.charsPerColor === "number" && saved.charsPerColor >= 1) setCharsPerColor(saved.charsPerColor);
+        } catch {
+            // Storage can be blocked or malformed.
+        } finally {
+            setHydrated(true);
         }
-        setHydrated(true);
     }, []);
 
     // Save to localStorage on changes (only after hydration)
     useEffect(() => {
         if (!hydrated) return;
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ text, charFormats, colorStops, charsPerColor }));
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({ text, charFormats, colorStops, charsPerColor }));
+        } catch {
+            // Keep the editor usable when local storage is unavailable.
+        }
     }, [text, charFormats, colorStops, charsPerColor, hydrated]);
     const [copied, setCopied] = useState<string | null>(null);
     const [showPresets, setShowPresets] = useState(false);
@@ -154,28 +114,16 @@ export default function RGBGenerator() {
     const editorRef = useRef<HTMLDivElement>(null);
     const nextIdRef = useRef(Math.max(...colorStops.map(s => s.id), -1) + 1);
 
-    const colors = colorStops.map((s) => s.color);
+    const colors = useMemo(() => colorStops.map(s => s.color), [colorStops]);
 
     useEffect(() => {
         const handler = (e: KeyboardEvent) => {
             if (e.key !== "Escape") return;
-            if (showResetConfirm) setShowResetConfirm(false);
-            else if (showPresets) setShowPresets(false);
+            if (!showResetConfirm && showPresets) setShowPresets(false);
         };
         document.addEventListener("keydown", handler);
         return () => document.removeEventListener("keydown", handler);
     }, [showResetConfirm, showPresets]);
-
-    // Keep charFormats in sync with text length
-    const syncFormats = useCallback((newText: string) => {
-        setCharFormats((prev) => {
-            if (newText.length === prev.length) return prev;
-            if (newText.length > prev.length) {
-                return [...prev, ...Array.from({ length: newText.length - prev.length }, () => ({ ...defaultFormat }))];
-            }
-            return prev.slice(0, newText.length);
-        });
-    }, []);
 
     const visibleChars = text.replace(WHITESPACE_RE, "");
     // Cap chars-per-colour so every colour stop still appears: we need at least
@@ -183,10 +131,9 @@ export default function RGBGenerator() {
     // Clamp to >= 1 for short names (fewer chars than colours).
     const maxCharsPerColor = Math.max(1, Math.floor(visibleChars.length / colorStops.length));
     const numSteps = Math.ceil(visibleChars.length / charsPerColor) || 1;
-    const colorsKey = colors.join(",");
     const gradientColors = useMemo(
         () => interpolateColors(colors, numSteps),
-        [colorsKey, numSteps]
+        [colors, numSteps]
     );
 
     // Pull the slider back in when the name shrinks or colours are added.
@@ -194,44 +141,25 @@ export default function RGBGenerator() {
         if (charsPerColor > maxCharsPerColor) setCharsPerColor(maxCharsPerColor);
     }, [maxCharsPerColor, charsPerColor]);
 
+    // Use one colour assignment for the command, editor and chat preview.
     const previewChars = useMemo(() => {
-        const result: { char: string; color: string; fmt: CharFormat }[] = [];
-        let colorIndex = 0;
-        for (let i = 0; i < text.length; i++) {
-            const char = text[i];
-            const fmt = charFormats[i] || defaultFormat;
-            if (char === " ") {
-                result.push({ char: " ", color: "#ffffff", fmt });
-            } else {
-                const groupIndex = Math.floor(colorIndex / charsPerColor);
-                result.push({
-                    char,
-                    color: gradientColors[Math.min(groupIndex, gradientColors.length - 1)] || colors[0],
-                    fmt,
-                });
-                colorIndex++;
-            }
-        }
-        return result;
-    }, [text, gradientColors, charsPerColor, charFormats]);
+        let index = 0;
+        return text.split("").map((char, i) => {
+            const fmt = charFormats[i] ?? defaultFormat;
+            const group = Math.min(Math.floor(index / charsPerColor), gradientColors.length - 1);
+            if (char !== " ") index++;
+            const color = char === " " ? "#ffffff" : gradientColors[group];
+            const decoration = [fmt.underline && "underline", fmt.strikethrough && "line-through"]
+                .filter(Boolean).join(" ");
+            return { char, color, fmt, decoration };
+        });
+    }, [text, charFormats, charsPerColor, gradientColors]);
 
-    const output = useMemo(() => {
-        let result = "";
-        let colorIndex = 0;
-        for (let i = 0; i < text.length; i++) {
-            const char = text[i];
-            const fmt = charFormats[i] || defaultFormat;
-            if (char === " ") {
-                result += " ";
-            } else {
-                const groupIndex = Math.floor(colorIndex / charsPerColor);
-                const hex = gradientColors[Math.min(groupIndex, gradientColors.length - 1)] || colors[0];
-                result += formatChar(char, hex, format, fmt.bold, fmt.italic, fmt.underline, fmt.strikethrough);
-                colorIndex++;
-            }
-        }
-        return result;
-    }, [text, gradientColors, format, charFormats, charsPerColor]);
+    const output = useMemo(() => previewChars.map(({ char, color, fmt }) => {
+        if (char === " ") return char;
+        const codes = FORMAT_BUTTONS.filter(({ key }) => fmt[key]).map(({ code }) => code).join("");
+        return `&${color}${codes}${char}`;
+    }).join(""), [previewChars]);
 
     // Minecraft chat caps a single message at 256 chars. The /nick command adds
     // a "/nick " prefix (6 chars), so the whole command is what must fit.
@@ -365,46 +293,17 @@ export default function RGBGenerator() {
 
     const gradientCss = `linear-gradient(90deg, ${colors.join(", ")})`;
 
-    // Build colored HTML for the contentEditable div
-    const coloredHtml = useMemo(() => {
-        if (text.length === 0) return "";
-        let html = "";
-        let colorIndex = 0;
-        for (let i = 0; i < text.length; i++) {
-            const char = text[i];
-            const fmt = charFormats[i] || defaultFormat;
-            if (char === " ") {
-                html += "&nbsp;";
-            } else {
-                const groupIndex = Math.floor(colorIndex / charsPerColor);
-                const hex = gradientColors[Math.min(groupIndex, gradientColors.length - 1)] || colors[0];
-                const styles = [
-                    `color:${hex}`,
-                    fmt.bold ? "font-weight:bold" : "",
-                    fmt.italic ? "font-style:italic" : "",
-                    fmt.underline || fmt.strikethrough
-                        ? `text-decoration:${[fmt.underline ? "underline" : "", fmt.strikethrough ? "line-through" : ""].filter(Boolean).join(" ")}`
-                        : "",
-                ].filter(Boolean).join(";");
-                const cls = '';
-                html += `<span${cls} style="${styles}">${char.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</span>`;
-                colorIndex++;
-            }
-        }
-        return html;
-    }, [text, gradientColors, charsPerColor, charFormats]);
-
-    // Save caret position as character offset
-    const getCaretOffset = useCallback((): number => {
-        const el = editorRef.current;
-        if (!el) return 0;
-        const sel = window.getSelection();
-        if (!sel || sel.rangeCount === 0) return 0;
-        const range = sel.getRangeAt(0).cloneRange();
-        range.selectNodeContents(el);
-        range.setEnd(sel.getRangeAt(0).endContainer, sel.getRangeAt(0).endOffset);
-        return range.toString().length;
-    }, []);
+    const coloredHtml = useMemo(() => previewChars.map(({ char, color, fmt, decoration }) => {
+        if (char === " ") return "&nbsp;";
+        const styles = [
+            `color:${color}`,
+            fmt.bold && "font-weight:bold",
+            fmt.italic && "font-style:italic",
+            decoration && `text-decoration:${decoration}`,
+        ].filter(Boolean).join(";");
+        const safe = char.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        return `<span style="${styles}">${safe}</span>`;
+    }).join(""), [previewChars]);
 
     // Restore caret position from character offset
     const setCaretOffset = useCallback((offset: number) => {
@@ -441,7 +340,7 @@ export default function RGBGenerator() {
     useEffect(() => {
         const el = editorRef.current;
         if (!el) return;
-        const offset = getCaretOffset();
+        const [, offset] = getSelectionRange();
         el.innerHTML = coloredHtml || '<span class="text-gray-600">Type here...</span>';
         if (text.length > 0 && document.activeElement === el) {
             setCaretOffset(offset);
@@ -451,19 +350,14 @@ export default function RGBGenerator() {
             el.focus();
             setCaretOffset(text.length);
         }
-    }, [coloredHtml, text]);
+    }, [coloredHtml, text, getSelectionRange, setCaretOffset]);
 
     const handleInput = () => {
         const el = editorRef.current;
         if (!el) return;
-        const newText = el.textContent || "";
-        if (newText.length > 64) {
-            setText(newText.slice(0, 64));
-            syncFormats(newText.slice(0, 64));
-        } else {
-            setText(newText);
-            syncFormats(newText);
-        }
+        const newText = (el.textContent ?? "").slice(0, 64);
+        setText(newText);
+        setCharFormats(prev => Array.from({ length: newText.length }, (_, i) => prev[i] ?? defaultFormat));
     };
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -489,22 +383,14 @@ export default function RGBGenerator() {
     return (
         <div className="pt-24 pb-16">
             <div className="container mx-auto px-4 max-w-6xl">
-                <div className="text-center mb-10 animate-in">
-                    <h1 className="text-4xl lg:text-5xl font-bold text-orange-500 font-mc">RGB Nickname</h1>
-                    <p className="mt-2 text-gray-600 dark:text-gray-400">Create gradient text for your Minecraft nickname</p>
-                </div>
+                <ToolHeader title="RGB Nickname" subtitle="Create gradient text for your Minecraft nickname" />
 
                 {/* Editable preview */}
                 <Squircle cornerRadius={32} className="px-6 py-4 bg-paper-2 shadow-sm mb-8 animate-in" style={{ animationDelay: "0.1s" }}>
                     <div className="flex items-center justify-between mb-2">
                         <p className="text-xs text-gray-500 uppercase tracking-wider">Click to edit</p>
                         <div className="flex gap-1 items-center">
-                            {[
-                                { label: "B", name: "Bold", key: "bold" as keyof CharFormat, style: "font-bold" },
-                                { label: "I", name: "Italic", key: "italic" as keyof CharFormat, style: "italic" },
-                                { label: "U", name: "Underline", key: "underline" as keyof CharFormat, style: "underline" },
-                                { label: "S", name: "Strikethrough", key: "strikethrough" as keyof CharFormat, style: "line-through" },
-                            ].map((btn) => (
+                            {FORMAT_BUTTONS.map((btn) => (
                                 <button
                                     key={btn.label}
                                     aria-label={btn.name}
@@ -617,7 +503,7 @@ export default function RGBGenerator() {
                             <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-2 pointer-events-none">Presets</label>
                             <div
                                 className="h-3 rounded-full"
-                                style={{ background: `linear-gradient(90deg, ${colors.join(", ")})` }}
+                                style={{ background: gradientCss }}
                             />
                             <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">Click to browse presets</p>
                         </button>
@@ -712,7 +598,7 @@ export default function RGBGenerator() {
                                         color: c.color,
                                         fontWeight: c.fmt.bold ? "bold" : undefined,
                                         fontStyle: c.fmt.italic ? "italic" : undefined,
-                                        textDecoration: [c.fmt.underline ? "underline" : "", c.fmt.strikethrough ? "line-through" : ""].filter(Boolean).join(" ") || undefined,
+                                        textDecoration: c.decoration || undefined,
                                     }}>
                                         {c.char === " " ? "\u00a0" : c.char}
                                     </span>
@@ -762,34 +648,8 @@ export default function RGBGenerator() {
                 </div>
             )}
 
-            {/* Reset Confirmation Modal */}
             {showResetConfirm && (
-                <div
-                    className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-[fadeIn_0.15s_ease-out]"
-                    onClick={() => setShowResetConfirm(false)}
-                >
-                    <div
-                        className="bg-paper-2 rounded-2xl p-6 max-w-sm w-full shadow-2xl animate-[scaleIn_0.2s_ease-out] text-center"
-                        onClick={(e) => e.stopPropagation()}
-                    >
-                        <h2 className="text-lg font-bold text-gray-800 dark:text-gray-100 mb-2">Reset everything?</h2>
-                        <p className="text-sm text-gray-500 mb-6">Are you sure you'd like to reset all settings back to default?</p>
-                        <div className="flex gap-3">
-                            <button
-                                onClick={() => setShowResetConfirm(false)}
-                                className="flex-1 py-2.5 rounded-xl bg-paper hover:bg-line text-gray-700 dark:text-gray-300 font-bold text-sm cursor-pointer transition-colors"
-                            >
-                                Cancel
-                            </button>
-                            <button
-                                onClick={() => { resetAll(); setShowResetConfirm(false); }}
-                                className="flex-1 py-2.5 rounded-xl bg-red-500 hover:bg-red-600 text-white font-bold text-sm cursor-pointer transition-colors"
-                            >
-                                Reset
-                            </button>
-                        </div>
-                    </div>
-                </div>
+              <ResetConfirmation onClose={() => setShowResetConfirm(false)} onReset={resetAll} />
             )}
         </div>
     );
