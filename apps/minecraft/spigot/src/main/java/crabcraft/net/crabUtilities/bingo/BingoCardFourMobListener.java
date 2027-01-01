@@ -13,7 +13,6 @@ import java.util.function.BiPredicate;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
-import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Entity;
@@ -46,30 +45,22 @@ import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.BoundingBox;
 
 /** Event-driven detectors for the mob-interaction tasks in Bingo #4. */
-public final class BingoCardFourMobListener implements BingoDetector {
-    private static final int MAX_TRANSIENT_ENTRIES = 4_096;
+public final class BingoCardFourMobListener extends BingoDetector.Timed {
     private static final long MAX_ATTRIBUTION_MILLIS = 7L * 24 * 60 * 60 * 1_000;
 
-    private final JavaPlugin plugin;
-    private final BiPredicate<Player, BingoTask> tracking;
-    private final BiConsumer<Player, BingoTask> completion;
     private final NamespacedKey mooshroomOwnerKey;
     private final NamespacedKey mooshroomPrimedAtKey;
     private final NamespacedKey silverfishOwnerKey;
     private final NamespacedKey silverfishNamedAtKey;
     private final Map<BlockKey, OwnedPowderSnow> powderSnowOwners = new LinkedHashMap<>();
-    private final Map<UUID, Long> playerGenerations = new HashMap<>();
     private final Map<UUID, Long> playerResetAtMillis = new HashMap<>();
-    private long detectorGeneration;
     private long clearedAtMillis;
 
     public BingoCardFourMobListener(
             JavaPlugin plugin,
             BiPredicate<Player, BingoTask> tracking,
             BiConsumer<Player, BingoTask> completion) {
-        this.plugin = plugin;
-        this.tracking = tracking;
-        this.completion = completion;
+        super(plugin, tracking, completion);
         this.mooshroomOwnerKey = new NamespacedKey(plugin, "bingo_card4_mooshroom_owner");
         this.mooshroomPrimedAtKey = new NamespacedKey(plugin, "bingo_card4_mooshroom_primed_at");
         this.silverfishOwnerKey = new NamespacedKey(plugin, "bingo_card4_silverfish_owner");
@@ -127,7 +118,7 @@ public final class BingoCardFourMobListener implements BingoDetector {
 
     private void confirmPowderSnowPlaced(UUID playerId, BlockKey key, AttemptToken token) {
         Player player = Bukkit.getPlayer(playerId);
-        Block block = blockAt(key);
+        Block block = key.resolve();
         if (player == null
                 || block == null
                 || block.getType() != Material.POWDER_SNOW
@@ -176,7 +167,7 @@ public final class BingoCardFourMobListener implements BingoDetector {
                 continue;
             }
 
-            Block block = blockAt(key);
+            Block block = key.resolve();
             if (block == null || block.getType() != Material.POWDER_SNOW) {
                 iterator.remove();
                 continue;
@@ -387,16 +378,15 @@ public final class BingoCardFourMobListener implements BingoDetector {
 
     @Override
     public void resetPlayer(UUID playerId) {
-        playerGenerations.merge(playerId, 1L, Long::sum);
+        super.resetPlayer(playerId);
         powderSnowOwners.values().removeIf(owner -> owner.playerId().equals(playerId));
         playerResetAtMillis.put(playerId, System.currentTimeMillis());
     }
 
     @Override
     public void clear() {
-        detectorGeneration++;
+        super.clear();
         powderSnowOwners.clear();
-        playerGenerations.clear();
         playerResetAtMillis.clear();
         clearedAtMillis = System.currentTimeMillis();
     }
@@ -486,40 +476,7 @@ public final class BingoCardFourMobListener implements BingoDetector {
                 && now - timestamp <= maximumAge;
     }
 
-    private AttemptToken attemptToken(UUID playerId) {
-        return new AttemptToken(detectorGeneration, playerGenerations.getOrDefault(playerId, 0L));
-    }
-
-    private boolean isCurrent(UUID playerId, AttemptToken token) {
-        return token.detectorGeneration() == detectorGeneration
-                && token.playerGeneration() == playerGenerations.getOrDefault(playerId, 0L);
-    }
-
-    private Block blockAt(BlockKey key) {
-        World world = Bukkit.getWorld(key.worldId());
-        return world == null ? null : world.getBlockAt(key.x(), key.y(), key.z());
-    }
-
-    private static <K, V> void putBounded(Map<K, V> map, K key, V value) {
-        if (!map.containsKey(key) && map.size() >= MAX_TRANSIENT_ENTRIES) {
-            map.remove(map.keySet().iterator().next());
-        }
-        map.put(key, value);
-    }
-
-    private record BlockKey(UUID worldId, int x, int y, int z) {
-        static BlockKey from(Block block) {
-            return new BlockKey(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
-        }
-
-        BlockKey relative(BlockFace face) {
-            return new BlockKey(worldId, x + face.getModX(), y + face.getModY(), z + face.getModZ());
-        }
-    }
-
     private record OwnedPowderSnow(UUID playerId, long placedAtMillis) {}
-
-    private record AttemptToken(long detectorGeneration, long playerGeneration) {}
 
     private record PersistentMarker(UUID playerId, long timestamp) {}
 }

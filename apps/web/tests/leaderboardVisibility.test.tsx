@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { parseCrownEntries } from "../src/lib/leaderboardApi";
 import { hiddenPlayersUrl } from "../src/lib/leaderboardVisibility";
 import { LeaderboardPlayerAvatar, LeaderboardPlayerLink, leaderboardPlayerName } from "../src/components/LeaderboardPlayer";
 
@@ -39,4 +40,19 @@ describe("hidden leaderboard entries", () => {
       .toBe("/leaderboard/advancements?category=adventure");
     expect(hiddenPlayersUrl("/leaderboard", "?show_hidden=true", false)).toBe("/leaderboard");
   });
+});
+
+test("crown rows drop unexpected identity fields, conceal hidden players and handle omitted nulls", () => {
+  const score = { rank: 1, gold: 1, silver: 0, bronze: 0, crown_score: 5 };
+  const row = { ...score, uuid: crypto.randomUUID(), username: "Example" };
+  expect(parseCrownEntries([
+    { ...row, hidden: true, nickname: "Secret" },
+    { ...row, hidden: false },
+    { ...row, hidden: false, gold: "1" },
+    null,
+  ])).toEqual([
+    { ...score, hidden: true, uuid: null, username: null, nickname: null },
+    { ...row, hidden: false, nickname: null },
+  ]);
+  expect(parseCrownEntries(null)).toEqual([]);
 });

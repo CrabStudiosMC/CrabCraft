@@ -77,7 +77,7 @@ public final class TagService {
                 session.player == player ? null : session);
     }
 
-    void request(Player player, ServerConnection source, TagBridgeProtocol.Packet packet) {
+    void request(Player player, ServerConnection source, TagBridgeProtocol.Request packet) {
         TagSession session = session(player);
         if (session == null) return;
         Runnable unavailable = () -> reply(session, source, packet.requestId(), Status.UNAVAILABLE, null);
@@ -85,7 +85,7 @@ public final class TagService {
             unavailable.run();
             return;
         }
-        boolean selection = packet.type() == TagBridgeProtocol.Type.SELECT;
+        boolean selection = packet instanceof TagBridgeProtocol.Select;
         synchronized (session) {
             if (selection && session.mutationPending) {
                 unavailable.run();
@@ -100,9 +100,8 @@ public final class TagService {
         enqueue(session, () -> {
             try {
                 if (!current(session, source)) return;
-                if (selection) {
-                    var result = repository.select(player.getUniqueId(), packet.selectedTagId(),
-                            packet.expectedRevision());
+                if (packet instanceof TagBridgeProtocol.Select select) {
+                    var result = repository.select(player.getUniqueId(), select.selectedTagId(), select.expectedRevision());
                     TagSnapshot snapshot = accept(session, result.snapshot());
                     if (snapshot != null) {
                         reply(session, source, packet.requestId(), result.status(), snapshot);

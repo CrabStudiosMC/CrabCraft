@@ -57,12 +57,15 @@ interface SourceImage {
   height: number;
 }
 
-type GeneratorStatus =
-  | "idle"
-  | "decoding"
-  | "mapping"
-  | "rendering"
-  | "ready";
+const statusMessages = {
+  idle: "",
+  decoding: "Reading image…",
+  mapping: "Matching colours to blocks…",
+  rendering: "Placing block textures…",
+  ready: "Your block art is ready.",
+};
+
+type GeneratorStatus = keyof typeof statusMessages;
 
 function loadTexture(texture: string) {
   const cached = textureCache.get(texture);
@@ -339,13 +342,11 @@ export default function PixelArtGenerator() {
     setPreviewBlockPopover(null);
     setError(null);
 
-    if (!ACCEPTED_FILE_TYPES.has(file.type)) {
-      setError("Choose a PNG, JPEG, or WebP image.");
-      setStatus((current) => current === "decoding" ? "idle" : current);
-      return;
-    }
-    if (file.size > MAX_FILE_SIZE) {
-      setError("Choose an image smaller than 20 MB.");
+    const supported = ACCEPTED_FILE_TYPES.has(file.type);
+    if (!supported || file.size > MAX_FILE_SIZE) {
+      setError(supported
+        ? "Choose an image smaller than 20 MB."
+        : "Choose a PNG, JPEG, or WebP image.");
       setStatus((current) => current === "decoding" ? "idle" : current);
       return;
     }
@@ -441,16 +442,7 @@ export default function PixelArtGenerator() {
     [result],
   );
 
-  const statusMessage =
-    status === "decoding"
-      ? "Reading image…"
-      : status === "mapping"
-        ? "Matching colours to blocks…"
-        : status === "rendering"
-          ? "Placing block textures…"
-          : status === "ready"
-            ? "Your block art is ready."
-            : "";
+  const statusMessage = statusMessages[status];
 
   return (
     <div className="min-h-screen pt-24 pb-16">

@@ -2,10 +2,13 @@ package crabcraft.net.crabUtilities.velocity.update;
 
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.scheduler.ScheduledTask;
+import crabcraft.net.crabUtilities.update.ReleaseClient;
+import crabcraft.net.crabUtilities.update.ReleaseInfo;
+import crabcraft.net.crabUtilities.update.SemVer;
+import crabcraft.net.crabUtilities.update.UpdateCheck;
 import crabcraft.net.crabUtilities.velocity.BuildInfo;
 import crabcraft.net.crabUtilities.velocity.CrabUtilitiesVelocity;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
 import org.slf4j.Logger;
 
 import java.io.IOException;
@@ -15,27 +18,16 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.security.CodeSource;
 import java.time.Duration;
-import java.time.Instant;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
-public class UpdateService {
-
-    public enum State {
-        IDLE, CHECKING, DOWNLOADING, READY, UP_TO_DATE, ERROR
-    }
-
+public final class UpdateService extends UpdateCheck {
     private final CrabUtilitiesVelocity plugin;
     private final ProxyServer server;
     private final Logger logger;
-    private final AtomicReference<State> state = new AtomicReference<>(State.IDLE);
-
-    private volatile Instant lastCheck;
-    private volatile ReleaseInfo lastSeen;
-    private volatile String lastError;
     private ScheduledTask periodic;
 
     public UpdateService(CrabUtilitiesVelocity plugin) {
+        super("CrabUtilities-Velocity", BuildInfo.VERSION, plugin.getLogger()::info, plugin.getLogger()::warn);
         this.plugin = plugin;
         this.server = plugin.getServer();
         this.logger = plugin.getLogger();
@@ -58,106 +50,17 @@ public class UpdateService {
         }
     }
 
-    public State getState() { return state.get(); }
-    public Instant getLastCheck() { return lastCheck; }
-    public ReleaseInfo getLastSeen() { return lastSeen; }
-    public String getLastError() { return lastError; }
-
-    /** Must be called off-main. */
     public void runCheck(boolean download, Consumer<Component> reporter) {
-        if (!state.compareAndSet(State.IDLE, State.CHECKING)
-                && !state.compareAndSet(State.READY, State.CHECKING)
-                && !state.compareAndSet(State.UP_TO_DATE, State.CHECKING)
-                && !state.compareAndSet(State.ERROR, State.CHECKING)) {
-            if (reporter != null) reporter.accept(Component.text(
-                    "Update " + state.get().name().toLowerCase() + " already in progress.",
-                    NamedTextColor.YELLOW));
-            return;
-        }
+        var config = plugin.getConfig();
+        check(config.getUpdateGithubRepo(), config.getUpdateGithubToken(), config.isUpdateIncludePrereleases(),
+                download, reporter == null ? (message, color) -> {} : (message, color) -> reporter.accept(Component.text(message, color)));
+    }
 
-        try {
-            String repo = plugin.getConfig().getUpdateGithubRepo();
-            String token = plugin.getConfig().getUpdateGithubToken();
-            boolean includePre = plugin.getConfig().isUpdateIncludePrereleases();
-            String current = BuildInfo.VERSION;
-            String ua = "CrabUtilities-Velocity/" + current + " (+https://github.com/" + repo + ")";
-
-            UpdateChecker checker = new UpdateChecker(repo, token, "CrabUtilities-Velocity.jar", ua);
-            ReleaseInfo info = checker.fetchLatest();
-            lastSeen = info;
-            lastCheck = Instant.now();
-
-            SemVer currentVer = SemVer.parse(current);
-            if (currentVer == null) {
-                state.set(State.UP_TO_DATE);
-                logger.info("Auto-update: running a SNAPSHOT/non-semver build ({}); skipping update check against {}",
-                        current, info.tag());
-                if (reporter != null) reporter.accept(Component.text(
-                        "Running a development build (" + current + "); updates only applied to tagged builds.",
-                        NamedTextColor.GRAY));
-                return;
-            }
-            if (info.version() == null) {
-                state.set(State.ERROR);
-                lastError = "Could not parse release tag: " + info.tag();
-                if (reporter != null) reporter.accept(Component.text(
-                        "Latest release tag '" + info.tag() + "' is not a semver.",
-                        NamedTextColor.RED));
-                return;
-            }
-            if (info.prerelease() && !includePre) {
-                state.set(State.UP_TO_DATE);
-                if (reporter != null) reporter.accept(Component.text(
-                        "Latest release " + info.tag() + " is a pre-release; skipping.",
-                        NamedTextColor.GRAY));
-                return;
-            }
-            if (info.version().compareTo(currentVer) <= 0) {
-                state.set(State.UP_TO_DATE);
-                if (reporter != null) reporter.accept(Component.text(
-                        "Already up to date (" + current + ").", NamedTextColor.GREEN));
-                logger.info("Auto-update: already up to date ({})", current);
-                return;
-            }
-
-            if (reporter != null) reporter.accept(Component.text(
-                    "Update available: " + info.tag() + " (current: " + current + ").",
-                    NamedTextColor.YELLOW));
-            logger.info("Auto-update: {} available (current: {})", info.tag(), current);
-
-            if (!download) {
-                state.set(State.IDLE);
-                return;
-            }
-
-            state.set(State.DOWNLOADING);
-            UpdateDownloader dl = new UpdateDownloader(token, ua);
-
-            Path out = dl.download(info, liveJar());
-
-            state.set(State.READY);
-            String msg = "Staged " + info.tag() + " at " + out
-                    + ". It will be installed on graceful proxy shutdown and loaded on next start.";
-            logger.info("Auto-update: {}", msg);
-            if (reporter != null) reporter.accept(Component.text(msg, NamedTextColor.GREEN));
-        } catch (UpdateExceptions.RateLimitedException e) {
-            state.set(State.ERROR);
-            lastError = e.getMessage();
-            logger.warn("Auto-update: {}", e.getMessage());
-            if (reporter != null) reporter.accept(Component.text(e.getMessage(), NamedTextColor.RED));
-        } catch (UpdateExceptions.NoReleaseException e) {
-            state.set(State.UP_TO_DATE);
-            lastError = null;
-            logger.info("Auto-update: no releases published yet for this repo.");
-            if (reporter != null) reporter.accept(Component.text(
-                    "No releases published yet.", NamedTextColor.GRAY));
-        } catch (Exception e) {
-            state.set(State.ERROR);
-            lastError = e.getClass().getSimpleName() + ": " + e.getMessage();
-            logger.warn("Auto-update failed: {}", lastError);
-            if (reporter != null) reporter.accept(Component.text(
-                    "Update failed: " + lastError, NamedTextColor.RED));
-        }
+    @Override
+    protected String stage(ReleaseClient client, ReleaseInfo release) throws Exception {
+        Path out = StagedUpdate.download(client, release, liveJar());
+        return "Staged " + release.tag() + " at " + out
+                + ". It will be installed on graceful proxy shutdown and loaded on next start.";
     }
 
     public void installOnShutdown() {

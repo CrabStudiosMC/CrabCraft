@@ -1,105 +1,52 @@
-import Event from "../structures/Event.js";
+import type { GuildMember, PartialGuildMember, TextChannel } from "discord.js";
 import config from "../utils/config.js";
 import logger from "../utils/logger.js";
-import { TextChannel, type GuildMember } from "discord.js";
 import { logMemberLeft } from "../utils/embeds.js";
-
-import mysql from "../utils/database.js";
+import mysql, { findDiscordAccount } from "../utils/database.js";
 import * as appDb from "../utils/appDb.js";
 import { fetchPlayerName } from "../utils/mojang.js";
-import { finalizeApplicationChannel } from "../utils/applicationChannel.js";
-import { deleteAllAltsForUser } from "../utils/appDb.js";
+import * as applications from "../utils/applicationChannel.js";
 
-export default class MemberLeftEvent extends Event {
-  constructor() {
-    super("MemberLeft", "guildMemberRemove", false);
+type Member = GuildMember | PartialGuildMember;
+
+// Each cleanup is independent. A failed Discord or database request must not skip later steps.
+async function attempt<T>(operation: string, run: () => Promise<T>) {
+  try {
+    return await run();
+  } catch (error) {
+    logger.error(`Failed to ${operation}:`, error);
   }
+}
 
-  async execute(member: GuildMember) {
-    if (member.user.bot) return;
-    if (member.guild.id !== config.GUILD_ID) return;
+async function updateMembership(member: Member, present: boolean) {
+  if (member.user.bot || member.guild.id !== config.GUILD_ID) return false;
+  await attempt("update Discord membership", () => appDb.setPlayerDiscordMembership(member.id, present));
+  return true;
+}
 
-    // Keep their identity and historical stats, but immediately remove them
-    // from all community leaderboards and award rankings.
-    try {
-      await appDb.setPlayerDiscordMembership(member.id, false);
-    } catch (error) {
-      logger.error("Failed to mark departing member as outside the guild:", error);
+export async function onMemberJoined(member: GuildMember) {
+  if (await updateMembership(member, true)) await applications.createApplicationChannelFor(member);
+}
+
+export default class MemberLeftEvent {
+  async execute(member: Member) {
+    if (!await updateMembership(member, false)) return;
+    const { id, guild } = member;
+    const row = await attempt("find application channel", () => appDb.getApplicationChannelByApplicant(id));
+    const account = await attempt("check MariaDB for departing member", () => findDiscordAccount(id));
+    if (account) {
+      await attempt("remove whitelist entry", () =>
+        mysql.query("DELETE FROM discordsrv_accounts WHERE discord = ?", [id]));
+      await attempt("log departing member", async () => {
+        const name = await fetchPlayerName(account.uuid);
+        const channel = await guild.channels.fetch(config.LOG_CHANNEL_ID) as TextChannel | null;
+        await channel?.send({ content: logMemberLeft(`<@${id}>`, name) });
+      });
     }
 
-    // 1. Find the applicant's application channel. Teardown happens after the
-    //    departure log so any transcript file appears beneath the log message.
-    let applicationChannelRow: Awaited<
-      ReturnType<typeof appDb.getApplicationChannelByApplicant>
-    > | null = null;
-    try {
-      applicationChannelRow = await appDb
-        .getApplicationChannelByApplicant(member.id)
-        .catch(() => null);
-    } catch (error) {
-      logger.error("Failed to find application channel for departing member:", error);
-    }
-
-    // 2. Remove whitelist entry from MariaDB
-    let rows: any[] = [];
-    try {
-      rows = await mysql.query(
-        "SELECT * FROM discordsrv_accounts WHERE discord = ?",
-        [member.id],
-      );
-
-      if (rows.length === 0) {
-        // Not whitelisted - still cancel pending applications below
-      } else {
-        await mysql.query(
-          "DELETE FROM discordsrv_accounts WHERE discord = ?",
-          [member.id],
-        );
-      }
-    } catch (error) {
-      logger.error("Failed to clean up MariaDB for departing member:", error);
-    }
-
-    // 3. Log departure (only if they were whitelisted)
-    if (rows.length > 0) {
-      try {
-        const playerName = await fetchPlayerName(rows[0].uuid);
-        const logChannel = await member.guild.channels
-          .fetch(config.LOG_CHANNEL_ID)
-          .catch(() => null) as TextChannel | null;
-
-        if (logChannel) {
-          await logChannel.send({
-            content: logMemberLeft(`<@${member.id}>`, playerName),
-          });
-        }
-      } catch (error) {
-        logger.error("Failed to log departing member:", error);
-      }
-    }
-
-    // 4. Tear down the applicant's application channel. Skip the transcript if
-    //    the application was already resolved (accept/deny already saved one).
-    if (applicationChannelRow) {
-      await finalizeApplicationChannel(
-        member.guild,
-        applicationChannelRow,
-        !applicationChannelRow.delete_after,
-      );
-    }
-
-    // 5. Cancel any pending applications
-    try {
-      await appDb.cancelPendingApplications(member.user.id);
-    } catch (error) {
-      logger.error("Failed to cancel pending applications for departing member:", error);
-    }
-
-    // 6. Remove alt accounts
-    try {
-      await deleteAllAltsForUser(member.user.id);
-    } catch (error) {
-      logger.error("Failed to remove alt accounts for departing member:", error);
-    }
+    // Log before saving the transcript. Resolved applications already have one.
+    if (row) await applications.finalizeApplicationChannel(guild, row, !row.delete_after);
+    await attempt("cancel pending applications", () => appDb.cancelPendingApplications(id));
+    await attempt("remove alt accounts", () => appDb.deleteAllAltsForUser(id));
   }
 }

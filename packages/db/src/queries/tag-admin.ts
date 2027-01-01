@@ -60,7 +60,7 @@ export class TagAdminError extends Error {
 }
 
 const canonicalUuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const controls = /[\u0000-\u001f\u007f-\u009f]/;
+const controls = /\p{Cc}/u;
 type TagTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 async function assertCatalogueFitsProtocol(tx: TagTransaction): Promise<void> {
@@ -99,22 +99,19 @@ export function validateTagDefinition(input: TagDefinitionInput): TagDefinitionI
     throw new TagAdminError("INVALID_INPUT", "Display order must be a whole number between -2147483648 and 2147483647.");
   }
   if (typeof input.enabled !== "boolean") throw new TagAdminError("INVALID_INPUT", "Enabled must be true or false.");
-  if (input.discord_role_id !== undefined || input.role_permanent !== undefined) {
-    if (input.discord_role_id !== null && (typeof input.discord_role_id !== "string"
-      || !/^[1-9][0-9]{16,19}$/.test(input.discord_role_id))) {
-      throw new TagAdminError("INVALID_INPUT", "Choose a valid Discord role.");
-    }
-    if (typeof input.role_permanent !== "boolean" || (input.role_permanent && !input.discord_role_id)) {
-      throw new TagAdminError("INVALID_INPUT", "Choose how the Discord role unlocks this tag.");
-    }
+  const { id, name, description, glyph_id, sort_order, enabled } = input;
+  return { id, name, description, glyph_id, sort_order, enabled, ...roleSettings(input) };
+}
+
+function roleSettings({ discord_role_id, role_permanent }: TagDefinitionInput) {
+  if (discord_role_id === undefined && role_permanent === undefined) return {};
+  if (discord_role_id !== null && (typeof discord_role_id !== "string" || !/^[1-9][0-9]{16,19}$/.test(discord_role_id))) {
+    throw new TagAdminError("INVALID_INPUT", "Choose a valid Discord role.");
   }
-  return {
-    id: input.id, name: input.name, description: input.description,
-    glyph_id: input.glyph_id, sort_order: input.sort_order, enabled: input.enabled,
-    ...(input.discord_role_id !== undefined && {
-      discord_role_id: input.discord_role_id, role_permanent: input.role_permanent,
-    }),
-  };
+  if (typeof role_permanent !== "boolean" || (role_permanent && !discord_role_id)) {
+    throw new TagAdminError("INVALID_INPUT", "Choose how the Discord role unlocks this tag.");
+  }
+  return { discord_role_id, role_permanent };
 }
 
 export function validateTagId(id: string): string {

@@ -4,7 +4,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,29 +36,22 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffectType;
 
 /** Event-driven detectors for the redstone and growth tasks on Bingo #4. */
-public final class BingoCardFourMechanicsListener implements BingoDetector {
+public final class BingoCardFourMechanicsListener extends BingoDetector.Timed {
     private static final int MAX_TRANSIENT_KEYS = 4_096;
     private static final int MAX_OWNERS_PER_WINDOW = 8;
     private static final int PISTON_WINDOW_TICKS = 1;
     private static final int SCULK_WINDOW_TICKS = 1;
     private static final double SCULK_BLOOM_DISTANCE_SQUARED = 4.0;
 
-    private final JavaPlugin plugin;
-    private final BiPredicate<Player, BingoTask> tracking;
-    private final BiConsumer<Player, BingoTask> completion;
     private final Map<BlockKey, List<TimedAttempt>> leverAttempts = new LinkedHashMap<>();
     private final Deque<SculkKillAttempt> sculkKillAttempts = new ArrayDeque<>();
-    private final Map<UUID, Long> playerGenerations = new HashMap<>();
-    private long detectorGeneration;
     private int lastPruneTick = Integer.MIN_VALUE;
 
     public BingoCardFourMechanicsListener(
             JavaPlugin plugin,
             BiPredicate<Player, BingoTask> tracking,
             BiConsumer<Player, BingoTask> completion) {
-        this.plugin = plugin;
-        this.tracking = tracking;
-        this.completion = completion;
+        super(plugin, tracking, completion);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -90,7 +82,7 @@ public final class BingoCardFourMechanicsListener implements BingoDetector {
         }
 
         UUID playerId = player.getUniqueId();
-        AttemptToken token = tokenFor(playerId);
+        AttemptToken token = attemptToken(playerId);
         Bukkit.getScheduler().runTask(plugin, () -> confirmPoisonCured(playerId, token));
     }
 
@@ -134,7 +126,7 @@ public final class BingoCardFourMechanicsListener implements BingoDetector {
         addWindowAttempt(
                 leverAttempts,
                 BlockKey.from(piston),
-                new TimedAttempt(player.getUniqueId(), tick, tokenFor(player.getUniqueId())));
+                new TimedAttempt(player.getUniqueId(), tick, attemptToken(player.getUniqueId())));
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -169,7 +161,7 @@ public final class BingoCardFourMechanicsListener implements BingoDetector {
                 player.getUniqueId(),
                 event.getEntity().getLocation().clone().add(0.0, 0.5, 0.0),
                 tick,
-                tokenFor(player.getUniqueId())));
+                attemptToken(player.getUniqueId())));
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -201,17 +193,16 @@ public final class BingoCardFourMechanicsListener implements BingoDetector {
 
     @Override
     public void resetPlayer(UUID playerId) {
-        playerGenerations.merge(playerId, 1L, Long::sum);
+        super.resetPlayer(playerId);
         removePlayerAttempts(leverAttempts, playerId);
         sculkKillAttempts.removeIf(attempt -> attempt.playerId().equals(playerId));
     }
 
     @Override
     public void clear() {
-        detectorGeneration++;
+        super.clear();
         leverAttempts.clear();
         sculkKillAttempts.clear();
-        playerGenerations.clear();
         lastPruneTick = Integer.MIN_VALUE;
     }
 
@@ -275,17 +266,6 @@ public final class BingoCardFourMechanicsListener implements BingoDetector {
         attemptsByBlock.values().forEach(attempts -> attempts.removeIf(
                 attempt -> attempt.playerId().equals(playerId)));
         attemptsByBlock.values().removeIf(List::isEmpty);
-    }
-
-    private AttemptToken tokenFor(UUID playerId) {
-        return new AttemptToken(
-                detectorGeneration, playerGenerations.getOrDefault(playerId, 0L));
-    }
-
-    private boolean isCurrent(UUID playerId, AttemptToken token) {
-        return token.detectorGeneration() == detectorGeneration
-                && token.playerGeneration()
-                        == playerGenerations.getOrDefault(playerId, 0L);
     }
 
     static boolean isBeeNest(Material material) {
@@ -383,15 +363,6 @@ public final class BingoCardFourMechanicsListener implements BingoDetector {
         }
         return owner;
     }
-
-    private record BlockKey(UUID worldId, int x, int y, int z) {
-        private static BlockKey from(Block block) {
-            return new BlockKey(
-                    block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
-        }
-    }
-
-    private record AttemptToken(long detectorGeneration, long playerGeneration) {}
 
     private record TimedAttempt(UUID playerId, int tick, AttemptToken token) {}
 

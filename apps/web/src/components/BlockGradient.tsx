@@ -1,24 +1,18 @@
 "use client";
 
+import { isRecord, useToolSettings } from "./Calculator";
+import ResetConfirmation from "./ResetConfirmation";
 import { useState, useMemo, useEffect, useCallback, useRef, useDeferredValue, useTransition, memo } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import SwatchColorPicker from "./SwatchColorPicker";
 import Squircle from "@/components/Squircle";
-import {
-  interpolateOklab,
-  colorDistance,
-  interpolateOklabValues,
-  hexToRgb,
-  srgbToOklab,
-  oklabToSrgb,
-  rgbToHex,
-} from "@/lib/colors";
+import { hexToRgb, srgbToOklab } from "@/lib/colors";
 import { RotateCcw, ArrowLeftRight, ChevronDown, Check, Shuffle, Link2, Maximize2, Minimize2 } from "lucide-react";
 import blocks from "@/data/blocks.json";
 import blockTextureContrast from "@/data/blockTextureContrast.json";
 import { generateGradientOptions, selectGradientBlocks, MAX_PALETTE_OPTIONS } from "@/lib/blockGradient";
 import { createBlockGradientShareAction } from "@/app/tools/block-gradient/actions";
-import type { BlockGradientShareState } from "@/lib/blockGradientShare";
+import type { BlockGradientShareState, SharedGradientEndpoint as GradientEndpoint } from "@/lib/blockGradientShare";
 import { trackUmamiEvent } from "@/lib/umami";
 import { BLOCK_GRADIENT_STORAGE_KEY as STORAGE_KEY, BLOCK_GRADIENT_LAYOUT_KEY } from "@/lib/blockGradientLayout";
 import {
@@ -30,29 +24,52 @@ import {
 
 const TEXTURE_BASE = "/textures/blocks";
 
-const BLOCK_IDS = new Set<string>(blocks.map((block) => block.id));
-
-interface GradientEndpoint {
-  mode: "color" | "block";
-  color: string;
-  blockId: string | null;
-  blockName: string | null;
-  blockTexture: string | null;
-}
+const BLOCKS_BY_ID = new Map(blocks.map((block) => [block.id, block]));
+const START: GradientEndpoint = { mode: "block", color: "#E79B33", blockId: "honeycomb_block" };
+const END: GradientEndpoint = { mode: "block", color: "#611C24", blockId: "crimson_stem" };
 
 type BlockWithLab = (typeof blocks)[number] & {
   lab: [number, number, number];
   textureContrast: number;
 };
 
-function loadSaved() {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
+const DEFAULTS: BlockGradientShareState = {
+  start: START, end: END, steps: 12, randomness: 20, gradientLength: 7, paletteOption: 0,
+  blockPresets: [], excludedIds: [],
+};
+
+function endpoint(value: unknown, fallback: GradientEndpoint, presets: BlockGradientPresetId[]): GradientEndpoint {
+  if (!isRecord(value) || (value.mode !== "color" && value.mode !== "block") ||
+      typeof value.color !== "string" || !/^#[0-9a-f]{6}$/i.test(value.color)) return fallback;
+  const block = typeof value.blockId === "string" && BLOCKS_BY_ID.get(value.blockId);
+  return block && isBlockAllowedForPresets(block, presets)
+    ? { mode: value.mode, color: value.color, blockId: block.id }
+    : { mode: "color", color: value.color, blockId: null };
+}
+
+function restore(saved: Record<string, unknown>): BlockGradientShareState {
+  // Older saves used a single preset. "all" is represented by the empty list.
+  const presets = Array.isArray(saved.blockPresets) ? saved.blockPresets : [saved.blockPreset];
+  const blockPresets = presets.filter((id: unknown): id is BlockGradientPresetId =>
+    isBlockGradientPresetId(id) && id !== "all");
+  const start = endpoint(saved.start ?? START, START, blockPresets);
+  const end = endpoint(saved.end ?? END, END, blockPresets);
+  const excluded = Array.isArray(saved.excludedIds) ? new Set<unknown>(saved.excludedIds) : [];
+  const excludedIds = [...excluded].filter((id): id is string =>
+    typeof id === "string" && BLOCKS_BY_ID.has(id) && id !== start.blockId && id !== end.blockId);
+  function setting(key: "steps" | "randomness" | "gradientLength" | "paletteOption", min: number, max: number) {
+    const value = saved[key];
+    return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max
+      ? value : DEFAULTS[key];
   }
+  return {
+    start, end,
+    steps: setting("steps", 3, 22),
+    randomness: setting("randomness", 0, 100),
+    gradientLength: setting("gradientLength", 3, 30),
+    paletteOption: setting("paletteOption", 0, MAX_PALETTE_OPTIONS - 1),
+    blockPresets, excludedIds,
+  };
 }
 
 // Hash function for 2D noise grid points
@@ -116,39 +133,15 @@ export default function BlockGradient({
   initialState?: BlockGradientShareState | null;
   initialShareId?: string | null;
 }) {
-  const [start, setStart] = useState<GradientEndpoint>({
-    mode: "block",
-    color: "#E79B33",
-    blockId: "honeycomb_block",
-    blockName: "Honeycomb Block",
-    blockTexture: "honeycomb",
-  });
-  const [end, setEnd] = useState<GradientEndpoint>({
-    mode: "block",
-    color: "#611C24",
-    blockId: "crimson_stem",
-    blockName: "Crimson Stem",
-    blockTexture: "huge_fungus/crimson_log_side",
-  });
-  const [steps, setSteps] = useState(12);
-  const [randomness, setRandomness] = useState(20);
-  const [gradientLength, setGradientLength] = useState(7);
-  const [paletteOption, setPaletteOption] = useState(0);
-  // Selected preset filters, ANDed together; empty = full palette. "all"
-  // is never stored — it is represented by the empty selection.
-  const [blockPresets, setBlockPresets] = useState<BlockGradientPresetId[]>([]);
-  const [excludedIds, setExcludedIds] = useState<string[]>([]);
+  const [recipe, update, resetAll, hydrated] = useToolSettings(STORAGE_KEY, DEFAULTS, restore, initialState);
+  const { start, end, steps, randomness, gradientLength, paletteOption, blockPresets, excludedIds } = recipe;
   const [copied, setCopied] = useState(false);
-  const [shareCopied, setShareCopied] = useState(false);
-  const [shareError, setShareError] = useState(false);
-  const [shareId, setShareId] = useState<string | null>(initialShareId);
-  const [shareUrl, setShareUrl] = useState<string | null>(null);
-  const [sharedRecipeKey, setSharedRecipeKey] = useState<string | null>(() =>
-    initialState ? JSON.stringify(initialState) : null
+  const [shareStatus, setShareStatus] = useState<"idle" | "copied" | "error">("idle");
+  const [shared, setShared] = useState(() =>
+    initialState && initialShareId ? { id: initialShareId, key: JSON.stringify(initialState) } : null,
   );
   const [isSharing, startSharing] = useTransition();
   const [showResetConfirm, setShowResetConfirm] = useState(false);
-  const [hydrated, setHydrated] = useState(false);
   const [presetMenuOpen, setPresetMenuOpen] = useState(false);
   const [isPreviewExpanded, setIsPreviewExpanded] = useState(false);
   const [previewWallBounds, setPreviewWallBounds] = useState({
@@ -193,90 +186,6 @@ export default function BlockGradient({
   const canCacheLayoutRef = useRef(false);
   canCacheLayoutRef.current = !isPreviewExpanded && steps === deferredSteps &&
     gradientLength === deferredGradientLength;
-
-  // A shared recipe takes precedence over this browser's saved settings.
-  useEffect(() => {
-    const saved = initialState ?? loadSaved();
-    if (saved) {
-      const hydrateEndpoint = (s: any): GradientEndpoint | null => {
-        if (
-          !s ||
-          (s.mode !== "color" && s.mode !== "block") ||
-          typeof s.color !== "string" ||
-          !/^#[0-9a-f]{6}$/i.test(s.color)
-        ) return null;
-
-        const block = typeof s.blockId === "string"
-          ? blocks.find((candidate) => candidate.id === s.blockId)
-          : null;
-        return {
-          mode: s.mode === "block" && block ? "block" : "color",
-          color: s.color,
-          blockId: block?.id ?? null,
-          blockName: block?.name ?? null,
-          blockTexture: block?.texture ?? null,
-        };
-      };
-      const savedStart = hydrateEndpoint(saved.start);
-      const savedEnd = hydrateEndpoint(saved.end);
-      if (savedStart) setStart(savedStart);
-      if (savedEnd) setEnd(savedEnd);
-      if (saved.steps) setSteps(saved.steps);
-      if (saved.randomness !== undefined) setRandomness(saved.randomness);
-      if (saved.gradientLength) setGradientLength(saved.gradientLength);
-      if (
-        Number.isInteger(saved.paletteOption) &&
-        saved.paletteOption >= 0 &&
-        saved.paletteOption < MAX_PALETTE_OPTIONS
-      ) {
-        setPaletteOption(saved.paletteOption);
-      }
-      if (Array.isArray(saved.blockPresets)) {
-        setBlockPresets(
-          saved.blockPresets.filter(
-            (id: unknown): id is BlockGradientPresetId =>
-              isBlockGradientPresetId(id) && id !== "all"
-          )
-        );
-      } else if (
-        isBlockGradientPresetId(saved.blockPreset) &&
-        saved.blockPreset !== "all"
-      ) {
-        // Migrate the legacy single-preset selection
-        setBlockPresets([saved.blockPreset]);
-      }
-      if (Array.isArray(saved.excludedIds)) {
-        setExcludedIds(
-          [...new Set(saved.excludedIds)].filter(
-            (id): id is string =>
-              typeof id === "string" &&
-              BLOCK_IDS.has(id) &&
-              id !== savedStart?.blockId &&
-              id !== savedEnd?.blockId
-          )
-        );
-      }
-    }
-    setHydrated(true);
-  }, [initialState]);
-
-  // Save to localStorage on changes (only after hydration)
-  useEffect(() => {
-    if (!hydrated) return;
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({
-        start,
-        end,
-        steps,
-        randomness,
-        gradientLength,
-        paletteOption,
-        blockPresets,
-        excludedIds,
-      })
-    );
-  }, [start, end, steps, randomness, gradientLength, paletteOption, blockPresets, excludedIds, hydrated]);
 
   useEffect(() => {
     const tool = toolRef.current;
@@ -329,10 +238,9 @@ export default function BlockGradient({
   // Close modals on Escape key
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || showResetConfirm) return;
       if (isPreviewExpanded) setIsPreviewExpanded(false);
       else if (presetMenuOpen) setPresetMenuOpen(false);
-      else if (showResetConfirm) setShowResetConfirm(false);
       else if (blockPickerFor) { setBlockPickerFor(null); setTooltip(null); }
       else if (wallPopover) setWallPopover(null);
     };
@@ -366,17 +274,11 @@ export default function BlockGradient({
   }, [hydrated, isPreviewExpanded]);
 
   // Pre-compute OkLAB values for all blocks
-  const blocksWithLab = useMemo(() => {
-    return blocks.map((block) => {
-      const [r, g, b] = hexToRgb(block.color);
-      const [L, a, bVal] = srgbToOklab(r, g, b);
-      return {
-        ...block,
-        lab: [L, a, bVal] as [number, number, number],
-        textureContrast: blockTextureContrast[block.texture as keyof typeof blockTextureContrast],
-      };
-    });
-  }, []);
+  const blocksWithLab = useMemo<BlockWithLab[]>(() => blocks.map((block) => ({
+    ...block,
+    lab: srgbToOklab(...hexToRgb(block.color)),
+    textureContrast: blockTextureContrast[block.texture as keyof typeof blockTextureContrast],
+  })), []);
 
   const selectedPresets = useMemo(
     () => BLOCK_GRADIENT_PRESETS.filter((preset) => blockPresets.includes(preset.id)),
@@ -400,41 +302,24 @@ export default function BlockGradient({
         : "Blocks must match every selected preset.";
 
   const presetBlocks = useMemo(() => {
-    return blocks.filter((block) => isBlockAllowedForPresets(block, blockPresets));
-  }, [blockPresets]);
-
-  const presetBlocksWithLab = useMemo(() => {
     return blocksWithLab.filter((block) => isBlockAllowedForPresets(block, blockPresets));
   }, [blocksWithLab, blockPresets]);
 
-  // Drop selected block endpoints when the active preset no longer allows them.
-  useEffect(() => {
-    if (!hydrated) return;
-
-    const sanitizeEndpoint = (endpoint: GradientEndpoint): GradientEndpoint => {
-      if (!endpoint.blockId) return endpoint;
-      const block = blocks.find((b) => b.id === endpoint.blockId);
-      if (block && isBlockAllowedForPresets(block, blockPresets)) return endpoint;
-      return {
-        ...endpoint,
-        mode: "color",
-        blockId: null,
-        blockName: null,
-        blockTexture: null,
-      };
-    };
-
-    setStart((current) => sanitizeEndpoint(current));
-    setEnd((current) => sanitizeEndpoint(current));
-  }, [blockPresets, hydrated]);
+  function setBlockPresets(presets: BlockGradientPresetId[]) {
+    update({
+      blockPresets: presets,
+      start: endpoint(start, START, presets),
+      end: endpoint(end, END, presets),
+    });
+  }
 
   // Available blocks for gradient matching (excluding preset-hidden, user-excluded + glazed terracotta)
   const availableBlocks = useMemo(() => {
     const excluded = new Set(excludedIds);
-    return presetBlocksWithLab.filter(
+    return presetBlocks.filter(
       (b) => !excluded.has(b.id) && !b.id.endsWith("_glazed_terracotta")
     );
-  }, [presetBlocksWithLab, excludedIds]);
+  }, [presetBlocks, excludedIds]);
 
   // Pre-compute start/end OkLAB values
   const startLab = useMemo(
@@ -451,17 +336,17 @@ export default function BlockGradient({
   const uniqueGradientOptions = useMemo(() => {
     const searchBlocks = availableBlocks.length > 0
       ? availableBlocks
-      : presetBlocksWithLab.length > 0
-        ? presetBlocksWithLab
+      : presetBlocks.length > 0
+        ? presetBlocks
         : blocksWithLab.slice(0, 1);
     const startBlock = start.blockId
-      ? presetBlocksWithLab.find((b) => b.id === start.blockId)
+      ? presetBlocks.find((b) => b.id === start.blockId)
       : undefined;
     const endBlock = end.blockId
-      ? presetBlocksWithLab.find((b) => b.id === end.blockId)
+      ? presetBlocks.find((b) => b.id === end.blockId)
       : undefined;
     return generateGradientOptions(startLab, endLab, searchBlocks, startBlock, endBlock);
-  }, [startLab, endLab, availableBlocks, start.blockId, end.blockId, presetBlocksWithLab, blocksWithLab]);
+  }, [startLab, endLab, availableBlocks, start.blockId, end.blockId, presetBlocks, blocksWithLab]);
 
   // Fit the requested number of blocks to the colour path, then discard any
   // options that become identical at the chosen display length.
@@ -484,45 +369,20 @@ export default function BlockGradient({
 
   const activePaletteOption = paletteOption % displayGradientOptions.length;
   const displayGradient = displayGradientOptions[activePaletteOption] ?? [];
-  const currentShareState = useMemo<BlockGradientShareState>(() => ({
-    start: {
-      mode: start.mode,
-      color: start.color,
-      blockId: start.blockId,
-    },
-    end: {
-      mode: end.mode,
-      color: end.color,
-      blockId: end.blockId,
-    },
-    steps,
-    randomness,
-    gradientLength,
-    paletteOption: activePaletteOption,
-    blockPresets,
-    excludedIds,
-  }), [
-    start,
-    end,
-    steps,
-    randomness,
-    gradientLength,
-    activePaletteOption,
-    blockPresets,
-    excludedIds,
-  ]);
+  const currentShareState = useMemo(() => ({ ...recipe, paletteOption: activePaletteOption }),
+    [recipe, activePaletteOption]);
   const currentRecipeKey = useMemo(
     () => JSON.stringify(currentShareState),
     [currentShareState],
   );
-  const isCurrentRecipeShared = Boolean(
-    shareId && sharedRecipeKey === currentRecipeKey,
-  );
+  const visibleShareId = shared?.key === currentRecipeKey ? shared.id : null;
 
+  useEffect(() => setShareStatus("idle"), [currentRecipeKey]);
   useEffect(() => {
-    setShareCopied(false);
-    setShareError(false);
-  }, [currentRecipeKey]);
+    if (shareStatus !== "copied") return;
+    const timer = setTimeout(() => setShareStatus("idle"), 1500);
+    return () => clearTimeout(timer);
+  }, [shareStatus]);
 
   // Build the wall grid with per-cell randomness
   const BASE_WALL_COLS = 10;
@@ -606,40 +466,26 @@ export default function BlockGradient({
     }
   };
 
-  const verticalCellSize = Math.max(
-    0,
-    Math.min(
-      previewWallBounds.width / WALL_COLS,
-      previewWallBounds.height / WALL_ROWS,
-    ),
-  );
-  const horizontalCellSize = Math.max(
-    0,
-    Math.min(
-      previewWallBounds.width / WALL_ROWS,
-      previewWallBounds.height / WALL_COLS,
-    ),
-  );
-  const rotateExpandedWall = horizontalCellSize > verticalCellSize;
-  const expandedCellSize = rotateExpandedWall
-    ? horizontalCellSize
-    : verticalCellSize;
-  const expandedWallColumns = rotateExpandedWall ? WALL_ROWS : WALL_COLS;
-  const expandedWallRows = rotateExpandedWall ? WALL_COLS : WALL_ROWS;
-  const expandedWallCells = useMemo(() => {
-    if (!rotateExpandedWall) {
-      return wallGrid.flatMap((row, r) =>
-        row.map((block, c) => ({ block, cellKey: `${r}-${c}` })),
-      );
+  // Expanded previews may fit more tiles in landscape. Keep each tile's
+  // original coordinates as its key when transposing the grid.
+  const fit = (cols: number, rows: number) =>
+    Math.min(previewWallBounds.width / cols, previewWallBounds.height / rows);
+  const rotate = isPreviewExpanded && fit(WALL_ROWS, WALL_COLS) > fit(WALL_COLS, WALL_ROWS);
+  const columns = rotate ? WALL_ROWS : WALL_COLS;
+  const rows = rotate ? WALL_COLS : WALL_ROWS;
+  const cellSize = fit(columns, rows);
+  const wallCells = useMemo(() => {
+    const cells = [];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < columns; c++) {
+        const y = rotate ? c : r;
+        const x = rotate ? r : c;
+        const key = `${y}-${x}`;
+        cells.push(<WallCell key={key} block={wallGrid[y][x]} cellKey={key} onCellClick={handleWallCellClick} />);
+      }
     }
-
-    return Array.from({ length: WALL_COLS }, (_, c) =>
-      wallGrid.map((row, r) => ({
-        block: row[c],
-        cellKey: `${r}-${c}`,
-      })),
-    ).flat();
-  }, [rotateExpandedWall, wallGrid, WALL_COLS]);
+    return cells;
+  }, [wallGrid, columns, rows, rotate, handleWallCellClick]);
 
   // Filtered blocks for modal
   const filteredBlocks = useMemo(() => {
@@ -653,23 +499,10 @@ export default function BlockGradient({
     setBlockPickerFor(endpoint);
   };
 
-  const blockPickerForRef = useRef(blockPickerFor);
-  blockPickerForRef.current = blockPickerFor;
-
   const selectBlock = (block: (typeof blocks)[number]) => {
-    const data: GradientEndpoint = {
-      mode: "block",
-      color: block.color,
-      blockId: block.id,
-      blockName: block.name,
-      blockTexture: block.texture,
-    };
-    const target = blockPickerForRef.current;
-    if (target === "start") {
-      setStart(data);
-    } else if (target === "end") {
-      setEnd(data);
-    }
+    if (!blockPickerFor) return;
+    const selection: GradientEndpoint = { mode: "block", color: block.color, blockId: block.id };
+    update({ [blockPickerFor]: selection });
     setBlockPickerFor(null);
     setTooltip(null);
   };
@@ -677,24 +510,13 @@ export default function BlockGradient({
   const excludeBlock = (blockId: string) => {
     if (blockId === start.blockId || blockId === end.blockId) return;
     if (!excludedIds.includes(blockId)) {
-      setExcludedIds((prev) => [...prev, blockId]);
+      update({ excludedIds: [...excludedIds, blockId] });
     }
     setWallPopover(null);
   };
 
   const unexcludeBlock = (blockId: string) => {
-    setExcludedIds((prev) => prev.filter((id) => id !== blockId));
-  };
-
-  const resetAll = () => {
-    setStart({ mode: "block", color: "#E79B33", blockId: "honeycomb_block", blockName: "Honeycomb Block", blockTexture: "honeycomb" });
-    setEnd({ mode: "block", color: "#611C24", blockId: "crimson_stem", blockName: "Crimson Stem", blockTexture: "huge_fungus/crimson_log_side" });
-    setSteps(12);
-    setRandomness(20);
-    setGradientLength(7);
-    setPaletteOption(0);
-    setBlockPresets([]);
-    setExcludedIds([]);
+    update({ excludedIds: excludedIds.filter(id => id !== blockId) });
   };
 
   const copyBlockList = () => {
@@ -704,74 +526,104 @@ export default function BlockGradient({
     setTimeout(() => setCopied(false), 1500);
   };
 
-  const copyShareLink = async () => {
-    setShareError(false);
-    if (isCurrentRecipeShared && shareId) {
-      try {
-        const existingShareUrl = shareUrl ?? (() => {
-          const url = new URL("/tools/block-gradient", window.location.origin);
-          url.searchParams.set("share", shareId);
-          return url.toString();
-        })();
-        await navigator.clipboard.writeText(existingShareUrl);
-        trackUmamiEvent("tool-share-link-copied", {
-          tool: "block-gradient",
-          result: "existing-link",
-        });
-        setShareUrl(existingShareUrl);
-        setShareCopied(true);
-        setTimeout(() => setShareCopied(false), 1500);
-      } catch {
-        setShareError(true);
-      }
-      return;
-    }
-
+  const copyShareLink = () => {
+    setShareStatus("idle");
     startSharing(async () => {
-      const result = await createBlockGradientShareAction(currentShareState);
-      if (!result.success) {
-        setShareError(true);
-        return;
-      }
-
       try {
-        const url = new URL(
-          "/tools/block-gradient",
-          window.location.origin,
-        );
+        const result = visibleShareId
+          ? { success: true, id: visibleShareId } as const
+          : await createBlockGradientShareAction(currentShareState);
+        if (!result.success) {
+          setShareStatus("error");
+          return;
+        }
+
+        const url = new URL("/tools/block-gradient", window.location.origin);
         url.searchParams.set("share", result.id);
-        const nextShareUrl = url.toString();
-        await navigator.clipboard.writeText(nextShareUrl);
+        await navigator.clipboard.writeText(url.href);
         trackUmamiEvent("tool-share-link-copied", {
           tool: "block-gradient",
-          result: "new-link",
+          result: visibleShareId ? "existing-link" : "new-link",
         });
-        setShareId(result.id);
-        setShareUrl(nextShareUrl);
-        setSharedRecipeKey(currentRecipeKey);
-        setShareCopied(true);
-        setTimeout(() => setShareCopied(false), 1500);
+        setShared({ id: result.id, key: currentRecipeKey });
+        setShareStatus("copied");
       } catch {
-        setShareError(true);
+        setShareStatus("error");
       }
     });
   };
 
   const tryAnotherPalette = () => {
-    setPaletteOption((current) =>
-      displayGradientOptions.length > 1
-        ? ((current % displayGradientOptions.length) + 1) % displayGradientOptions.length
-        : current
-    );
+    update({ paletteOption: (activePaletteOption + 1) % displayGradientOptions.length });
     setWallPopover(null);
   };
 
   const selectedBlockId =
     blockPickerFor === "start" ? start.blockId : end.blockId;
-  const visibleShareId = isCurrentRecipeShared ? shareId : null;
   const compactShareId = visibleShareId && visibleShareId.length > 12
     ? `${visibleShareId.slice(0, 11)}…`
     : visibleShareId;
+
+  function renderEndpoint(side: "start" | "end") {
+    const endpoint = recipe[side];
+    const setEndpoint = (value: GradientEndpoint) => update({ [side]: value });
+    const label = side === "start" ? "Start" : "End";
+    const block = endpoint.blockId ? BLOCKS_BY_ID.get(endpoint.blockId) : null;
+
+    return (
+      <Squircle
+        cornerRadius={32}
+        className="p-6 bg-paper-2 shadow-sm animate-in"
+        style={{ animationDelay: side === "start" ? "0.1s" : "0.15s" }}
+      >
+        <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-3">
+          {label} {endpoint.mode === "block" ? "Block" : "Colour"}
+        </label>
+        <div className="flex gap-1 mb-4">
+          {(["color", "block"] as const).map((mode) => (
+            <button
+              key={mode}
+              onClick={() => setEndpoint({ ...endpoint, mode })}
+              className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-bold cursor-pointer transition-colors ${
+                endpoint.mode === mode
+                  ? "bg-orange-500 text-white"
+                  : "bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-white/20"
+              }`}
+            >
+              {mode === "color" ? "Colour" : "Block"}
+            </button>
+          ))}
+        </div>
+        {endpoint.mode === "color" ? (
+          <SwatchColorPicker
+            color={endpoint.color}
+            ariaLabel={`${label} colour`}
+            triggerClassName="w-full flex items-center gap-3 py-2.5 px-3 rounded-xl border-2 border-dashed border-line hover:border-orange-400 transition-colors cursor-pointer"
+            onChange={(color) => setEndpoint({ mode: "color", color, blockId: null })}
+          >
+            <div className="w-8 h-8 flex-shrink-0 rounded border border-black/10 dark:border-white/15" style={{ backgroundColor: endpoint.color }} />
+            <span className="text-sm font-bold text-gray-700 dark:text-gray-200">
+              {endpoint.color.toUpperCase()}
+            </span>
+          </SwatchColorPicker>
+        ) : (
+          <button
+            onClick={() => openBlockPicker(side)}
+            className="w-full flex items-center gap-3 py-2.5 px-3 rounded-xl border-2 border-dashed border-line hover:border-orange-400 text-gray-500 hover:text-orange-500 transition-colors cursor-pointer"
+          >
+            {block && (
+              <div key={block.texture} className="w-8 h-8 flex-shrink-0 rounded overflow-hidden">
+                <img src={`${TEXTURE_BASE}/${block.texture}.png`} alt={block.name} className="w-full h-full block-texture" />
+              </div>
+            )}
+            <span className="text-sm font-bold text-gray-700 dark:text-gray-200">
+              {block?.name || "Pick Block"}
+            </span>
+          </button>
+        )}
+      </Squircle>
+    );
+  }
 
   if (!hydrated) {
     return <div className="min-h-screen" style={{ minHeight: "var(--block-gradient-loading-height, 100vh)" }} />;
@@ -782,83 +634,11 @@ export default function BlockGradient({
       <div className="container mx-auto px-4 max-w-6xl">
         {/* Endpoint pickers */}
         <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] gap-4 md:gap-6 mb-6 items-center">
-          {/* Start endpoint */}
-          <Squircle
-            cornerRadius={32}
-            className="p-6 bg-paper-2 shadow-sm animate-in"
-            style={{ animationDelay: "0.1s" }}
-          >
-            <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-3">
-              {start.mode === "block" ? "Start Block" : "Start Colour"}
-            </label>
-            <div className="flex gap-1 mb-4">
-              <button
-                onClick={() =>
-                  setStart((s) => ({ ...s, mode: "color" }))
-                }
-                className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-bold cursor-pointer transition-colors ${
-                  start.mode === "color"
-                    ? "bg-orange-500 text-white"
-                    : "bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-white/20"
-                }`}
-              >
-                Colour
-              </button>
-              <button
-                onClick={() => setStart((s) => ({ ...s, mode: "block" }))}
-                className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-bold cursor-pointer transition-colors ${
-                  start.mode === "block"
-                    ? "bg-orange-500 text-white"
-                    : "bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-white/20"
-                }`}
-              >
-                Block
-              </button>
-            </div>
-            {start.mode === "color" && (
-              <SwatchColorPicker
-                color={start.color}
-                ariaLabel="Start colour"
-                triggerClassName="w-full flex items-center gap-3 py-2.5 px-3 rounded-xl border-2 border-dashed border-line hover:border-orange-400 transition-colors cursor-pointer"
-                onChange={(c) =>
-                  setStart((s) =>
-                    s.mode === "color"
-                      ? { ...s, color: c, blockId: null, blockName: null, blockTexture: null }
-                      : { ...s, color: c }
-                  )
-                }
-              >
-                <div className="w-8 h-8 flex-shrink-0 rounded border border-black/10 dark:border-white/15" style={{ backgroundColor: start.color }} />
-                <span className="text-sm font-bold text-gray-700 dark:text-gray-200">
-                  {start.color.toUpperCase()}
-                </span>
-              </SwatchColorPicker>
-            )}
-            {/* Block picker conditionally rendered */}
-            {start.mode === "block" && (
-              <button
-                onClick={() => openBlockPicker("start")}
-                className="w-full flex items-center gap-3 py-2.5 px-3 rounded-xl border-2 border-dashed border-line hover:border-orange-400 text-gray-500 hover:text-orange-500 transition-colors cursor-pointer"
-              >
-                {start.blockTexture ? (
-                  <div key={start.blockTexture} className="w-8 h-8 flex-shrink-0 rounded overflow-hidden">
-                    <img
-                      src={`${TEXTURE_BASE}/${start.blockTexture}.png`}
-                      alt={start.blockName || ""}
-                      className="w-full h-full block-texture"
-                    />
-                  </div>
-                ) : null}
-                <span className="text-sm font-bold text-gray-700 dark:text-gray-200">
-                  {start.blockName || "Pick Block"}
-                </span>
-              </button>
-            )}
-          </Squircle>
+          {renderEndpoint("start")}
 
           {/* Swap button */}
           <button
-            onClick={() => { setStart(end); setEnd(start); }}
+            onClick={() => update({ start: end, end: start })}
             aria-label="Swap start and end"
             className="hidden md:flex w-10 h-10 items-center justify-center rounded-full bg-gray-100 dark:bg-white/10 text-gray-400 hover:text-orange-500 hover:bg-orange-500/10 transition-colors cursor-pointer animate-in"
             style={{ animationDelay: "0.125s" }}
@@ -866,79 +646,7 @@ export default function BlockGradient({
             <ArrowLeftRight className="w-4 h-4" />
           </button>
 
-          {/* End endpoint */}
-          <Squircle
-            cornerRadius={32}
-            className="p-6 bg-paper-2 shadow-sm animate-in"
-            style={{ animationDelay: "0.15s" }}
-          >
-            <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-3">
-              {end.mode === "block" ? "End Block" : "End Colour"}
-            </label>
-            <div className="flex gap-1 mb-4">
-              <button
-                onClick={() =>
-                  setEnd((s) => ({ ...s, mode: "color" }))
-                }
-                className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-bold cursor-pointer transition-colors ${
-                  end.mode === "color"
-                    ? "bg-orange-500 text-white"
-                    : "bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-white/20"
-                }`}
-              >
-                Colour
-              </button>
-              <button
-                onClick={() => setEnd((s) => ({ ...s, mode: "block" }))}
-                className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-bold cursor-pointer transition-colors ${
-                  end.mode === "block"
-                    ? "bg-orange-500 text-white"
-                    : "bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-white/20"
-                }`}
-              >
-                Block
-              </button>
-            </div>
-            {end.mode === "color" && (
-              <SwatchColorPicker
-                color={end.color}
-                ariaLabel="End colour"
-                triggerClassName="w-full flex items-center gap-3 py-2.5 px-3 rounded-xl border-2 border-dashed border-line hover:border-orange-400 transition-colors cursor-pointer"
-                onChange={(c) =>
-                  setEnd((s) =>
-                    s.mode === "color"
-                      ? { ...s, color: c, blockId: null, blockName: null, blockTexture: null }
-                      : { ...s, color: c }
-                  )
-                }
-              >
-                <div className="w-8 h-8 flex-shrink-0 rounded border border-black/10 dark:border-white/15" style={{ backgroundColor: end.color }} />
-                <span className="text-sm font-bold text-gray-700 dark:text-gray-200">
-                  {end.color.toUpperCase()}
-                </span>
-              </SwatchColorPicker>
-            )}
-            {/* Block picker conditionally rendered */}
-            {end.mode === "block" && (
-              <button
-                onClick={() => openBlockPicker("end")}
-                className="w-full flex items-center gap-3 py-2.5 px-3 rounded-xl border-2 border-dashed border-line hover:border-orange-400 text-gray-500 hover:text-orange-500 transition-colors cursor-pointer"
-              >
-                {end.blockTexture ? (
-                  <div key={end.blockTexture} className="w-8 h-8 flex-shrink-0 rounded overflow-hidden">
-                    <img
-                      src={`${TEXTURE_BASE}/${end.blockTexture}.png`}
-                      alt={end.blockName || ""}
-                      className="w-full h-full block-texture"
-                    />
-                  </div>
-                ) : null}
-                <span className="text-sm font-bold text-gray-700 dark:text-gray-200">
-                  {end.blockName || "Pick Block"}
-                </span>
-              </button>
-            )}
-          </Squircle>
+          {renderEndpoint("end")}
         </div>
 
         {/* Steps & settings */}
@@ -1004,11 +712,9 @@ export default function BlockGradient({
                             setBlockPresets([]);
                             setPresetMenuOpen(false);
                           } else {
-                            setBlockPresets((current) =>
-                              current.includes(preset.id)
-                                ? current.filter((id) => id !== preset.id)
-                                : [...current, preset.id]
-                            );
+                            setBlockPresets(selected
+                              ? blockPresets.filter(id => id !== preset.id)
+                              : [...blockPresets, preset.id]);
                           }
                         }}
                         className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 text-left text-sm font-bold transition-colors cursor-pointer ${
@@ -1038,7 +744,7 @@ export default function BlockGradient({
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {excludedIds.map((id) => {
-                  const block = blocks.find((b) => b.id === id);
+                  const block = BLOCKS_BY_ID.get(id);
                   if (!block) return null;
                   return (
                     <button
@@ -1072,7 +778,7 @@ export default function BlockGradient({
               min={3}
               max={22}
               value={steps}
-              onChange={(e) => setSteps(Number(e.target.value))}
+              onChange={(e) => update({ steps: Number(e.target.value) })}
               className="w-full cursor-pointer"
             />
           </div>
@@ -1088,12 +794,12 @@ export default function BlockGradient({
               title={visibleShareId ? `Share ID: ${visibleShareId}` : "Create share link"}
               className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-bold text-orange-500 transition-colors hover:bg-orange-500/10 disabled:cursor-wait disabled:opacity-60"
             >
-              {shareCopied
+              {shareStatus === "copied"
                 ? <Check className="h-3.5 w-3.5 shrink-0" />
                 : <Link2 className="h-3.5 w-3.5 shrink-0" />}
               {isSharing
                 ? "Sharing..."
-                : shareError
+                : shareStatus === "error"
                     ? "Try Again"
                     : compactShareId
                       ? compactShareId
@@ -1213,58 +919,27 @@ export default function BlockGradient({
                 <span>{isPreviewExpanded ? "Restore" : "Fit to screen"}</span>
               </button>
             </div>
-            {isPreviewExpanded ? (
-              <div
-                ref={previewWallAreaRef}
-                className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4"
-              >
+            <div
+              ref={previewWallAreaRef}
+              className={isPreviewExpanded
+                ? "flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4"
+                : "relative min-h-0 w-full shrink"}
+              style={isPreviewExpanded ? undefined : { aspectRatio: `${BASE_WALL_COLS} / ${WALL_ROWS}` }}
+            >
+              <div className={isPreviewExpanded ? "contents" : "absolute inset-0 flex items-center justify-center"}>
                 <div
                   className="grid overflow-hidden"
                   style={{
-                    width: expandedCellSize * expandedWallColumns,
-                    height: expandedCellSize * expandedWallRows,
-                    gridTemplateColumns: `repeat(${expandedWallColumns}, minmax(0, 1fr))`,
-                    gridTemplateRows: `repeat(${expandedWallRows}, minmax(0, 1fr))`,
+                    width: cellSize * columns,
+                    height: cellSize * rows,
+                    gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+                    gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
                   }}
                 >
-                  {expandedWallCells.map(({ block, cellKey }) => (
-                    <WallCell
-                      key={cellKey}
-                      block={block}
-                      cellKey={cellKey}
-                      onCellClick={handleWallCellClick}
-                    />
-                  ))}
+                  {wallCells}
                 </div>
               </div>
-            ) : (
-              <div
-                ref={previewWallAreaRef}
-                className="relative min-h-0 w-full shrink"
-                style={{ aspectRatio: `${BASE_WALL_COLS} / ${WALL_ROWS}` }}
-              >
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <div
-                    className="grid overflow-hidden"
-                    style={{
-                      width: verticalCellSize * WALL_COLS,
-                      height: verticalCellSize * WALL_ROWS,
-                      gridTemplateColumns: `repeat(${WALL_COLS}, minmax(0, 1fr))`,
-                      gridTemplateRows: `repeat(${WALL_ROWS}, minmax(0, 1fr))`,
-                    }}
-                  >
-                    {wallGrid.flatMap((row, r) => row.map((block, c) => (
-                      <WallCell
-                        key={`${r}-${c}`}
-                        block={block}
-                        cellKey={`${r}-${c}`}
-                        onCellClick={handleWallCellClick}
-                      />
-                    )))}
-                  </div>
-                </div>
-              </div>
-            )}
+            </div>
             <div className={`${
               isPreviewExpanded
                 ? "grid grid-cols-2 gap-6 py-3"
@@ -1280,7 +955,7 @@ export default function BlockGradient({
                   min={0}
                   max={100}
                   value={randomness}
-                  onChange={(e) => setRandomness(Number(e.target.value))}
+                  onChange={(e) => update({ randomness: Number(e.target.value) })}
                   className="w-full cursor-pointer"
                 />
               </div>
@@ -1294,7 +969,7 @@ export default function BlockGradient({
                   min={3}
                   max={30}
                   value={gradientLength}
-                  onChange={(e) => setGradientLength(Number(e.target.value))}
+                  onChange={(e) => update({ gradientLength: Number(e.target.value) })}
                   className="w-full cursor-pointer"
                 />
               </div>
@@ -1461,34 +1136,8 @@ export default function BlockGradient({
         </div>
       )}
 
-      {/* Reset Confirmation Modal */}
       {showResetConfirm && (
-        <div
-          className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-[fadeIn_0.15s_ease-out]"
-          onClick={() => setShowResetConfirm(false)}
-        >
-          <div
-            className="bg-paper-2 rounded-2xl p-6 max-w-sm w-full shadow-2xl animate-[scaleIn_0.2s_ease-out] text-center"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 className="text-lg font-bold text-gray-800 dark:text-gray-100 mb-2">Reset everything?</h2>
-            <p className="text-sm text-gray-500 mb-6">Are you sure you'd like to reset all settings back to default?</p>
-            <div className="flex gap-3">
-              <button
-                onClick={() => setShowResetConfirm(false)}
-                className="flex-1 py-2.5 rounded-xl bg-paper hover:bg-line text-gray-700 dark:text-gray-300 font-bold text-sm cursor-pointer transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => { resetAll(); setShowResetConfirm(false); }}
-                className="flex-1 py-2.5 rounded-xl bg-red-500 hover:bg-red-600 text-white font-bold text-sm cursor-pointer transition-colors"
-              >
-                Reset
-              </button>
-            </div>
-          </div>
-        </div>
+        <ResetConfirmation onClose={() => setShowResetConfirm(false)} onReset={resetAll} />
       )}
     </div>
   );

@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Image from "next/image";
 import Link from "next/link";
 import Squircle from "@/components/Squircle";
 import AdvancementsCategoryTabs from "@/components/AdvancementsCategoryTabs";
@@ -7,11 +6,8 @@ import CompletionFireworks from "@/components/CompletionFireworks";
 import LeaderboardVisibilityToggle from "@/components/LeaderboardVisibilityToggle";
 import LeaderboardNumber from "@/components/LeaderboardNumber";
 import LeaderboardRows from "@/components/LeaderboardRows";
-import {
-  LeaderboardPlayerLink,
-  LeaderboardPlayerAvatar,
-  leaderboardPlayerName,
-} from "@/components/LeaderboardPlayer";
+import type { LeaderboardIdentity } from "@/components/LeaderboardPlayer";
+import { Podium, Standing } from "@/components/LeaderboardStandings";
 import { leaderboardApiUrl } from "@/lib/leaderboardApi";
 import advancementRegistry from "@/data/advancements.json";
 import {
@@ -26,12 +22,8 @@ interface Props {
   searchParams: Promise<{ category?: string; page?: string; show_hidden?: string }>;
 }
 
-interface LeaderboardEntry {
+interface LeaderboardEntry extends LeaderboardIdentity {
   rank: number;
-  uuid: string | null;
-  hidden?: boolean;
-  username: string | null;
-  nickname: string | null;
   completed: number;
 }
 
@@ -91,50 +83,6 @@ function buildPageUrl(
     : "/leaderboard/advancements";
 }
 
-const PODIUM = [
-  // [0] = 1st (center on desktop)
-  {
-    gradient: "from-[#F59E0B] to-[#FBBF24]",
-    label: "1",
-    textSize: "text-[120px]",
-    imgH: "h-[250px]",
-    avatarSize: 72,
-    nameSize: "text-xl",
-    pctSize: "text-3xl",
-    padding: "p-8",
-    order: "order-first sm:order-none",
-    mt: "",
-  },
-  // [1] = 2nd (left)
-  {
-    gradient: "from-[#9CA3AF] to-[#D1D5DB]",
-    label: "2",
-    textSize: "text-[100px]",
-    imgH: "h-[200px]",
-    avatarSize: 56,
-    nameSize: "text-lg",
-    pctSize: "text-2xl",
-    padding: "p-6",
-    order: "",
-    mt: "sm:mt-8",
-  },
-  // [2] = 3rd (right)
-  {
-    gradient: "from-[#B45309] to-[#D97706]",
-    label: "3",
-    textSize: "text-[100px]",
-    imgH: "h-[200px]",
-    avatarSize: 56,
-    nameSize: "text-lg",
-    pctSize: "text-2xl",
-    padding: "p-6",
-    order: "",
-    mt: "sm:mt-8",
-  },
-];
-
-const PODIUM_ORDER = [1, 0, 2]; // 2nd, 1st, 3rd visually on desktop
-
 export async function generateMetadata({
   searchParams,
 }: Props): Promise<Metadata> {
@@ -185,85 +133,31 @@ export default async function AdvancementsLeaderboardPage({
 
         <AdvancementsCategoryTabs active={category} showHidden={showHidden} />
 
-        {/* Podium */}
-        {top3.length === 3 && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 lg:gap-6 mb-10 max-w-7xl mx-auto">
-            {PODIUM_ORDER.map((idx) => {
-              const player = top3[idx];
-              const style = PODIUM[idx];
-              const displayName = leaderboardPlayerName(player);
-              const playerPct = pct(player);
-              const isFull = player.completed === totalAdvancements;
-              return (
-                <div
-                  key={`podium-${idx}`}
-                  className={`${style.mt} ${style.order} relative animate-in`}
-                  style={{ animationDelay: `${0.1 + idx * 0.05}s` }}
-                >
-                  {isFull && <CompletionFireworks />}
-                  <Squircle
-                    cornerRadius={32}
-                    className={`${player.hidden ? "" : "card-hover"} overflow-hidden bg-gradient-to-br ${style.gradient}`}
-                  >
-                  <LeaderboardPlayerLink
-                    player={player}
-                    className={`block ${style.padding} relative cursor-pointer`}
-                  >
-                    <span
-                      className={`hidden sm:block absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 ${style.textSize} font-bold text-white/10 z-0 select-none pointer-events-none font-mc`}
-                    >
-                      {style.label}
-                    </span>
-                    {!player.hidden && player.uuid && (
-                      <div className="absolute bottom-0 right-0 pointer-events-none z-0 hidden sm:block opacity-30">
-                        <Image
-                          src={`https://mc-api.io/render/full/${player.uuid}`}
-                          alt=""
-                          width={140}
-                          height={280}
-                          className={`${style.imgH} w-auto`}
-                        />
-                      </div>
-                    )}
-                    <div className="relative z-10 flex flex-col items-start text-left gap-3">
-                      <LeaderboardPlayerAvatar
-                        player={player}
-                        size={style.avatarSize}
-                        imgClassName="rounded-lg"
-                        className="bg-white/20 rounded-lg"
-                      />
-                      <div>
-                        <p className={`font-bold text-white ${style.nameSize}`}>
-                          {displayName}
-                        </p>
-                        <p
-                          className={`font-mc text-white/90 ${style.pctSize} mt-1`}
-                        >
-                          <LeaderboardNumber value={player.completed} />
-                          <span className="text-white/60 text-base">
-                            /{totalAdvancements}
-                          </span>
-                        </p>
-                        <div className="flex items-center gap-2 mt-2">
-                          <div className="h-1.5 w-32 bg-black/20 rounded-full overflow-hidden">
-                            <div
-                              className={`h-full rounded-full ${isFull ? "holo-bg" : "bg-white"}`}
-                              style={{ width: `${playerPct}%` }}
-                            />
-                          </div>
-                          <span className="text-xs font-bold text-white/80">
-                            {playerPct.toFixed(1)}%
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </LeaderboardPlayerLink>
-                  </Squircle>
+        <Podium advancements entries={top3.map(player => {
+          const playerPct = pct(player);
+          const isFull = player.completed === totalAdvancements;
+          return {
+            player,
+            fireworks: isFull && <CompletionFireworks />,
+            score: (
+              <>
+                <LeaderboardNumber value={player.completed} />
+                <span className="text-white/60 text-base">/{totalAdvancements}</span>
+              </>
+            ),
+            detail: (
+              <div className="flex items-center gap-2 mt-2">
+                <div className="h-1.5 w-32 bg-black/20 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${isFull ? "holo-bg" : "bg-white"}`}
+                    style={{ width: `${playerPct}%` }}
+                  />
                 </div>
-              );
-            })}
-          </div>
-        )}
+                <span className="text-xs font-bold text-white/80">{playerPct.toFixed(1)}%</span>
+              </div>
+            ),
+          };
+        })} />
 
         <div className="flex justify-end mb-2 px-1 max-w-6xl mx-auto">
           <LeaderboardVisibilityToggle showHidden={showHidden} />
@@ -284,51 +178,10 @@ export default async function AdvancementsLeaderboardPage({
 
           <LeaderboardRows key={`${category ?? "all"}:${page}`} rows={rest.map((player, i) => {
             const playerPct = pct(player);
-            const displayName = leaderboardPlayerName(player);
             const isFull = player.completed === totalAdvancements;
             const isHigh = playerPct >= 90;
-            const medalColor =
-              player.rank === 1
-                ? "text-yellow-500"
-                : player.rank === 2
-                  ? "text-gray-400"
-                  : player.rank === 3
-                    ? "text-amber-600"
-                    : "text-gray-400 dark:text-gray-500";
-            const suffix =
-              player.rank === 1
-                ? "st"
-                : player.rank === 2
-                  ? "nd"
-                  : player.rank === 3
-                    ? "rd"
-                    : "th";
             return { id: player.uuid ?? `hidden-${i}`, content: (
-              <LeaderboardPlayerLink
-                player={player}
-                className={`grid grid-cols-12 gap-2 px-6 py-3 items-center hover:bg-orange-50/60 dark:hover:bg-[#2a221b] transition-colors relative z-10 cursor-pointer ${
-                  i % 2 === 0
-                    ? "bg-paper-2/80"
-                    : "bg-paper/60 dark:bg-[#2a221b]/40"
-                }`}
-              >
-                <div className="col-span-2 sm:col-span-1 flex items-center justify-center">
-                  <span className={`text-sm font-bold ${medalColor}`}>
-                    {player.rank}
-                    {suffix}
-                  </span>
-                </div>
-                <div className="col-span-7 sm:col-span-4 flex items-center gap-2 min-w-0">
-                  <LeaderboardPlayerAvatar
-                    player={player}
-                    size={28}
-                    imgClassName="rounded"
-                    className="bg-gray-200 dark:bg-gray-700 rounded"
-                  />
-                  <span className="min-w-0 font-bold text-sm text-gray-700 dark:text-gray-300">
-                    <span className={player.hidden ? "block" : "block truncate"}>{displayName}</span>
-                  </span>
-                </div>
+              <Standing advancements player={player} index={i}>
                 <div className="hidden sm:flex col-span-5 items-center gap-2">
                   <div className="flex-1 h-2 bg-gray-200/70 dark:bg-[#1a1412] rounded-full overflow-hidden shadow-inner">
                     {isFull ? (
@@ -362,7 +215,7 @@ export default async function AdvancementsLeaderboardPage({
                     </span>
                   </span>
                 </div>
-              </LeaderboardPlayerLink>
+              </Standing>
             ) };
           })} />
 

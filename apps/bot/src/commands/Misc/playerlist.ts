@@ -1,5 +1,5 @@
 import SlashCommand from "../../structures/SlashCommand.js";
-import { errorContainer, primaryContainer } from "../../utils/embeds.js";
+import { primaryContainer, componentError, componentMessage } from "../../utils/embeds.js";
 import config from "../../utils/config.js";
 import { getCurrentSeason } from "../../utils/appDb.js";
 import {
@@ -8,7 +8,6 @@ import {
 } from "../../utils/playerListView.js";
 import {
   AttachmentBuilder,
-  MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
   type RESTPostAPIApplicationCommandsJSONBody,
@@ -29,20 +28,12 @@ export default class PlayerListCommand extends SlashCommand {
       getCurrentSeason().catch(() => null),
     ]);
     if (!players) {
-      await interaction.editReply({
-        components: [
-          errorContainer("Could not reach the CrabCraft API. Try again in a bit."),
-        ],
-        flags: MessageFlags.IsComponentsV2,
-      });
+      await interaction.editReply(componentError("Could not reach the CrabCraft API. Try again in a bit."));
       return;
     }
 
     if (players.players.length === 0) {
-      await interaction.editReply({
-        components: [primaryContainer("There are no players online.")],
-        flags: MessageFlags.IsComponentsV2,
-      });
+      await interaction.editReply(componentMessage(primaryContainer("There are no players online.")));
       return;
     }
 

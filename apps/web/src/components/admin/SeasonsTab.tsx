@@ -17,8 +17,9 @@ type Props = {
 const field = "mt-1 block w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3 py-2 text-sm font-normal disabled:opacity-60";
 
 function withSaved(options: DiscordOption[] | null, saved: string[]) {
-  const missing = saved.filter((id) => !options?.some((item) => item.id === id));
-  return [...missing.map((id) => ({ id, name: null })), ...(options ?? [])];
+  const available = options ?? [];
+  const ids = new Set(available.map(item => item.id));
+  return [...saved.filter(id => !ids.has(id)).map(id => ({ id, name: null })), ...available];
 }
 
 export default function SeasonsTab({ seasons, isAdmin, roles, channels }: Props) {
@@ -27,7 +28,10 @@ export default function SeasonsTab({ seasons, isAdmin, roles, channels }: Props)
   const [error, setError] = useState<string | null>(null);
   const ordered = [...seasons].sort((a, b) => Number(b.is_current) - Number(a.is_current) || compareSeasons(b, a));
   const nextNumber = Math.max(0, ...ordered.map(({ id }) => seasonNumber(id) ?? 0)) + 1;
-  const linked = new Set(seasons.flatMap((season) => season.gallery_channel_ids));
+  const linked = new Set(seasons.flatMap(season => season.gallery_channel_ids));
+  const roleNames = new Map(roles?.map(role => [role.id, role.name]));
+  const channelNames = new Map(channels?.map(channel => [channel.id, channel.name]));
+  const canEdit = isAdmin && !editing;
 
   function edit(target: typeof editing) {
     setEditing(target);
@@ -42,15 +46,17 @@ export default function SeasonsTab({ seasons, isAdmin, roles, channels }: Props)
     });
   }
 
+  const current = editing === "new" ? null : editing;
+  function activate(season: AdminSeason) {
+    if (window.confirm(`Set ${season.name} as current for applications and Minecraft stats? Stop the old stats publisher first.`)) {
+      submit(() => setCurrentSeasonAction(season.id));
+    }
+  }
   const editor = editing && (
     <SeasonForm
-      season={editing === "new" ? null : editing}
-      nextNumber={nextNumber}
-      roles={roles}
-      channels={channels?.filter(({ id }) => !linked.has(id)
-        || (editing !== "new" && editing.gallery_channel_ids.includes(id))) ?? null}
-      pending={pending}
-      error={error}
+      season={current} nextNumber={nextNumber} roles={roles}
+      channels={channels?.filter(({ id }) => !linked.has(id) || current?.gallery_channel_ids.includes(id)) ?? null}
+      pending={pending} error={error}
       onSave={(data) => submit(() => saveSeasonAction(data))}
       onCancel={() => edit(null)}
     />
@@ -60,7 +66,7 @@ export default function SeasonsTab({ seasons, isAdmin, roles, channels }: Props)
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-xl font-bold">Seasons</h2>
-        {isAdmin && !editing && (
+        {canEdit && (
           <Button size="sm" disabled={pending} onClick={() => edit("new")}>New Season</Button>
         )}
       </div>
@@ -69,10 +75,7 @@ export default function SeasonsTab({ seasons, isAdmin, roles, channels }: Props)
       {!editing && error && <p role="alert" className="text-sm text-red-500">{error}</p>}
 
       {ordered.map((season) => {
-        if (editing && editing !== "new" && editing.id === season.id) {
-          return <div key={season.id}>{editor}</div>;
-        }
-        const role = roles?.find(({ id }) => id === season.discord_role_id);
+        if (current?.id === season.id) return <div key={season.id}>{editor}</div>;
         return (
           <div
             key={season.id}
@@ -94,28 +97,19 @@ export default function SeasonsTab({ seasons, isAdmin, roles, channels }: Props)
               )}
               {isAdmin && (
                 <p className="mt-1 break-words text-xs opacity-70">
-                  {season.discord_role_id ? `@${role?.name ?? season.discord_role_id}` : "No season role"}
+                  {season.discord_role_id ? `@${roleNames.get(season.discord_role_id) ?? season.discord_role_id}` : "No season role"}
                   {" · "}
                   {season.gallery_channel_ids.map((id) => {
-                    const name = channels?.find((channel) => channel.id === id)?.name;
+                    const name = channelNames.get(id);
                     return name ? `#${name} (${id})` : `#${id}`;
                   }).join(", ") || "No gallery channels"}
                 </p>
               )}
             </div>
-            {isAdmin && !editing && (
+            {canEdit && (
               <div className="flex gap-2">
                 {!season.is_current && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={pending}
-                    onClick={() => {
-                      if (window.confirm(`Set ${season.name} as current for applications and Minecraft stats? Stop the old stats publisher first.`)) {
-                        submit(() => setCurrentSeasonAction(season.id));
-                      }
-                    }}
-                  >
+                  <Button size="sm" variant="outline" disabled={pending} onClick={() => activate(season)}>
                     Set Current
                   </Button>
                 )}
@@ -149,6 +143,8 @@ function SeasonForm({ season, nextNumber, roles, channels, pending, error, onSav
     return { id, label, matches: id.includes(query) || label.toLowerCase().includes(query) };
   });
 
+  const searchable = channels && channelOptions.length > 0;
+
   return (
     <form
       onSubmit={(event) => {
@@ -169,14 +165,12 @@ function SeasonForm({ season, nextNumber, roles, channels, pending, error, onSav
           Name
           <input name="name" required value={name ?? `Season ${id}`} onChange={(event) => setName(event.target.value)} className={field} />
         </label>
-        <label>
-          Start date
-          <input name="start_date" type="date" defaultValue={season?.start_date ?? ""} className={field} />
-        </label>
-        <label>
-          End date
-          <input name="end_date" type="date" defaultValue={season?.end_date ?? ""} className={field} />
-        </label>
+        {(["start_date", "end_date"] as const).map(key => (
+          <label key={key}>
+            {key === "start_date" ? "Start date" : "End date"}
+            <input name={key} type="date" defaultValue={season?.[key] ?? ""} className={field} />
+          </label>
+        ))}
         <label className="sm:col-span-2">
           Discord season role
           <select name="discord_role_id" disabled={!roles} defaultValue={role ?? ""} className={field}>
@@ -189,7 +183,7 @@ function SeasonForm({ season, nextNumber, roles, channels, pending, error, onSav
         <fieldset disabled={!channels || (!!season && seasonNumber(id) === null)} className="sm:col-span-2">
           <legend>Gallery channels</legend>
           <input type="hidden" name="gallery_channel_ids" value="" />
-          {channels && channelOptions.length > 0 && (
+          {searchable && (
             <input
               type="search"
               aria-label="Search gallery channels by name or ID"
@@ -201,9 +195,10 @@ function SeasonForm({ season, nextNumber, roles, channels, pending, error, onSav
             />
           )}
           <div className="mt-1 max-h-36 overflow-y-auto rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3 py-2 text-sm font-normal">
-            {!channels && <p className="opacity-60">Discord channels unavailable</p>}
-            {channels && !channelOptions.length && <p className="opacity-60">No available forum or media channels</p>}
-            {channels && channelOptions.length > 0 && !channelOptions.some((channel) => channel.matches) && (
+            {!searchable && (
+              <p className="opacity-60">{channels ? "No available forum or media channels" : "Discord channels unavailable"}</p>
+            )}
+            {searchable && !channelOptions.some((channel) => channel.matches) && (
               <p role="status" className="opacity-60">No matching channels</p>
             )}
             {/* Keep filtered checkboxes mounted so their values are still submitted. */}

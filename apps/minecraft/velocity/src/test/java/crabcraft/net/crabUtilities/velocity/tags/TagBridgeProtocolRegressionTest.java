@@ -15,18 +15,24 @@ final class TagBridgeProtocolRegressionTest {
         UUID player = UUID.randomUUID();
         var pumpkin = new TagDefinition("halloween-2026-pumpkin", "Halloween 2026", "Earned pumpkin", "pumpkin", 10, true);
         var snapshot = new TagSnapshot(player, Long.MAX_VALUE, pumpkin.id(), List.of(pumpkin));
-        check(TagBridgeProtocol.decode(TagBridgeProtocol.query(request)).requestId().equals(request), "query correlation lost");
+        check(TagBridgeProtocol.decode(TagBridgeProtocol.query(request)).equals(new TagBridgeProtocol.Query(request)),
+                "query correlation lost");
         var selected = TagBridgeProtocol.decode(TagBridgeProtocol.select(request, pumpkin.id(), Long.MAX_VALUE));
-        check(selected.expectedRevision() == Long.MAX_VALUE && selected.selectedTagId().equals(pumpkin.id()), "selection lost precision");
-        check(TagBridgeProtocol.decode(TagBridgeProtocol.select(request, null, 0)).selectedTagId() == null, "None was not null");
+        check(selected.equals(new TagBridgeProtocol.Select(request, pumpkin.id(), Long.MAX_VALUE)), "selection lost precision");
+        check(TagBridgeProtocol.decode(TagBridgeProtocol.select(request, null, 0))
+                .equals(new TagBridgeProtocol.Select(request, null, 0)), "None was not null");
         var result = TagBridgeProtocol.decode(TagBridgeProtocol.result(request, TagBridgeProtocol.Status.OK, snapshot));
-        check(result.snapshot().equals(snapshot) && result.playerId().equals(player), "committed snapshot did not round-trip");
-        check(TagBridgeProtocol.decode(TagBridgeProtocol.state(snapshot)).snapshot().equals(snapshot), "state did not round-trip");
+        check(result.equals(new TagBridgeProtocol.Result(request, player, TagBridgeProtocol.Status.OK, snapshot)),
+                "committed snapshot did not round-trip");
+        check(TagBridgeProtocol.decode(TagBridgeProtocol.state(snapshot)).equals(new TagBridgeProtocol.State(snapshot)),
+                "state did not round-trip");
         var unavailable = TagBridgeProtocol.decode(TagBridgeProtocol.result(request, player, TagBridgeProtocol.Status.UNAVAILABLE, null));
-        check(unavailable.snapshot() == null && unavailable.playerId().equals(player), "unavailable response lost actor");
+        check(unavailable.equals(new TagBridgeProtocol.Result(request, player, TagBridgeProtocol.Status.UNAVAILABLE, null)),
+                "unavailable response lost actor");
         var disabled = new TagDefinition(pumpkin.id(), pumpkin.name(), pumpkin.description(), pumpkin.glyphId(), 10, false);
-        check(TagBridgeProtocol.decode(TagBridgeProtocol.state(new TagSnapshot(player, 3, pumpkin.id(), List.of(disabled))))
-                .snapshot().selectedTag().enabled() == false, "disabled saved choice was not retained");
+        var saved = TagBridgeProtocol.decode(TagBridgeProtocol.state(new TagSnapshot(player, 3, pumpkin.id(), List.of(disabled))));
+        check(saved instanceof TagBridgeProtocol.State state && !state.snapshot().selectedTag().enabled(),
+                "disabled saved choice was not retained");
         byte[] query = TagBridgeProtocol.query(request);
         for (int i = 0; i < query.length; i++) {
             byte[] truncated = Arrays.copyOf(query, i);

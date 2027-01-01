@@ -4,7 +4,9 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import com.velocitypowered.api.command.BrigadierCommand;
 import com.velocitypowered.api.command.CommandSource;
+import com.velocitypowered.api.proxy.Player;
 import crabcraft.net.crabUtilities.velocity.CrabUtilitiesVelocity;
+import crabcraft.net.crabUtilities.velocity.staffchat.StaffChatManager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 
@@ -18,17 +20,30 @@ public final class MsgCommand {
     private MsgCommand() {}
 
     public static void register(CrabUtilitiesVelocity plugin) {
-        LiteralCommandNode<CommandSource> node = buildNode(plugin, "msg");
-        BrigadierCommand command = new BrigadierCommand(node);
-        plugin.getServer().getCommandManager().register(
-                plugin.getServer().getCommandManager().metaBuilder(command)
-                        .aliases("message", "tell", "whisper", "w", "dm")
-                        .plugin(plugin)
-                        .build(),
-                command
-        );
-        plugin.getServer().getEventManager().register(
-                plugin, new MsgCommandTreeListener(plugin));
+        plugin.registerCommand(buildNode(plugin, COMMAND_NAMES.getFirst()),
+                COMMAND_NAMES.subList(1, COMMAND_NAMES.size()).toArray(String[]::new));
+        plugin.getServer().getEventManager().register(plugin, new MsgCommandTreeListener(plugin));
+
+        plugin.registerCommand(BrigadierCommand.literalArgumentBuilder("sctoggle")
+                .requires(source -> source instanceof Player && source.hasPermission(StaffChatManager.PERMISSION))
+                .executes(ctx -> {
+                    var player = (Player) ctx.getSource();
+                    boolean enabled = plugin.getStaffChatManager().toggle(player.getUniqueId());
+                    plugin.getMessageManager().deliver(player, status("Staff chat", enabled));
+                    return 1;
+                }).build());
+        plugin.registerCommand(BrigadierCommand.literalArgumentBuilder("socialspy")
+                .requires(source -> source instanceof Player && source.hasPermission(MessageManager.SOCIALSPY_PERMISSION))
+                .executes(ctx -> {
+                    var player = (Player) ctx.getSource();
+                    player.sendMessage(status("Social spy", plugin.getMessageManager().toggleSpy(player.getUniqueId())));
+                    return 1;
+                }).build(), "sspy");
+    }
+
+    private static Component status(String label, boolean enabled) {
+        return enabled ? Component.text(label + " enabled.", NamedTextColor.GREEN)
+                : Component.text(label + " disabled.", NamedTextColor.RED);
     }
 
     static LiteralCommandNode<CommandSource> buildNode(

@@ -3,6 +3,7 @@
 import { useState, useMemo } from "react";
 import Link from "next/link";
 import { Search } from "lucide-react";
+import Rank from "./Rank";
 import PixelIcon from "@/components/PixelIcon";
 import Squircle from "@/components/Squircle";
 import { formatValue, type Units } from "@/lib/formatValue";
@@ -159,9 +160,7 @@ export default function PlayerDetailedStats({
             >
               <div className="col-span-2 sm:col-span-1">
                 {entry.rank ? (
-                  <span className={`text-sm font-bold ${entry.rank === 1 ? "text-yellow-500" : entry.rank === 2 ? "text-gray-400" : entry.rank === 3 ? "text-amber-600" : "text-gray-400 dark:text-gray-500"}`}>
-                    {entry.rank}{entry.rank === 1 ? "st" : entry.rank === 2 ? "nd" : entry.rank === 3 ? "rd" : "th"}
-                  </span>
+                  <Rank rank={entry.rank} />
                 ) : (
                   <span className="text-xs text-gray-400">—</span>
                 )}

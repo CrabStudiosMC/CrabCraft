@@ -24,8 +24,7 @@ export async function loadLeaderboardState(): Promise<LeaderboardState> {
   try {
     const data = await readFile(STATE_PATH, "utf-8");
     return JSON.parse(data);
-  } catch (error) {
-    // If file doesn't exist or error, return default empty state
+  } catch {
     return { channelId: null, messageId: null };
   }
 }

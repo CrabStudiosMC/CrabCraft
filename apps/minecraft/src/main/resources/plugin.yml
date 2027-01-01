@@ -1,9 +1,0 @@
-name: CrabUtilities
-version: '${version}'
-main: crabcraft.net.crabUtilities.CrabUtilities
-api-version: '1.21'
-commands:
-  pack:
-    description: Enable or disable the server resource pack for yourself.
-    usage: /pack <on|off>
-    aliases: [resourcepack, rp]

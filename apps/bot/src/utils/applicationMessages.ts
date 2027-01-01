@@ -1,3 +1,23 @@
+import { ComponentType, MessageFlags, type Message } from "discord.js";
+import logger from "./logger.js";
+
+export async function disableApplicationButtons(message: Message) {
+  try {
+    const components = message.components.map((component) => {
+      const data = component.toJSON();
+      if (data.type === ComponentType.ActionRow) {
+        for (const item of data.components) {
+          if (item.type === ComponentType.Button) item.disabled = true;
+        }
+      }
+      return data;
+    });
+    await message.edit({ components, flags: MessageFlags.IsComponentsV2 });
+  } catch (error) {
+    logger.error("Failed to disable accept/deny buttons:", error);
+  }
+}
+
 export function applicationAcceptedMessage(userId: string) {
   return `**<a:CrabRave:1390633598658547795> Congratulations <@${userId}> **
 

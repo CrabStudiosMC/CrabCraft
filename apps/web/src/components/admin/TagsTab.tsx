@@ -5,6 +5,8 @@ import { formatUnixDate } from "@/lib/formatUnixDate";
 import TagDefinitionForm, { GlyphAvailability } from "./tags/TagDefinitionForm";
 import TagOwnershipForm from "./tags/TagOwnershipForm";
 
+const accountLabels = { main: "Main account", alt: "Alt account", unlinked: "Unlinked" };
+
 export default function TagsTab({ tags, roles, glyphs, players, player, search, error }: {
   tags: AdminTag[];
   roles: { id: string; name: string }[] | null;
@@ -17,6 +19,7 @@ export default function TagsTab({ tags, roles, glyphs, players, player, search, 
   const permanentIds = new Set(player?.tags.filter((tag) => tag.source !== "discord-role").map((tag) => tag.id));
   const availableTags = tags.filter((tag) => tag.enabled && !permanentIds.has(tag.id));
   const selected = player?.tags.find((tag) => tag.id === player.selected_tag_id);
+  const roleNames = new Map(roles?.map(({ id, name }) => [id, name]));
   const roleOptions = roles?.map(({ name, id }) => ({ id, label: `${name} · ${id}` })) ?? null;
   const glyphIds = [...new Set(glyphs.flatMap((server) => server.glyph_ids))].sort();
   const catalogues = glyphs.map(({ backend, glyph_ids, updated_at }) => ({
@@ -57,7 +60,7 @@ export default function TagsTab({ tags, roles, glyphs, players, player, search, 
               </div>
               <p className="mt-3 break-words text-sm">
                 {tag.discord_role_id
-                  ? <><strong>{roles?.find((role) => role.id === tag.discord_role_id)?.name ?? `${roles ? "Missing role" : "Role"} ${tag.discord_role_id}`}</strong> · {tag.role_permanent ? "Permanent unlock" : "While holding the role"}</>
+                  ? <><strong>{roleNames.get(tag.discord_role_id) ?? `${roles ? "Missing role" : "Role"} ${tag.discord_role_id}`}</strong> · {tag.role_permanent ? "Permanent unlock" : "While holding the role"}</>
                   : "Manual grants and events"}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -92,15 +95,18 @@ export default function TagsTab({ tags, roles, glyphs, players, player, search, 
         {search && !error && players.length === 0 && <p className="text-sm opacity-60">No matching accounts. For an unlinked player, enter their full Minecraft UUID.</p>}
         {players.length > 0 && (
           <ul className="grid gap-2 sm:grid-cols-2">
-            {players.map((result) => (
-              <li key={result.minecraft_uuid}>
-                <Link href={`/admin?tab=tags&q=${encodeURIComponent(search ?? "")}&player=${encodeURIComponent(result.minecraft_uuid)}`} aria-current={player?.minecraft_uuid === result.minecraft_uuid ? "true" : undefined} className={`block rounded-xl border p-3 text-sm hover:border-orange-400 ${player?.minecraft_uuid === result.minecraft_uuid ? "border-orange-500 bg-orange-500/10" : "border-[var(--line)] bg-[var(--paper-2)]"}`}>
+            {players.map((result) => {
+              const active = player?.minecraft_uuid === result.minecraft_uuid;
+              return <li key={result.minecraft_uuid}>
+                <Link href={`/admin?tab=tags&q=${encodeURIComponent(search ?? "")}&player=${encodeURIComponent(result.minecraft_uuid)}`}
+                  aria-current={active || undefined}
+                  className={`block rounded-xl border p-3 text-sm hover:border-orange-400 ${active ? "border-orange-500 bg-orange-500/10" : "border-[var(--line)] bg-[var(--paper-2)]"}`}>
                   <span className="font-medium">{result.minecraft_username ?? "Unlinked account"}</span>{" "}
-                  <span className="ml-2 text-xs opacity-60">{result.account_type === "main" ? "Main account" : result.account_type === "alt" ? "Alt account" : "Unlinked"}</span>
+                  <span className="ml-2 text-xs opacity-60">{accountLabels[result.account_type]}</span>
                   <span className="mt-1 block break-all font-mono text-xs opacity-60">{result.minecraft_uuid}</span>
                 </Link>
-              </li>
-            ))}
+              </li>;
+            })}
           </ul>
         )}
 

@@ -1,60 +1,22 @@
-export interface GalleryTagSyncInput {
-  discordTagId: string;
-  name: string;
-  emojiId: string | null;
-  emojiName: string | null;
-  position: number;
-  moderated: boolean;
-}
+import type {
+  GalleryImageSyncInput as DbImage,
+  GalleryPostSyncInput as DbPost,
+  GalleryStoredMediaInput,
+} from "@crabcraft/db/queries/bot";
 
-export interface GalleryImageSyncInput {
-  discordAttachmentId: string;
-  position: number;
-  storageKey: string;
-  publicUrl: string;
-  filename: string;
-  alt: string | null;
-  contentType: string | null;
+export type {
+  GalleryAppliedTagSyncInput as GalleryTagSyncInput,
+  GalleryReactionSyncInput,
+} from "@crabcraft/db/queries/bot";
+
+// The bot has measured the image before upload. Existing database rows may
+// still have unknown dimensions.
+export interface GalleryStoredImage extends GalleryStoredMediaInput {
   width: number;
   height: number;
-  size: number;
 }
 
-export interface GalleryReactionSyncInput {
-  emojiKey: string;
-  emojiId: string | null;
-  emojiName: string;
-  animated: boolean;
-  count: number;
-}
-
-export interface GalleryPostSyncInput {
-  threadId: string;
-  channelId: string;
-  seasonId: string;
-  title: string;
-  content: string | null;
-  authorDiscordId: string;
-  authorDiscordUsername: string;
-  authorDisplayName: string | null;
-  authorWebhookId: string | null;
-  sourceUrl: string;
-  postedAt: number;
-  editedAt: number | null;
-  archived: boolean;
-  locked: boolean;
-  pinned: boolean;
-  revision: number;
-  contentHash: string;
-  syncedAt: number;
-  tags: GalleryTagSyncInput[];
+export type GalleryImageSyncInput = DbImage & GalleryStoredImage;
+export interface GalleryPostSyncInput extends DbPost {
   images: GalleryImageSyncInput[];
-  reactions: GalleryReactionSyncInput[];
-}
-
-export interface GalleryStoredImage {
-  storageKey: string;
-  publicUrl: string;
-  width: number;
-  height: number;
 }

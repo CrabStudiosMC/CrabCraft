@@ -4,13 +4,11 @@ import com.mojang.brigadier.tree.LiteralCommandNode;
 import com.velocitypowered.api.command.BrigadierCommand;
 import com.velocitypowered.api.command.CommandSource;
 import crabcraft.net.crabUtilities.velocity.tags.TagCommand;
-import crabcraft.net.crabUtilities.velocity.update.ReleaseInfo;
+import crabcraft.net.crabUtilities.update.ReleaseInfo;
 import crabcraft.net.crabUtilities.velocity.update.UpdateService;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 
-import java.time.Duration;
-import java.time.Instant;
 
 public class ReloadCommand {
 
@@ -94,13 +92,7 @@ public class ReloadCommand {
                 })
                 .build();
 
-        BrigadierCommand command = new BrigadierCommand(node);
-        plugin.getServer().getCommandManager().register(
-                plugin.getServer().getCommandManager().metaBuilder(command)
-                        .plugin(plugin)
-                        .build(),
-                command
-        );
+        plugin.registerCommand(node);
     }
 
     private static int runCheck(CrabUtilitiesVelocity plugin, CommandSource source, boolean download) {
@@ -125,7 +117,6 @@ public class ReloadCommand {
             return;
         }
         UpdateService.State s = svc.getState();
-        Instant last = svc.getLastCheck();
         ReleaseInfo seen = svc.getLastSeen();
         String err = svc.getLastError();
 
@@ -133,7 +124,7 @@ public class ReloadCommand {
         source.sendMessage(Component.text("Running: " + BuildInfo.VERSION, NamedTextColor.GRAY));
         source.sendMessage(Component.text("State: " + s.name().toLowerCase(), NamedTextColor.GRAY));
         source.sendMessage(Component.text(
-                "Last check: " + (last == null ? "never" : prettyAgo(last)), NamedTextColor.GRAY));
+                "Last check: " + svc.lastCheckAgo(), NamedTextColor.GRAY));
         if (seen != null) {
             source.sendMessage(Component.text("Latest seen: " + seen.tag()
                     + (seen.prerelease() ? " (pre-release)" : ""), NamedTextColor.GRAY));
@@ -141,14 +132,5 @@ public class ReloadCommand {
         if (err != null) {
             source.sendMessage(Component.text("Last error: " + err, NamedTextColor.RED));
         }
-    }
-
-    private static String prettyAgo(Instant when) {
-        Duration d = Duration.between(when, Instant.now());
-        long s = d.getSeconds();
-        if (s < 60) return s + "s ago";
-        if (s < 3600) return (s / 60) + "m ago";
-        if (s < 86400) return (s / 3600) + "h ago";
-        return (s / 86400) + "d ago";
     }
 }

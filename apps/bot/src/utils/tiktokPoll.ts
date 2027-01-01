@@ -37,7 +37,7 @@ export async function checkTikTokPollTargets(
   targets: ReadonlyArray<StreamChannelPollCandidate>,
   check: (username: string) => Promise<boolean>,
 ): Promise<TikTokPollResult[]> {
-  const results = new Array<TikTokPollResult>(targets.length);
+  const results: TikTokPollResult[] = [];
   let nextIndex = 0;
 
   async function worker(): Promise<void> {

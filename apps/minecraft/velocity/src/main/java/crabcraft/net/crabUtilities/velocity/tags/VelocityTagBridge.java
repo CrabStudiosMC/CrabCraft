@@ -45,14 +45,10 @@ public final class VelocityTagBridge {
 
         try {
             TagBridgeProtocol.Packet packet = TagBridgeProtocol.decode(event.getData());
-            if (isRequest(packet.type())) service.request(player, source, packet);
+            if (packet instanceof TagBridgeProtocol.Request request) service.request(player, source, request);
         } catch (IllegalArgumentException e) {
             plugin.getLogger().debug("Ignored malformed tag bridge payload: {}", e.getMessage());
         }
-    }
-
-    static boolean isRequest(TagBridgeProtocol.Type type) {
-        return type == TagBridgeProtocol.Type.QUERY || type == TagBridgeProtocol.Type.SELECT;
     }
 
     void reply(ServerConnection source, UUID requestId, UUID playerId,

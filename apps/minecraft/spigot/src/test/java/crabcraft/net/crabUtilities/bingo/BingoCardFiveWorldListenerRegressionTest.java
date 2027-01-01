@@ -67,15 +67,16 @@ public final class BingoCardFiveWorldListenerRegressionTest {
     }
 
     private static void invalidatesDelayedAttemptsAcrossResets() {
-        check(
-                BingoCardFiveWorldListener.attemptIsCurrent(4, 7, 4, 7),
-                "An unchanged detector and player generation must remain current");
-        check(
-                !BingoCardFiveWorldListener.attemptIsCurrent(5, 7, 4, 7),
-                "A detector clear must invalidate delayed world confirmations");
-        check(
-                !BingoCardFiveWorldListener.attemptIsCurrent(4, 8, 4, 7),
-                "A player reset must invalidate that player's delayed world confirmations");
+        var listener = new BingoCardFiveWorldListener(null, (player, task) -> true, (player, task) -> {}, () -> 5);
+        UUID player = UUID.randomUUID();
+        var first = listener.attemptToken(player);
+        check(listener.isCurrent(player, first), "An active world confirmation must remain current");
+        listener.resetPlayer(player);
+        var second = listener.attemptToken(player);
+        check(!listener.isCurrent(player, first), "New attempts must not revive work from before reset");
+        check(listener.isCurrent(player, second), "New work must be accepted after reset");
+        listener.clear();
+        check(!listener.isCurrent(player, second), "A card change must invalidate world confirmations");
     }
 
     private static void preservesBlockOwnershipAcrossSameCardRestarts() {
@@ -105,15 +106,15 @@ public final class BingoCardFiveWorldListenerRegressionTest {
 
     private static void preservesBlockKeyGeometry() {
         UUID world = UUID.randomUUID();
-        BingoCardFiveWorldListener.BlockKey origin =
-                new BingoCardFiveWorldListener.BlockKey(world, 10, 64, -3);
+        BingoDetector.BlockKey origin =
+                new BingoDetector.BlockKey(world, 10, 64, -3);
         check(
                 origin.relative(BlockFace.NORTH)
-                        .equals(new BingoCardFiveWorldListener.BlockKey(world, 10, 64, -4)),
+                        .equals(new BingoDetector.BlockKey(world, 10, 64, -4)),
                 "Horizontal Snow connectivity must remain in the same world and Y level");
         check(
                 origin.withY(72)
-                        .equals(new BingoCardFiveWorldListener.BlockKey(world, 10, 72, -3)),
+                        .equals(new BingoDetector.BlockKey(world, 10, 72, -3)),
                 "Dripleaf column scans must change only the block Y coordinate");
     }
 

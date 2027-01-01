@@ -94,16 +94,15 @@ public final class VelocityChatBridge {
     }
 
     private void handle(Player player, ChatBridgeProtocol.Packet packet) {
-        switch (packet.type()) {
-            case MUTE_REQUEST -> syncMute(player);
-            case PRIVATE_REQUEST ->
-                    plugin.getMessageManager().sendToName(
-                            player, packet.target(), Component.text(packet.content()));
-            case REPLY_REQUEST ->
-                    plugin.getMessageManager().reply(player, Component.text(packet.content()));
-            case STAFF_REQUEST -> handleStaffRequest(player, packet.content());
-            default -> plugin.getLogger().warn(
-                    "Ignored proxy-bound chat bridge packet of type {}", packet.type());
+        switch (packet) {
+            case ChatBridgeProtocol.MuteRequest ignored -> syncMute(player);
+            case ChatBridgeProtocol.PrivateRequest(var target, var message) ->
+                    plugin.getMessageManager().sendToName(player, target, Component.text(message));
+            case ChatBridgeProtocol.ReplyRequest(var message) ->
+                    plugin.getMessageManager().reply(player, Component.text(message));
+            case ChatBridgeProtocol.StaffRequest(var json) -> handleStaffRequest(player, json);
+            case ChatBridgeProtocol.PlayerPacket ignored -> plugin.getLogger().warn(
+                    "Ignored proxy-bound chat bridge packet of type {}", packet.getClass().getSimpleName());
         }
     }
 

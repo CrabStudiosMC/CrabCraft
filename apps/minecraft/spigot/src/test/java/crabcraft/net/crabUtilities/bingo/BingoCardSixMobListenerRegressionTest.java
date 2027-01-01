@@ -17,7 +17,6 @@ public final class BingoCardSixMobListenerRegressionTest {
         acceptsOnlySuccessfulPoisonApplications();
         isolatesPersistentMarkersByCardResetAndAge();
         defersPersistentCompletionsAcrossTheStartupCardGap();
-        invalidatesDelayedChecksAcrossResets();
     }
 
     private static void acceptsOnlyStoredMendingBooks() {
@@ -145,15 +144,6 @@ public final class BingoCardSixMobListenerRegressionTest {
         check(!BingoCardSixMobListener.shouldDeferPersistentCompletion(
                         5, 6, false, true, 0, 300),
                 "A known mismatching card must not retry for an offline owner");
-    }
-
-    private static void invalidatesDelayedChecksAcrossResets() {
-        check(BingoCardSixMobListener.attemptIsCurrent(3, 4, 3, 4),
-                "An unchanged detector/player generation must remain current");
-        check(!BingoCardSixMobListener.attemptIsCurrent(4, 4, 3, 4),
-                "A detector clear must invalidate pending work");
-        check(!BingoCardSixMobListener.attemptIsCurrent(3, 5, 3, 4),
-                "A player reset must invalidate pending work");
     }
 
     private static void check(boolean condition, String message) {

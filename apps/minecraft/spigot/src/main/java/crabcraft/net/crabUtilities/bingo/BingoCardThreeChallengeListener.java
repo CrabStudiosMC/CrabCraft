@@ -1,5 +1,7 @@
 package crabcraft.net.crabUtilities.bingo;
 
+import static crabcraft.net.crabUtilities.bingo.BingoDetector.isFresh;
+
 import io.papermc.paper.event.player.PlayerToggleEntityAgeLockEvent;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -39,8 +41,7 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** Event-driven detectors for the multi-stage challenge tasks in Bingo #3. */
-public final class BingoCardThreeChallengeListener implements BingoDetector {
-    private static final int MAX_TRANSIENT_ENTRIES = 4_096;
+public final class BingoCardThreeChallengeListener extends BingoDetector.Timed {
     private static final int NOTE_PLAY_CORRELATION_TICKS = 1;
     private static final long MAX_PERSISTENT_ATTRIBUTION_MILLIS = 7L * 24 * 60 * 60 * 1_000;
     private static final Set<Instrument> COPPER_TRUMPETS = EnumSet.of(
@@ -49,9 +50,6 @@ public final class BingoCardThreeChallengeListener implements BingoDetector {
             Instrument.TRUMPET_WEATHERED,
             Instrument.TRUMPET_OXIDIZED);
 
-    private final JavaPlugin plugin;
-    private final BiPredicate<Player, BingoTask> tracking;
-    private final BiConsumer<Player, BingoTask> completion;
     private final NamespacedKey chargedCreeperOwnerKey;
     private final NamespacedKey chargedCreeperAtKey;
     private final NamespacedKey frogLeashOwnerKey;
@@ -59,18 +57,14 @@ public final class BingoCardThreeChallengeListener implements BingoDetector {
     private final Map<UUID, UUID> channelledLightningOwners = new HashMap<>();
     private final Map<BlockKey, TimedPlayer> noteBlockAttempts = new HashMap<>();
     private final Map<UUID, EnumSet<Instrument>> copperTrumpetsByPlayer = new HashMap<>();
-    private final Map<UUID, Long> playerGenerations = new HashMap<>();
     private final Map<UUID, Long> playerResetAtMillis = new HashMap<>();
-    private long detectorGeneration;
     private long clearedAtMillis;
 
     public BingoCardThreeChallengeListener(
             JavaPlugin plugin,
             BiPredicate<Player, BingoTask> tracking,
             BiConsumer<Player, BingoTask> completion) {
-        this.plugin = plugin;
-        this.tracking = tracking;
-        this.completion = completion;
+        super(plugin, tracking, completion);
         this.chargedCreeperOwnerKey = new NamespacedKey(plugin, "bingo_card3_creeper_owner");
         this.chargedCreeperAtKey = new NamespacedKey(plugin, "bingo_card3_creeper_charged_at");
         this.frogLeashOwnerKey = new NamespacedKey(plugin, "bingo_card3_frog_leash_owner");
@@ -274,7 +268,7 @@ public final class BingoCardThreeChallengeListener implements BingoDetector {
 
     @Override
     public void resetPlayer(UUID playerId) {
-        playerGenerations.merge(playerId, 1L, Long::sum);
+        super.resetPlayer(playerId);
         channelledLightningOwners.values().removeIf(playerId::equals);
         noteBlockAttempts.values().removeIf(value -> value.playerId().equals(playerId));
         copperTrumpetsByPlayer.remove(playerId);
@@ -283,22 +277,12 @@ public final class BingoCardThreeChallengeListener implements BingoDetector {
 
     @Override
     public void clear() {
-        detectorGeneration++;
+        super.clear();
         channelledLightningOwners.clear();
         noteBlockAttempts.clear();
         copperTrumpetsByPlayer.clear();
-        playerGenerations.clear();
         playerResetAtMillis.clear();
         clearedAtMillis = System.currentTimeMillis();
-    }
-
-    private AttemptToken attemptToken(UUID playerId) {
-        return new AttemptToken(detectorGeneration, playerGenerations.getOrDefault(playerId, 0L));
-    }
-
-    private boolean isCurrent(UUID playerId, AttemptToken token) {
-        return token.detectorGeneration() == detectorGeneration
-                && token.playerGeneration() == playerGenerations.getOrDefault(playerId, 0L);
     }
 
     private PersistentMarker markerFrom(
@@ -358,27 +342,7 @@ public final class BingoCardThreeChallengeListener implements BingoDetector {
         };
     }
 
-    private static boolean isFresh(int earlier, int current, int maximumAge) {
-        int age = current - earlier;
-        return age >= 0 && age <= maximumAge;
-    }
-
-    private static <K, V> void putBounded(Map<K, V> map, K key, V value) {
-        if (!map.containsKey(key) && map.size() >= MAX_TRANSIENT_ENTRIES) {
-            map.remove(map.keySet().iterator().next());
-        }
-        map.put(key, value);
-    }
-
-    private record BlockKey(UUID worldId, int x, int y, int z) {
-        static BlockKey from(Block block) {
-            return new BlockKey(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
-        }
-    }
-
     private record TimedPlayer(UUID playerId, int tick) {}
-
-    private record AttemptToken(long detectorGeneration, long playerGeneration) {}
 
     private record PersistentMarker(UUID playerId, long timestamp) {}
 

@@ -1,8 +1,6 @@
 import {
-  MessageFlags,
   SlashCommandBuilder,
-  type ChatInputCommandInteraction,
-  type RESTPostAPIApplicationCommandsJSONBody,
+  type RESTPostAPIApplicationCommandsJSONBody, type ChatInputCommandInteraction,
   type TextChannel,
 } from "discord.js";
 
@@ -11,34 +9,9 @@ import config from "./config.js";
 import { isCouncilMember, isModerator } from "./discordAccess.js";
 import * as appDb from "./appDb.js";
 import { resolveUsername } from "./mojang.js";
-import { errorContainer, primaryContainer } from "./embeds.js";
+import { componentError, componentMessage, primaryContainer, privateError } from "./embeds.js";
 
-/** Build the /add or /remove command definition (shared option shape). */
-export function buildTicketMemberCommand(
-  name: "add" | "remove",
-): RESTPostAPIApplicationCommandsJSONBody {
-  const verb = name === "add" ? "Add" : "Remove";
-  const preposition = name === "add" ? "to" : "from";
-  return new SlashCommandBuilder()
-    .setName(name)
-    .setDescription(`${verb} a member ${preposition} this ticket`)
-    .addUserOption((opt) =>
-      opt
-        .setName("user")
-        .setDescription(`The Discord user to ${name}`)
-        .setRequired(false),
-    )
-    .addStringOption((opt) =>
-      opt
-        .setName("username")
-        .setDescription(
-          `Their Minecraft username (if you don't know their Discord)`,
-        )
-        .setRequired(false),
-    )
-    .setDMPermission(false)
-    .toJSON();
-}
+import SlashCommand from "../structures/SlashCommand.js";
 
 export type Target = { id: string; label: string };
 
@@ -82,119 +55,62 @@ export async function resolveTarget(
   return { id: discordId, label: `<@${discordId}> (\`${displayName}\`)` };
 }
 
-/** Shared executor for the /add and /remove ticket-member commands. */
-export async function runTicketMemberCommand(
-  interaction: ChatInputCommandInteraction,
-  action: "add" | "remove",
-): Promise<void> {
-  if (!interaction.guild || interaction.guildId !== config.GUILD_ID || !interaction.channelId) {
-    await interaction.reply({
-      components: [errorContainer("**Error!** This command can only be used in a server.")],
-      flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-    });
-    return;
+export class TicketMemberCommand extends SlashCommand {
+  constructor(private readonly action: "add" | "remove") {
+    super(action, action === "add" ? "Add a member to this ticket" : "Remove a member from this ticket",
+      { guildOnly: true, cooldown: 3 });
   }
 
-  // Public reply so the add/remove is visible to everyone in the ticket. Anyone
-  // who can use the command here already has access to this private channel.
-  await interaction.deferReply();
-
-  // Must be run inside a ticket channel.
-  const ticket = await appDb.getTicketByChannelId(interaction.channelId);
-  if (!ticket) {
-    await reply(
-      interaction,
-      errorContainer("**Error!** This command can only be used inside a ticket channel."),
-    );
-    return;
+  async build(): Promise<RESTPostAPIApplicationCommandsJSONBody> {
+    return new SlashCommandBuilder()
+      .setName(this.name)
+      .setDescription(this.description)
+      .addUserOption(opt => opt.setName("user").setDescription(`The Discord user to ${this.action}`).setRequired(false))
+      .addStringOption(opt => opt.setName("username")
+        .setDescription("Their Minecraft username (if you don't know their Discord)").setRequired(false))
+      .setDMPermission(false)
+      .toJSON();
   }
 
-  const isStaff = isCouncilMember(interaction) || await isModerator(interaction);
-  if (interaction.user.id !== ticket.opener_discord_id && !isStaff) {
-    await reply(
-      interaction,
-      errorContainer("**Error!** Only the ticket opener or staff can manage ticket members."),
-    );
-    return;
-  }
-
-  const target = await resolveTarget(interaction);
-  if ("error" in target) {
-    await reply(interaction, errorContainer(`**Error!** ${target.error}`));
-    return;
-  }
-
-  const channel = interaction.channel as TextChannel;
-
-  if (action === "add") {
-    // The user must be in the server for the overwrite to mean anything.
-    const member = await interaction.guild.members
-      .fetch(target.id)
-      .catch(() => null);
-    if (!member) {
-      await reply(
-        interaction,
-        errorContainer(`**Error!** ${target.label} is not in this server.`),
-      );
+  async execute(interaction: ChatInputCommandInteraction) {
+    if (!interaction.guild || interaction.guildId !== config.GUILD_ID || !interaction.channelId) {
+      await interaction.reply(privateError("**Error!** This command can only be used in a server."));
       return;
     }
 
+    // Changes to membership should be visible to everyone in the private channel.
+    await interaction.deferReply();
+    const fail = async (reason: string) => {
+      await interaction.editReply(componentError(`**Error!** ${reason}`));
+    };
+    const ticket = await appDb.getTicketByChannelId(interaction.channelId);
+    if (!ticket) return fail("This command can only be used inside a ticket channel.");
+    if (interaction.user.id !== ticket.opener_discord_id && !isCouncilMember(interaction) && !await isModerator(interaction)) {
+      return fail("Only the ticket opener or staff can manage ticket members.");
+    }
+
+    const target = await resolveTarget(interaction);
+    if ("error" in target) return fail(target.error);
+    const { id, label } = target;
+    const { permissionOverwrites } = interaction.channel as TextChannel;
+    let notice: string;
     try {
-      await channel.permissionOverwrites.edit(target.id, {
-        ViewChannel: true,
-        SendMessages: true,
-        ReadMessageHistory: true,
-      });
-    } catch (e) {
-      logger.error("Ticket: failed to add member:", e);
-      await reply(interaction, errorContainer("**Error!** Failed to add them. Please try again."));
-      return;
+      if (this.action === "add") {
+        const member = await interaction.guild.members.fetch(id).catch(() => null);
+        if (!member) return fail(`${label} is not in this server.`);
+        await permissionOverwrites.edit(id, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true });
+        notice = `Added ${label} to this ticket.`;
+      } else {
+        if (id === interaction.user.id) return fail("You can't remove yourself from the ticket.");
+        if (id === ticket.opener_discord_id) return fail("You can't remove the ticket opener.");
+        if (!permissionOverwrites.cache.has(id)) return fail(`${label} hasn't been added to this ticket.`);
+        await permissionOverwrites.delete(id, "Removed from ticket");
+        notice = `Removed ${label} from this ticket.`;
+      }
+    } catch (error) {
+      logger.error(`Ticket: failed to ${this.action} member:`, error);
+      return fail(`Failed to ${this.action} them. Please try again.`);
     }
-
-    await reply(interaction, primaryContainer(`Added ${target.label} to this ticket.`));
-    return;
+    await interaction.editReply(componentMessage(primaryContainer(notice)));
   }
-
-  // Remove
-  if (target.id === interaction.user.id) {
-    await reply(
-      interaction,
-      errorContainer("**Error!** You can't remove yourself from the ticket."),
-    );
-    return;
-  }
-  if (target.id === ticket.opener_discord_id) {
-    await reply(
-      interaction,
-      errorContainer("**Error!** You can't remove the ticket opener."),
-    );
-    return;
-  }
-  if (!channel.permissionOverwrites.cache.has(target.id)) {
-    await reply(
-      interaction,
-      errorContainer(`**Error!** ${target.label} hasn't been added to this ticket.`),
-    );
-    return;
-  }
-
-  try {
-    await channel.permissionOverwrites.delete(target.id, "Removed from ticket");
-  } catch (e) {
-    logger.error("Ticket: failed to remove member:", e);
-    await reply(interaction, errorContainer("**Error!** Failed to remove them. Please try again."));
-    return;
-  }
-
-  await reply(interaction, primaryContainer(`Removed ${target.label} from this ticket.`));
-}
-
-async function reply(
-  interaction: ChatInputCommandInteraction,
-  component: ReturnType<typeof primaryContainer>,
-): Promise<void> {
-  await interaction.editReply({
-    components: [component],
-    flags: MessageFlags.IsComponentsV2,
-  });
 }

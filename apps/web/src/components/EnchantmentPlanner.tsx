@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useState } from "react";
+import { DetailPanel, isRecord, ToolHeader, useToolSettings } from "./Calculator";
 import PixelIcon from "@/components/PixelIcon";
 import Squircle from "@/components/Squircle";
 import {
@@ -18,671 +19,205 @@ import {
 const STORAGE_KEY = "crabcraft-enchantment-planner";
 const BOOK_ICON = "/minecraft/item/enchanted_book.png";
 
-type Enchantment = {
-  id: string;
-  name: string;
-  maxLevel: number;
-  description: string;
-  conflicts?: string[];
-  treasure?: boolean;
-  curse?: boolean;
+function enchantment(name: string, maxLevel: number, description: string, badge?: "Treasure" | "Curse") {
+  return { name, maxLevel, description, badge };
+}
+
+const ENCHANTMENTS = {
+  sharpness: enchantment("Sharpness", 5, "Increases melee damage against most targets."),
+  smite: enchantment("Smite", 5, "Extra melee damage against undead mobs."),
+  bane_of_arthropods: enchantment("Bane of Arthropods", 5, "Extra damage and slowness against arthropods."),
+  sweeping_edge: enchantment("Sweeping Edge", 3, "Improves sword sweep attack damage."),
+  looting: enchantment("Looting", 3, "Increases mob drop rolls."),
+  fire_aspect: enchantment("Fire Aspect", 2, "Sets melee targets on fire."),
+  knockback: enchantment("Knockback", 2, "Pushes hit mobs further away."),
+  efficiency: enchantment("Efficiency", 5, "Speeds up block breaking."),
+  fortune: enchantment("Fortune", 3, "Increases drops from many blocks."),
+  silk_touch: enchantment("Silk Touch", 1, "Drops blocks in their original form."),
+  power: enchantment("Power", 5, "Increases bow arrow damage."),
+  punch: enchantment("Punch", 2, "Adds bow knockback."),
+  flame: enchantment("Flame", 1, "Fires burning arrows."),
+  infinity: enchantment("Infinity", 1, "Consumes no regular arrows while one is carried."),
+  quick_charge: enchantment("Quick Charge", 3, "Reduces crossbow reload time."),
+  multishot: enchantment("Multishot", 1, "Fires three projectiles at once."),
+  piercing: enchantment("Piercing", 4, "Projectiles pass through entities."),
+  loyalty: enchantment("Loyalty", 3, "Thrown tridents return to you."),
+  riptide: enchantment("Riptide", 3, "Launches you with a trident in water or rain."),
+  channeling: enchantment("Channeling", 1, "Summons lightning during thunderstorms."),
+  impaling: enchantment("Impaling", 5, "Increases trident damage against aquatic mobs."),
+  density: enchantment("Density", 5, "Increases mace smash damage from falling."),
+  breach: enchantment("Breach", 4, "Reduces armor effectiveness against mace hits."),
+  wind_burst: enchantment("Wind Burst", 3, "Launches you upward after a mace smash attack.", "Treasure"),
+  lunge: enchantment("Lunge", 3, "Surges you forward after a spear attack."),
+  protection: enchantment("Protection", 4, "Reduces most incoming damage."),
+  fire_protection: enchantment("Fire Protection", 4, "Reduces fire and lava damage."),
+  blast_protection: enchantment("Blast Protection", 4, "Reduces explosion damage and knockback."),
+  projectile_protection: enchantment("Projectile Protection", 4, "Reduces arrow and projectile damage."),
+  thorns: enchantment("Thorns", 3, "Sometimes damages attackers."),
+  respiration: enchantment("Respiration", 3, "Extends underwater breathing time."),
+  aqua_affinity: enchantment("Aqua Affinity", 1, "Removes underwater mining slowdown."),
+  feather_falling: enchantment("Feather Falling", 4, "Reduces fall damage."),
+  depth_strider: enchantment("Depth Strider", 3, "Increases underwater movement speed."),
+  frost_walker: enchantment("Frost Walker", 2, "Freezes water beneath your feet.", "Treasure"),
+  soul_speed: enchantment("Soul Speed", 3, "Increases speed on soul sand and soul soil.", "Treasure"),
+  swift_sneak: enchantment("Swift Sneak", 3, "Increases movement speed while sneaking.", "Treasure"),
+  unbreaking: enchantment("Unbreaking", 3, "Improves item durability."),
+  mending: enchantment("Mending", 1, "Uses XP to repair durability.", "Treasure"),
+  curse_of_vanishing: enchantment("Curse of Vanishing", 1, "Item disappears when you die.", "Curse"),
+  curse_of_binding: enchantment("Curse of Binding", 1, "Armor cannot be removed normally.", "Curse"),
+  luck_of_the_sea: enchantment("Luck of the Sea", 3, "Improves fishing treasure odds."),
+  lure: enchantment("Lure", 3, "Shortens the wait between fish bites."),
 };
 
-type ItemPreset = {
-  key: string;
-  name: string;
-  icon: string;
-  enchantments: string[];
-  recommended: string[];
-};
+type EnchantmentId = keyof typeof ENCHANTMENTS;
+type Selection = Partial<Record<EnchantmentId, number>>;
 
-const DAMAGE_CONFLICTS = ["sharpness", "smite", "bane_of_arthropods", "density", "breach"];
-const PROTECTION_CONFLICTS = [
-  "protection",
-  "fire_protection",
-  "blast_protection",
-  "projectile_protection",
+const MELEE = ["sharpness", "smite", "bane_of_arthropods"] as const;
+const MINING = ["efficiency", "fortune", "silk_touch"] as const;
+const PROTECTION = ["protection", "fire_protection", "blast_protection", "projectile_protection"] as const;
+
+// Each group is mutually exclusive. Riptide excludes each of the two other
+// trident enchantments, but those two can still be combined.
+const CONFLICTS: readonly (readonly EnchantmentId[])[] = [
+  [...MELEE, "density", "breach"], PROTECTION, ["silk_touch", "fortune"],
+  ["infinity", "mending"], ["multishot", "piercing"], ["loyalty", "riptide"],
+  ["channeling", "riptide"], ["depth_strider", "frost_walker"],
 ];
 
-const ENCHANTMENTS: Record<string, Enchantment> = {
-  sharpness: {
-    id: "sharpness",
-    name: "Sharpness",
-    maxLevel: 5,
-    description: "Increases melee damage against most targets.",
-    conflicts: DAMAGE_CONFLICTS,
-  },
-  smite: {
-    id: "smite",
-    name: "Smite",
-    maxLevel: 5,
-    description: "Extra melee damage against undead mobs.",
-    conflicts: DAMAGE_CONFLICTS,
-  },
-  bane_of_arthropods: {
-    id: "bane_of_arthropods",
-    name: "Bane of Arthropods",
-    maxLevel: 5,
-    description: "Extra damage and slowness against arthropods.",
-    conflicts: DAMAGE_CONFLICTS,
-  },
-  sweeping_edge: {
-    id: "sweeping_edge",
-    name: "Sweeping Edge",
-    maxLevel: 3,
-    description: "Improves sword sweep attack damage.",
-  },
-  looting: {
-    id: "looting",
-    name: "Looting",
-    maxLevel: 3,
-    description: "Increases mob drop rolls.",
-  },
-  fire_aspect: {
-    id: "fire_aspect",
-    name: "Fire Aspect",
-    maxLevel: 2,
-    description: "Sets melee targets on fire.",
-  },
-  knockback: {
-    id: "knockback",
-    name: "Knockback",
-    maxLevel: 2,
-    description: "Pushes hit mobs further away.",
-  },
-  efficiency: {
-    id: "efficiency",
-    name: "Efficiency",
-    maxLevel: 5,
-    description: "Speeds up block breaking.",
-  },
-  fortune: {
-    id: "fortune",
-    name: "Fortune",
-    maxLevel: 3,
-    description: "Increases drops from many blocks.",
-    conflicts: ["silk_touch"],
-  },
-  silk_touch: {
-    id: "silk_touch",
-    name: "Silk Touch",
-    maxLevel: 1,
-    description: "Drops blocks in their original form.",
-    conflicts: ["fortune"],
-  },
-  power: {
-    id: "power",
-    name: "Power",
-    maxLevel: 5,
-    description: "Increases bow arrow damage.",
-  },
-  punch: {
-    id: "punch",
-    name: "Punch",
-    maxLevel: 2,
-    description: "Adds bow knockback.",
-  },
-  flame: {
-    id: "flame",
-    name: "Flame",
-    maxLevel: 1,
-    description: "Fires burning arrows.",
-  },
-  infinity: {
-    id: "infinity",
-    name: "Infinity",
-    maxLevel: 1,
-    description: "Consumes no regular arrows while one is carried.",
-    conflicts: ["mending"],
-  },
-  quick_charge: {
-    id: "quick_charge",
-    name: "Quick Charge",
-    maxLevel: 3,
-    description: "Reduces crossbow reload time.",
-  },
-  multishot: {
-    id: "multishot",
-    name: "Multishot",
-    maxLevel: 1,
-    description: "Fires three projectiles at once.",
-    conflicts: ["piercing"],
-  },
-  piercing: {
-    id: "piercing",
-    name: "Piercing",
-    maxLevel: 4,
-    description: "Projectiles pass through entities.",
-    conflicts: ["multishot"],
-  },
-  loyalty: {
-    id: "loyalty",
-    name: "Loyalty",
-    maxLevel: 3,
-    description: "Thrown tridents return to you.",
-    conflicts: ["riptide"],
-  },
-  riptide: {
-    id: "riptide",
-    name: "Riptide",
-    maxLevel: 3,
-    description: "Launches you with a trident in water or rain.",
-    conflicts: ["loyalty", "channeling"],
-  },
-  channeling: {
-    id: "channeling",
-    name: "Channeling",
-    maxLevel: 1,
-    description: "Summons lightning during thunderstorms.",
-    conflicts: ["riptide"],
-  },
-  impaling: {
-    id: "impaling",
-    name: "Impaling",
-    maxLevel: 5,
-    description: "Increases trident damage against aquatic mobs.",
-  },
-  density: {
-    id: "density",
-    name: "Density",
-    maxLevel: 5,
-    description: "Increases mace smash damage from falling.",
-    conflicts: DAMAGE_CONFLICTS,
-  },
-  breach: {
-    id: "breach",
-    name: "Breach",
-    maxLevel: 4,
-    description: "Reduces armor effectiveness against mace hits.",
-    conflicts: DAMAGE_CONFLICTS,
-  },
-  wind_burst: {
-    id: "wind_burst",
-    name: "Wind Burst",
-    maxLevel: 3,
-    description: "Launches you upward after a mace smash attack.",
-    treasure: true,
-  },
-  lunge: {
-    id: "lunge",
-    name: "Lunge",
-    maxLevel: 3,
-    description: "Surges you forward after a spear attack.",
-  },
-  protection: {
-    id: "protection",
-    name: "Protection",
-    maxLevel: 4,
-    description: "Reduces most incoming damage.",
-    conflicts: PROTECTION_CONFLICTS,
-  },
-  fire_protection: {
-    id: "fire_protection",
-    name: "Fire Protection",
-    maxLevel: 4,
-    description: "Reduces fire and lava damage.",
-    conflicts: PROTECTION_CONFLICTS,
-  },
-  blast_protection: {
-    id: "blast_protection",
-    name: "Blast Protection",
-    maxLevel: 4,
-    description: "Reduces explosion damage and knockback.",
-    conflicts: PROTECTION_CONFLICTS,
-  },
-  projectile_protection: {
-    id: "projectile_protection",
-    name: "Projectile Protection",
-    maxLevel: 4,
-    description: "Reduces arrow and projectile damage.",
-    conflicts: PROTECTION_CONFLICTS,
-  },
-  thorns: {
-    id: "thorns",
-    name: "Thorns",
-    maxLevel: 3,
-    description: "Sometimes damages attackers.",
-  },
-  respiration: {
-    id: "respiration",
-    name: "Respiration",
-    maxLevel: 3,
-    description: "Extends underwater breathing time.",
-  },
-  aqua_affinity: {
-    id: "aqua_affinity",
-    name: "Aqua Affinity",
-    maxLevel: 1,
-    description: "Removes underwater mining slowdown.",
-  },
-  feather_falling: {
-    id: "feather_falling",
-    name: "Feather Falling",
-    maxLevel: 4,
-    description: "Reduces fall damage.",
-  },
-  depth_strider: {
-    id: "depth_strider",
-    name: "Depth Strider",
-    maxLevel: 3,
-    description: "Increases underwater movement speed.",
-    conflicts: ["frost_walker"],
-  },
-  frost_walker: {
-    id: "frost_walker",
-    name: "Frost Walker",
-    maxLevel: 2,
-    description: "Freezes water beneath your feet.",
-    conflicts: ["depth_strider"],
-    treasure: true,
-  },
-  soul_speed: {
-    id: "soul_speed",
-    name: "Soul Speed",
-    maxLevel: 3,
-    description: "Increases speed on soul sand and soul soil.",
-    treasure: true,
-  },
-  swift_sneak: {
-    id: "swift_sneak",
-    name: "Swift Sneak",
-    maxLevel: 3,
-    description: "Increases movement speed while sneaking.",
-    treasure: true,
-  },
-  unbreaking: {
-    id: "unbreaking",
-    name: "Unbreaking",
-    maxLevel: 3,
-    description: "Improves item durability.",
-  },
-  mending: {
-    id: "mending",
-    name: "Mending",
-    maxLevel: 1,
-    description: "Uses XP to repair durability.",
-    conflicts: ["infinity"],
-    treasure: true,
-  },
-  curse_of_vanishing: {
-    id: "curse_of_vanishing",
-    name: "Curse of Vanishing",
-    maxLevel: 1,
-    description: "Item disappears when you die.",
-    curse: true,
-  },
-  curse_of_binding: {
-    id: "curse_of_binding",
-    name: "Curse of Binding",
-    maxLevel: 1,
-    description: "Armor cannot be removed normally.",
-    curse: true,
-  },
-  luck_of_the_sea: {
-    id: "luck_of_the_sea",
-    name: "Luck of the Sea",
-    maxLevel: 3,
-    description: "Improves fishing treasure odds.",
-  },
-  lure: {
-    id: "lure",
-    name: "Lure",
-    maxLevel: 3,
-    description: "Shortens the wait between fish bites.",
-  },
-};
+function conflictsWith(a: EnchantmentId, b: EnchantmentId) {
+  return a !== b && CONFLICTS.some(group => group.includes(a) && group.includes(b));
+}
 
-const ITEMS: ItemPreset[] = [
-  {
-    key: "sword",
-    name: "Sword",
-    icon: "/minecraft/item/diamond_sword.png",
-    enchantments: [
-      "sharpness",
-      "smite",
-      "bane_of_arthropods",
-      "sweeping_edge",
-      "looting",
-      "fire_aspect",
-      "knockback",
-      "unbreaking",
-      "mending",
-      "curse_of_vanishing",
-    ],
-    recommended: ["sharpness", "sweeping_edge", "looting", "unbreaking", "mending"],
-  },
-  {
-    key: "axe",
-    name: "Axe",
-    icon: "/minecraft/item/diamond_axe.png",
-    enchantments: [
-      "sharpness",
-      "smite",
-      "bane_of_arthropods",
-      "efficiency",
-      "fortune",
-      "silk_touch",
-      "unbreaking",
-      "mending",
-      "curse_of_vanishing",
-    ],
-    recommended: ["efficiency", "sharpness", "fortune", "unbreaking", "mending"],
-  },
-  {
-    key: "pickaxe",
-    name: "Pickaxe",
-    icon: "/minecraft/item/diamond_pickaxe.png",
-    enchantments: ["efficiency", "fortune", "silk_touch", "unbreaking", "mending", "curse_of_vanishing"],
-    recommended: ["efficiency", "fortune", "unbreaking", "mending"],
-  },
-  {
-    key: "shovel",
-    name: "Shovel",
-    icon: "/minecraft/item/diamond_shovel.png",
-    enchantments: ["efficiency", "fortune", "silk_touch", "unbreaking", "mending", "curse_of_vanishing"],
-    recommended: ["efficiency", "silk_touch", "unbreaking", "mending"],
-  },
-  {
-    key: "hoe",
-    name: "Hoe",
-    icon: "/minecraft/item/diamond_hoe.png",
-    enchantments: ["efficiency", "fortune", "silk_touch", "unbreaking", "mending", "curse_of_vanishing"],
-    recommended: ["efficiency", "fortune", "unbreaking", "mending"],
-  },
-  {
-    key: "bow",
-    name: "Bow",
-    icon: "/minecraft/item/bow.png",
-    enchantments: ["power", "punch", "flame", "infinity", "mending", "unbreaking", "curse_of_vanishing"],
-    recommended: ["power", "flame", "infinity", "unbreaking"],
-  },
-  {
-    key: "crossbow",
-    name: "Crossbow",
-    icon: "/minecraft/item/crossbow.png",
-    enchantments: ["quick_charge", "multishot", "piercing", "unbreaking", "mending", "curse_of_vanishing"],
-    recommended: ["quick_charge", "multishot", "unbreaking", "mending"],
-  },
-  {
-    key: "trident",
-    name: "Trident",
-    icon: "/minecraft/item/trident.png",
-    enchantments: ["loyalty", "riptide", "channeling", "impaling", "unbreaking", "mending", "curse_of_vanishing"],
-    recommended: ["loyalty", "channeling", "impaling", "unbreaking", "mending"],
-  },
-  {
-    key: "mace",
-    name: "Mace",
-    icon: "/minecraft/item/mace.png",
-    enchantments: ["density", "breach", "smite", "bane_of_arthropods", "wind_burst", "unbreaking", "mending", "curse_of_vanishing"],
-    recommended: ["density", "wind_burst", "unbreaking", "mending"],
-  },
-  {
-    key: "spear",
-    name: "Spear",
-    icon: "/minecraft/item/diamond_spear.png",
-    enchantments: [
-      "sharpness",
-      "smite",
-      "bane_of_arthropods",
-      "looting",
-      "fire_aspect",
-      "knockback",
-      "lunge",
-      "unbreaking",
-      "mending",
-      "curse_of_vanishing",
-    ],
-    recommended: ["sharpness", "looting", "fire_aspect", "lunge", "unbreaking", "mending"],
-  },
-  {
-    key: "helmet",
-    name: "Helmet",
-    icon: "/minecraft/item/diamond_helmet.png",
-    enchantments: [
-      "protection",
-      "fire_protection",
-      "blast_protection",
-      "projectile_protection",
-      "respiration",
-      "aqua_affinity",
-      "thorns",
-      "unbreaking",
-      "mending",
-      "curse_of_binding",
-      "curse_of_vanishing",
-    ],
-    recommended: ["protection", "respiration", "aqua_affinity", "unbreaking", "mending"],
-  },
-  {
-    key: "chestplate",
-    name: "Chestplate",
-    icon: "/minecraft/item/diamond_chestplate.png",
-    enchantments: [
-      "protection",
-      "fire_protection",
-      "blast_protection",
-      "projectile_protection",
-      "thorns",
-      "unbreaking",
-      "mending",
-      "curse_of_binding",
-      "curse_of_vanishing",
-    ],
-    recommended: ["protection", "unbreaking", "mending"],
-  },
-  {
-    key: "leggings",
-    name: "Leggings",
-    icon: "/minecraft/item/diamond_leggings.png",
-    enchantments: [
-      "protection",
-      "fire_protection",
-      "blast_protection",
-      "projectile_protection",
-      "swift_sneak",
-      "thorns",
-      "unbreaking",
-      "mending",
-      "curse_of_binding",
-      "curse_of_vanishing",
-    ],
-    recommended: ["protection", "swift_sneak", "unbreaking", "mending"],
-  },
-  {
-    key: "boots",
-    name: "Boots",
-    icon: "/minecraft/item/diamond_boots.png",
-    enchantments: [
-      "protection",
-      "fire_protection",
-      "blast_protection",
-      "projectile_protection",
-      "feather_falling",
-      "depth_strider",
-      "frost_walker",
-      "soul_speed",
-      "thorns",
-      "unbreaking",
-      "mending",
-      "curse_of_binding",
-      "curse_of_vanishing",
-    ],
-    recommended: ["protection", "feather_falling", "depth_strider", "soul_speed", "unbreaking", "mending"],
-  },
-  {
-    key: "elytra",
-    name: "Elytra",
-    icon: "/minecraft/item/elytra.png",
-    enchantments: ["unbreaking", "mending", "curse_of_binding", "curse_of_vanishing"],
-    recommended: ["unbreaking", "mending"],
-  },
-  {
-    key: "fishing_rod",
-    name: "Fishing Rod",
-    icon: "/minecraft/item/fishing_rod.png",
-    enchantments: ["luck_of_the_sea", "lure", "unbreaking", "mending", "curse_of_vanishing"],
-    recommended: ["luck_of_the_sea", "lure", "unbreaking", "mending"],
-  },
+const DURABILITY = ["unbreaking", "mending"] as const;
+const ARMOR = ["thorns", ...DURABILITY, "curse_of_binding"] as const;
+
+function itemPreset(
+  key: string, name: string, texture: string,
+  available: readonly EnchantmentId[], recommended: readonly EnchantmentId[],
+) {
+  const enchantments: EnchantmentId[] = [...available, "curse_of_vanishing"];
+  return { key, name, icon: `/minecraft/item/${texture}.png`, enchantments, recommended };
+}
+
+const ITEMS = [
+  itemPreset("sword", "Sword", "diamond_sword",
+    [...MELEE, "sweeping_edge", "looting", "fire_aspect", "knockback", ...DURABILITY],
+    ["sharpness", "sweeping_edge", "looting", ...DURABILITY]),
+  itemPreset("axe", "Axe", "diamond_axe",
+    [...MELEE, ...MINING, ...DURABILITY],
+    ["efficiency", "sharpness", "fortune", ...DURABILITY]),
+  itemPreset("pickaxe", "Pickaxe", "diamond_pickaxe",
+    [...MINING, ...DURABILITY],
+    ["efficiency", "fortune", ...DURABILITY]),
+  itemPreset("shovel", "Shovel", "diamond_shovel",
+    [...MINING, ...DURABILITY],
+    ["efficiency", "silk_touch", ...DURABILITY]),
+  itemPreset("hoe", "Hoe", "diamond_hoe",
+    [...MINING, ...DURABILITY],
+    ["efficiency", "fortune", ...DURABILITY]),
+  itemPreset("bow", "Bow", "bow",
+    ["power", "punch", "flame", "infinity", "mending", "unbreaking"],
+    ["power", "flame", "infinity", "unbreaking"]),
+  itemPreset("crossbow", "Crossbow", "crossbow",
+    ["quick_charge", "multishot", "piercing", ...DURABILITY],
+    ["quick_charge", "multishot", ...DURABILITY]),
+  itemPreset("trident", "Trident", "trident",
+    ["loyalty", "riptide", "channeling", "impaling", ...DURABILITY],
+    ["loyalty", "channeling", "impaling", ...DURABILITY]),
+  itemPreset("mace", "Mace", "mace",
+    ["density", "breach", "smite", "bane_of_arthropods", "wind_burst", ...DURABILITY],
+    ["density", "wind_burst", ...DURABILITY]),
+  itemPreset("spear", "Spear", "diamond_spear",
+    [...MELEE, "looting", "fire_aspect", "knockback", "lunge", ...DURABILITY],
+    ["sharpness", "looting", "fire_aspect", "lunge", ...DURABILITY]),
+  itemPreset("helmet", "Helmet", "diamond_helmet",
+    [...PROTECTION, "respiration", "aqua_affinity", ...ARMOR],
+    ["protection", "respiration", "aqua_affinity", ...DURABILITY]),
+  itemPreset("chestplate", "Chestplate", "diamond_chestplate",
+    [...PROTECTION, ...ARMOR],
+    ["protection", ...DURABILITY]),
+  itemPreset("leggings", "Leggings", "diamond_leggings",
+    [...PROTECTION, "swift_sneak", ...ARMOR],
+    ["protection", "swift_sneak", ...DURABILITY]),
+  itemPreset("boots", "Boots", "diamond_boots",
+    [...PROTECTION, "feather_falling", "depth_strider", "frost_walker", "soul_speed", ...ARMOR],
+    ["protection", "feather_falling", "depth_strider", "soul_speed", ...DURABILITY]),
+  itemPreset("elytra", "Elytra", "elytra",
+    [...DURABILITY, "curse_of_binding"],
+    [...DURABILITY]),
+  itemPreset("fishing_rod", "Fishing Rod", "fishing_rod",
+    ["luck_of_the_sea", "lure", ...DURABILITY],
+    ["luck_of_the_sea", "lure", ...DURABILITY]),
 ];
 
-function loadSaved() {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
+const DEFAULTS: { itemKey: string; selected: Selection } = { itemKey: ITEMS[0].key, selected: {} };
+const itemFor = (key: unknown) => ITEMS.find(entry => entry.key === key) ?? ITEMS[0];
+
+export function restoreEnchantmentPlan(saved: Record<string, unknown>) {
+  const item = itemFor(saved.itemKey);
+  const selected: Selection = {};
+  if (isRecord(saved.selected)) {
+    for (const [key, level] of Object.entries(saved.selected)) {
+      const id = item.enchantments.find(id => id === key);
+      if (id && typeof level === "number") selected[id] = level;
+    }
   }
+  return { itemKey: item.key, selected };
 }
 
 function toRoman(level: number) {
   return ["", "I", "II", "III", "IV", "V"][level] ?? String(level);
 }
 
-function levelLabel(enchantment: Enchantment, level: number) {
-  return enchantment.maxLevel === 1 ? "Max" : toRoman(level);
-}
-
-function conflictsWith(a: string, b: string) {
-  if (a === b) return false;
-  return (
-    ENCHANTMENTS[a]?.conflicts?.includes(b) ||
-    ENCHANTMENTS[b]?.conflicts?.includes(a) ||
-    false
-  );
-}
-
-function selectedFrom(ids: string[]) {
-  return Object.fromEntries(
-    ids.map((id) => [id, ENCHANTMENTS[id].maxLevel])
-  ) as Record<string, number>;
-}
-
-function commandFor(id: string, level: number) {
-  return `/enchant @s minecraft:${id} ${level}`;
-}
-
 export default function EnchantmentPlanner() {
-  const [itemKey, setItemKey] = useState(ITEMS[0].key);
-  const [selected, setSelected] = useState<Record<string, number>>({});
-  const [hydrated, setHydrated] = useState(false);
+  const [{ itemKey, selected }, update] = useToolSettings(STORAGE_KEY, DEFAULTS, restoreEnchantmentPlan);
   const [copiedCommand, setCopiedCommand] = useState<string | null>(null);
+  const item = itemFor(itemKey);
+  const selectedEntries = Object.entries(selected).map(([key, level]) => {
+    // Keys come only from the selected item's validated enchantments.
+    const id = key as EnchantmentId;
+    return { id, enchantment: ENCHANTMENTS[id], level };
+  });
+  const commands = selectedEntries.map(({ id, level }) => `/enchant @s minecraft:${id} ${level}`);
+  const enchantmentColumns = [0, 1].map(column => item.enchantments.filter((_, i) => i % 2 === column));
 
-  useEffect(() => {
-    const saved = loadSaved();
-    if (saved) {
-      if (ITEMS.some((item) => item.key === saved.itemKey)) {
-        setItemKey(saved.itemKey);
-      }
-      if (saved.selected && typeof saved.selected === "object") {
-        setSelected(
-          Object.fromEntries(
-            Object.entries(saved.selected).filter(
-              ([id, level]) =>
-                ENCHANTMENTS[id] && typeof level === "number"
-            )
-          ) as Record<string, number>
-        );
-      }
-    }
-    setHydrated(true);
-  }, []);
-
-  const item = useMemo(
-    () => ITEMS.find((entry) => entry.key === itemKey) ?? ITEMS[0],
-    [itemKey]
-  );
-
-  useEffect(() => {
-    setSelected((prev) => {
-      const allowed = new Set(item.enchantments);
-      const next = Object.fromEntries(
-        Object.entries(prev).filter(([id]) => allowed.has(id))
-      ) as Record<string, number>;
-      return Object.keys(next).length === Object.keys(prev).length ? prev : next;
-    });
-  }, [item]);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ itemKey, selected }));
-  }, [itemKey, selected, hydrated]);
-
-  const selectedIds = Object.keys(selected);
-  const selectedEntries = selectedIds.map((id) => ({
-    enchantment: ENCHANTMENTS[id],
-    level: selected[id],
-  }));
-  const enchantmentColumns = useMemo(
-    () =>
-      item.enchantments.reduce<string[][]>(
-        (columns, id, index) => {
-          columns[index % columns.length].push(id);
-          return columns;
-        },
-        [[], []]
-      ),
-    [item.enchantments]
-  );
-
-  const toggleEnchantment = useCallback((id: string) => {
-    setSelected((prev) => {
-      const next = { ...prev };
-      if (next[id]) {
-        delete next[id];
-        return next;
-      }
-      for (const selectedId of Object.keys(next)) {
-        if (conflictsWith(id, selectedId)) delete next[selectedId];
+  function toggleEnchantment(id: EnchantmentId) {
+    const next = { ...selected };
+    if (next[id]) delete next[id];
+    else {
+      for (const other of item.enchantments) {
+        if (conflictsWith(id, other)) delete next[other];
       }
       next[id] = ENCHANTMENTS[id].maxLevel;
-      return next;
-    });
-  }, []);
+    }
+    update({ selected: next });
+  }
 
-  const setLevel = useCallback((id: string, level: number) => {
-    setSelected((prev) => ({
-      ...prev,
-      [id]: Math.max(1, Math.min(ENCHANTMENTS[id].maxLevel, level)),
-    }));
-  }, []);
+  function setLevel(id: EnchantmentId, level: number) {
+    const value = Math.max(1, Math.min(ENCHANTMENTS[id].maxLevel, level));
+    update({ selected: { ...selected, [id]: value } });
+  }
 
-  const chooseItem = useCallback((key: string) => {
-    setItemKey(key);
-    setSelected({});
-  }, []);
+  function applyRecommended() {
+    const selected: Selection = {};
+    for (const id of item.recommended) selected[id] = ENCHANTMENTS[id].maxLevel;
+    update({ selected });
+  }
 
-  const applyRecommended = useCallback(() => {
-    setSelected(selectedFrom(item.recommended));
-  }, [item]);
-
-  const clearAll = useCallback(() => {
-    setSelected({});
-  }, []);
-
-  const commands = selectedEntries.map(({ enchantment, level }) =>
-    commandFor(enchantment.id, level)
-  );
-
-  const copyCommand = useCallback((command: string) => {
+  function copyCommand(command: string) {
     navigator.clipboard.writeText(command);
     setCopiedCommand(command);
     setTimeout(() => {
-      setCopiedCommand((current) => (current === command ? null : current));
+      setCopiedCommand(current => current === command ? null : current);
     }, 1500);
-  }, []);
+  }
 
-  const renderEnchantmentCard = (id: string) => {
+  function renderEnchantmentCard(id: EnchantmentId) {
     const enchantment = ENCHANTMENTS[id];
     const activeLevel = selected[id];
-    const replacing = selectedIds
-      .filter((selectedId) => conflictsWith(id, selectedId))
-      .map((selectedId) => ENCHANTMENTS[selectedId].name);
-    const hasBadges =
-      enchantment.treasure ||
-      enchantment.curse ||
-      (!activeLevel && replacing.length > 0);
+    const replacing = activeLevel ? [] : selectedEntries
+      .filter(entry => conflictsWith(id, entry.id))
+      .map(entry => entry.enchantment.name);
 
     return (
       <div
@@ -725,19 +260,19 @@ export default function EnchantmentPlanner() {
           </div>
         </div>
 
-        {hasBadges && (
+        {(enchantment.badge || replacing.length > 0) && (
           <div className="mt-3 flex flex-wrap gap-1.5">
-            {enchantment.treasure && (
+            {enchantment.badge === "Treasure" && (
               <span className="rounded-lg bg-blue-500/10 px-2 py-1 text-[10px] font-bold text-blue-500">
                 Treasure
               </span>
             )}
-            {enchantment.curse && (
+            {enchantment.badge === "Curse" && (
               <span className="rounded-lg bg-red-500/10 px-2 py-1 text-[10px] font-bold text-red-500">
                 Curse
               </span>
             )}
-            {!activeLevel && replacing.length > 0 && (
+            {replacing.length > 0 && (
               <span className="rounded-lg bg-amber-500/10 px-2 py-1 text-[10px] font-bold text-amber-600 dark:text-amber-400">
                 Replaces {replacing.join(", ")}
               </span>
@@ -779,14 +314,7 @@ export default function EnchantmentPlanner() {
   return (
     <div className="pt-24 pb-16">
       <div className="container mx-auto px-4 max-w-7xl">
-        <div className="text-center mb-10 animate-in">
-          <h1 className="text-4xl lg:text-5xl font-bold text-orange-500 font-mc">
-            Enchantment Planner
-          </h1>
-          <p className="mt-2 text-gray-600 dark:text-gray-400">
-            Build compatible Minecraft enchantment loadouts for your gear
-          </p>
-        </div>
+        <ToolHeader title="Enchantment Planner" subtitle="Build compatible Minecraft enchantment loadouts for your gear" />
 
         <div className="grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-6 items-start">
           <Squircle
@@ -804,7 +332,7 @@ export default function EnchantmentPlanner() {
               {ITEMS.map((entry) => (
                 <button
                   key={entry.key}
-                  onClick={() => chooseItem(entry.key)}
+                  onClick={() => update({ itemKey: entry.key, selected: {} })}
                   className={`min-h-[74px] rounded-2xl p-3 text-left cursor-pointer transition-colors ${
                     item.key === entry.key
                       ? "bg-orange-500 text-white hover:bg-orange-600"
@@ -857,7 +385,7 @@ export default function EnchantmentPlanner() {
                     Best Set
                   </button>
                   <button
-                    onClick={clearAll}
+                    onClick={() => update({ selected: {} })}
                     className="inline-flex items-center gap-2 rounded-xl bg-paper hover:bg-line text-gray-700 dark:text-gray-300 font-bold px-4 py-2.5 text-sm transition-colors cursor-pointer active:scale-95"
                   >
                     <RotateCcw className="w-4 h-4" />
@@ -872,12 +400,12 @@ export default function EnchantmentPlanner() {
                     Pick enchantments below or start with the recommended set.
                   </span>
                 ) : (
-                  selectedEntries.map(({ enchantment, level }) => (
+                  selectedEntries.map(({ id, enchantment, level }) => (
                     <button
-                      key={enchantment.id}
-                      onClick={() => toggleEnchantment(enchantment.id)}
+                      key={id}
+                      onClick={() => toggleEnchantment(id)}
                       className={`group inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold cursor-pointer transition-colors ${
-                        enchantment.curse
+                        enchantment.badge === "Curse"
                           ? "bg-red-500/10 text-red-500 hover:bg-red-500/20"
                           : "bg-orange-500/10 text-orange-500 hover:bg-orange-500/20"
                       }`}
@@ -887,7 +415,7 @@ export default function EnchantmentPlanner() {
                         size={24}
                       />
                       <span className="group-hover:line-through">
-                        {enchantment.name} {levelLabel(enchantment, level)}
+                        {enchantment.name} {enchantment.maxLevel === 1 ? "Max" : toRoman(level)}
                       </span>
                     </button>
                   ))
@@ -896,20 +424,7 @@ export default function EnchantmentPlanner() {
             </Squircle>
 
             <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-6 items-start">
-              <Squircle
-                cornerRadius={32}
-                className="p-6 bg-paper-2 shadow-sm animate-in"
-                style={{ animationDelay: "0.2s" }}
-              >
-                <div className="flex items-center gap-2 mb-4">
-                  <div className="p-1.5 rounded-lg bg-orange-500/10">
-                    <BookOpen className="w-4 h-4 text-orange-500" />
-                  </div>
-                  <h2 className="text-sm font-bold text-gray-700 dark:text-gray-300">
-                    Enchantments
-                  </h2>
-                </div>
-
+              <DetailPanel icon={BookOpen} title="Enchantments">
                 <div className="grid grid-cols-1 gap-3 md:hidden">
                   {item.enchantments.map(renderEnchantmentCard)}
                 </div>
@@ -924,22 +439,9 @@ export default function EnchantmentPlanner() {
                     </div>
                   ))}
                 </div>
-              </Squircle>
+              </DetailPanel>
 
-              <Squircle
-                cornerRadius={32}
-                className="p-6 bg-paper-2 shadow-sm animate-in"
-                style={{ animationDelay: "0.25s" }}
-              >
-                <div className="flex items-center gap-2 mb-4">
-                  <div className="p-1.5 rounded-lg bg-blue-500/10">
-                    <Sparkles className="w-4 h-4 text-blue-500" />
-                  </div>
-                  <h2 className="text-sm font-bold text-gray-700 dark:text-gray-300">
-                    Result
-                  </h2>
-                </div>
-
+              <DetailPanel secondary icon={Sparkles} title="Result">
                 <div className="grid grid-cols-3 gap-2 mb-5">
                   <div className="rounded-2xl bg-paper p-3">
                     <p className="text-xl font-bold text-gray-800 dark:text-gray-100">
@@ -949,13 +451,13 @@ export default function EnchantmentPlanner() {
                   </div>
                   <div className="rounded-2xl bg-paper p-3">
                     <p className="text-xl font-bold text-gray-800 dark:text-gray-100">
-                      {selectedEntries.filter(({ enchantment }) => enchantment.treasure).length}
+                      {selectedEntries.filter(({ enchantment }) => enchantment.badge === "Treasure").length}
                     </p>
                     <p className="text-[10px] font-bold text-gray-400">Treasure</p>
                   </div>
                   <div className="rounded-2xl bg-paper p-3">
                     <p className="text-xl font-bold text-gray-800 dark:text-gray-100">
-                      {selectedEntries.filter(({ enchantment }) => enchantment.curse).length}
+                      {selectedEntries.filter(({ enchantment }) => enchantment.badge === "Curse").length}
                     </p>
                     <p className="text-[10px] font-bold text-gray-400">Curses</p>
                   </div>
@@ -1014,7 +516,7 @@ export default function EnchantmentPlanner() {
                     </div>
                   )}
                 </div>
-              </Squircle>
+              </DetailPanel>
             </div>
           </div>
         </div>

@@ -2,6 +2,7 @@ package crabcraft.net.crabUtilities.chat.bridge;
 
 import crabcraft.net.crabUtilities.chatbridge.ChatBridgeProtocol;
 
+import java.util.Arrays;
 import java.util.UUID;
 
 final class ChatBridgeRegressionTest {
@@ -9,6 +10,7 @@ final class ChatBridgeRegressionTest {
     public static void main(String[] args) {
         checkCommandParsing();
         checkProtocolRoundTrips();
+        rejectMalformedPackets();
     }
 
     private static void checkCommandParsing() {
@@ -42,27 +44,40 @@ final class ChatBridgeRegressionTest {
     }
 
     private static void checkProtocolRoundTrips() {
-        ChatBridgeProtocol.Packet request = ChatBridgeProtocol.decode(
-                ChatBridgeProtocol.privateRequest("Crab Lord", "hello 🦀 [i]"));
-        check(request.type() == ChatBridgeProtocol.Type.PRIVATE_REQUEST,
-                "private request type changed");
-        check("Crab Lord".equals(request.target())
-                        && "hello 🦀 [i]".equals(request.content()),
-                "private request payload changed");
+        var request = ChatBridgeProtocol.decode(ChatBridgeProtocol.privateRequest("Crab Lord", "hello 🦀 [i]"));
+        check(request.equals(new ChatBridgeProtocol.PrivateRequest("Crab Lord", "hello 🦀 [i]")),
+                "private request type or payload changed");
 
         UUID playerId = UUID.randomUUID();
         String componentJson = "{\"text\":\"hello\",\"font\":\"crabcraft:emoji\"}";
-        ChatBridgeProtocol.Packet delivery = ChatBridgeProtocol.decode(
-                ChatBridgeProtocol.delivery(playerId, componentJson));
-        check(delivery.type() == ChatBridgeProtocol.Type.DELIVERY
-                        && playerId.equals(delivery.playerId())
-                        && componentJson.equals(delivery.content()),
+        var delivery = ChatBridgeProtocol.decode(ChatBridgeProtocol.delivery(playerId, componentJson));
+        check(delivery.equals(new ChatBridgeProtocol.Delivery(playerId, componentJson)),
                 "component delivery did not round-trip");
-
         String staffJson = "{\"text\":\"# " + UUID.randomUUID() + "\"}";
-        ChatBridgeProtocol.Packet staff = ChatBridgeProtocol.decode(ChatBridgeProtocol.staffRequest(staffJson));
-        check(staff.type() == ChatBridgeProtocol.Type.STAFF_REQUEST && staffJson.equals(staff.content()),
-                "staff command content did not round-trip");
+        check(ChatBridgeProtocol.decode(ChatBridgeProtocol.staffRequest(staffJson))
+                .equals(new ChatBridgeProtocol.StaffRequest(staffJson)), "staff command content did not round-trip");
+        check(ChatBridgeProtocol.decode(ChatBridgeProtocol.replyRequest("🦀"))
+                .equals(new ChatBridgeProtocol.ReplyRequest("🦀")), "reply did not round-trip");
+        check(ChatBridgeProtocol.decode(ChatBridgeProtocol.muteRequest()) instanceof ChatBridgeProtocol.MuteRequest,
+                "mute request did not round-trip");
+        for (Long expiry : new Long[] {null, Long.MAX_VALUE}) {
+            check(ChatBridgeProtocol.decode(ChatBridgeProtocol.muteState(playerId, "reason", expiry))
+                    .equals(new ChatBridgeProtocol.MuteState(playerId, "reason", expiry)), "mute expiry changed");
+        }
+        check(ChatBridgeProtocol.decode(ChatBridgeProtocol.muteState(playerId, null, 1L))
+                .equals(new ChatBridgeProtocol.MuteState(playerId, null, null)), "cleared mute retained expiry");
+    }
+
+    private static void rejectMalformedPackets() {
+        byte[] reply = ChatBridgeProtocol.replyRequest("abc");
+        check(Arrays.equals(reply, new byte[]{2, 0, 0, 0, 3, 97, 98, 99}), "legacy reply framing changed");
+        for (byte[] invalid : new byte[][]{null, {}, {5}, {7, 0}, {3, -1, -1, -1, -1}, new byte[30_001],
+                Arrays.copyOf(reply, reply.length - 1), Arrays.copyOf(reply, reply.length + 1)}) {
+            try {
+                ChatBridgeProtocol.decode(invalid);
+                throw new AssertionError("Accepted malformed bridge packet");
+            } catch (IllegalArgumentException expected) {}
+        }
     }
 
     private static void check(boolean condition, String message) {

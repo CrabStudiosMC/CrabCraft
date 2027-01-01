@@ -6,10 +6,7 @@ import io.papermc.paper.event.block.BlockBreakBlockEvent;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -35,25 +32,20 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
-import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockFadeEvent;
 import org.bukkit.event.block.BlockFertilizeEvent;
 import org.bukkit.event.block.BlockGrowEvent;
-import org.bukkit.event.block.BlockPistonExtendEvent;
-import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
-import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** Event-driven detectors for the construction and world-interaction tasks on Bingo #5. */
-public final class BingoCardFiveWorldListener implements BingoDetector {
+public final class BingoCardFiveWorldListener extends BlockBingoDetector {
     private static final int MAX_OWNED_BLOCKS_PER_PLAYER = 4_096;
     private static final int REQUIRED_DRIPLEAF_HEIGHT = 10;
     private static final int REQUIRED_SNOW_HEIGHTS = 8;
@@ -61,27 +53,18 @@ public final class BingoCardFiveWorldListener implements BingoDetector {
         BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST
     };
 
-    private final JavaPlugin plugin;
-    private final BiPredicate<Player, BingoTask> tracking;
-    private final BiConsumer<Player, BingoTask> completion;
     private final IntSupplier activeCardId;
-    private final Map<BlockKey, UUID> dripleafOwners = new LinkedHashMap<>();
-    private final Map<UUID, LinkedHashSet<BlockKey>> dripleavesByPlayer = new HashMap<>();
-    private final Map<BlockKey, UUID> snowOwners = new LinkedHashMap<>();
-    private final Map<UUID, LinkedHashSet<BlockKey>> snowByPlayer = new HashMap<>();
+    private final OwnedBlocks<UUID> dripleafOwners = OwnedBlocks.players(MAX_OWNED_BLOCKS_PER_PLAYER);
+    private final OwnedBlocks<UUID> snowOwners = OwnedBlocks.players(MAX_OWNED_BLOCKS_PER_PLAYER);
     private final Map<UUID, CompassBindingAttempt> compassBindingAttempts = new HashMap<>();
-    private final Map<UUID, Long> playerGenerations = new HashMap<>();
     private final Map<UUID, Long> playerResetAtMillis = new HashMap<>();
-    private long detectorGeneration;
 
     public BingoCardFiveWorldListener(
             JavaPlugin plugin,
             BiPredicate<Player, BingoTask> tracking,
             BiConsumer<Player, BingoTask> completion,
             IntSupplier activeCardId) {
-        this.plugin = plugin;
-        this.tracking = tracking;
-        this.completion = completion;
+        super(plugin, tracking, completion);
         this.activeCardId = activeCardId;
     }
 
@@ -90,11 +73,10 @@ public final class BingoCardFiveWorldListener implements BingoDetector {
         Block block = event.getBlockPlaced();
         BlockKey key = BlockKey.from(block);
         UUID existingSnowOwner = ownerOf(key, OwnershipKind.SNOW);
-        removeOwnedBlock(
-                key, OwnershipKind.DRIPLEAF, dripleafOwners, dripleavesByPlayer);
+        removeOwnedBlock(key, OwnershipKind.DRIPLEAF);
 
         if (!event.canBuild()) {
-            removeOwnedBlock(key, OwnershipKind.SNOW, snowOwners, snowByPlayer);
+            removeOwnedBlock(key, OwnershipKind.SNOW);
             return;
         }
 
@@ -102,13 +84,8 @@ public final class BingoCardFiveWorldListener implements BingoDetector {
         UUID playerId = player.getUniqueId();
         if (isBigDripleaf(block.getType())
                 && tracking.test(player, BingoTask.BUILD_TEN_TALL_DRIPLEAF)) {
-            removeOwnedBlock(key, OwnershipKind.SNOW, snowOwners, snowByPlayer);
-            putOwnedBlock(
-                    key,
-                    playerId,
-                    OwnershipKind.DRIPLEAF,
-                    dripleafOwners,
-                    dripleavesByPlayer);
+            removeOwnedBlock(key, OwnershipKind.SNOW);
+            putOwnedBlock(key, playerId, OwnershipKind.DRIPLEAF);
             if (ownedDripleafColumnHeight(key, playerId) >= REQUIRED_DRIPLEAF_HEIGHT) {
                 completion.accept(player, BingoTask.BUILD_TEN_TALL_DRIPLEAF);
             }
@@ -120,16 +97,15 @@ public final class BingoCardFiveWorldListener implements BingoDetector {
             boolean beganWithFreshBlock = event.getBlockReplacedState().getType() != Material.SNOW;
             boolean continuedOwnLayers = playerId.equals(existingSnowOwner);
             if (canOwnSnowLayer(beganWithFreshBlock, continuedOwnLayers)) {
-                putOwnedBlock(
-                        key, playerId, OwnershipKind.SNOW, snowOwners, snowByPlayer);
+                putOwnedBlock(key, playerId, OwnershipKind.SNOW);
                 if (connectedSnowCoversEveryHeight(key, playerId)) {
                     completion.accept(player, BingoTask.SNOW_EVERY_HEIGHT);
                 }
             } else {
-                removeOwnedBlock(key, OwnershipKind.SNOW, snowOwners, snowByPlayer);
+                removeOwnedBlock(key, OwnershipKind.SNOW);
             }
         } else {
-            removeOwnedBlock(key, OwnershipKind.SNOW, snowOwners, snowByPlayer);
+            removeOwnedBlock(key, OwnershipKind.SNOW);
         }
     }
 
@@ -166,15 +142,10 @@ public final class BingoCardFiveWorldListener implements BingoDetector {
         }
 
         for (BlockKey key : changedDripleaf) {
-            Block block = blockAt(key);
+            Block block = key.resolve();
             if (block == null || !isBigDripleaf(block.getType())) continue;
-            removeOwnedBlock(key, OwnershipKind.SNOW, snowOwners, snowByPlayer);
-            putOwnedBlock(
-                    key,
-                    playerId,
-                    OwnershipKind.DRIPLEAF,
-                    dripleafOwners,
-                    dripleavesByPlayer);
+            removeOwnedBlock(key, OwnershipKind.SNOW);
+            putOwnedBlock(key, playerId, OwnershipKind.DRIPLEAF);
             if (ownedDripleafColumnHeight(key, playerId) >= REQUIRED_DRIPLEAF_HEIGHT) {
                 completion.accept(player, BingoTask.BUILD_TEN_TALL_DRIPLEAF);
                 return;
@@ -311,58 +282,33 @@ public final class BingoCardFiveWorldListener implements BingoDetector {
     public void onEntityChangedBlock(EntityChangeBlockEvent event) {
         BlockKey key = BlockKey.from(event.getBlock());
         if (!isBigDripleaf(event.getTo())) {
-            removeOwnedBlock(
-                    key, OwnershipKind.DRIPLEAF, dripleafOwners, dripleavesByPlayer);
+            removeOwnedBlock(key, OwnershipKind.DRIPLEAF);
         }
         if (event.getTo() != Material.SNOW) {
-            removeOwnedBlock(key, OwnershipKind.SNOW, snowOwners, snowByPlayer);
+            removeOwnedBlock(key, OwnershipKind.SNOW);
         }
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onBlockExplosion(BlockExplodeEvent event) {
-        event.blockList().forEach(block -> removeTrackedBlock(BlockKey.from(block)));
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onEntityExplosion(EntityExplodeEvent event) {
-        event.blockList().forEach(block -> removeTrackedBlock(BlockKey.from(block)));
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onPistonExtend(BlockPistonExtendEvent event) {
-        removePistonBlocks(event.getBlocks(), event.getDirection());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onPistonRetract(BlockPistonRetractEvent event) {
-        removePistonBlocks(event.getBlocks(), event.getDirection());
     }
 
     @Override
     public void resetPlayer(UUID playerId) {
-        playerGenerations.merge(playerId, 1L, Long::sum);
+        super.resetPlayer(playerId);
         playerResetAtMillis.put(playerId, System.currentTimeMillis());
         compassBindingAttempts.remove(playerId);
-        removeOwnedBlocks(
-                playerId, OwnershipKind.DRIPLEAF, dripleafOwners, dripleavesByPlayer);
-        removeOwnedBlocks(playerId, OwnershipKind.SNOW, snowOwners, snowByPlayer);
+        removeOwnedBlocks(playerId, OwnershipKind.DRIPLEAF);
+        removeOwnedBlocks(playerId, OwnershipKind.SNOW);
     }
 
     @Override
     public void clear() {
-        detectorGeneration++;
+        super.clear();
         dripleafOwners.clear();
-        dripleavesByPlayer.clear();
         snowOwners.clear();
-        snowByPlayer.clear();
         compassBindingAttempts.clear();
-        playerGenerations.clear();
         playerResetAtMillis.clear();
     }
 
     private int ownedDripleafColumnHeight(BlockKey origin, UUID playerId) {
-        Block originBlock = blockAt(origin);
+        Block originBlock = origin.resolve();
         if (originBlock == null
                 || !isBigDripleaf(originBlock.getType())
                 || !playerId.equals(ownerOf(origin, OwnershipKind.DRIPLEAF))) {
@@ -386,7 +332,7 @@ public final class BingoCardFiveWorldListener implements BingoDetector {
 
     private boolean isOwnedDripleaf(BlockKey key, UUID playerId) {
         if (!playerId.equals(ownerOf(key, OwnershipKind.DRIPLEAF))) return false;
-        Block block = blockAt(key);
+        Block block = key.resolve();
         return block != null && isBigDripleaf(block.getType());
     }
 
@@ -404,7 +350,7 @@ public final class BingoCardFiveWorldListener implements BingoDetector {
             if (!visited.add(key)
                     || !playerId.equals(ownerOf(key, OwnershipKind.SNOW))) continue;
 
-            Block block = blockAt(key);
+            Block block = key.resolve();
             if (block == null || !(block.getBlockData() instanceof Snow snow)) continue;
             int layers = snow.getLayers();
             if (layers >= 1 && layers <= REQUIRED_SNOW_HEIGHTS && !present[layers]) {
@@ -438,44 +384,10 @@ public final class BingoCardFiveWorldListener implements BingoDetector {
         return material == Material.BIG_DRIPLEAF || material == Material.BIG_DRIPLEAF_STEM;
     }
 
-    private void removePistonBlocks(List<Block> blocks, BlockFace direction) {
-        for (Block block : blocks) {
-            BlockKey key = BlockKey.from(block);
-            removeTrackedBlock(key);
-            removeTrackedBlock(key.relative(direction));
-        }
-    }
-
-    private void removeTrackedBlock(BlockKey key) {
-        removeOwnedBlock(
-                key, OwnershipKind.DRIPLEAF, dripleafOwners, dripleavesByPlayer);
-        removeOwnedBlock(key, OwnershipKind.SNOW, snowOwners, snowByPlayer);
-    }
-
-    private Block blockAt(BlockKey key) {
-        World world = Bukkit.getWorld(key.worldId());
-        return world == null ? null : world.getBlockAt(key.x(), key.y(), key.z());
-    }
-
-    private AttemptToken attemptToken(UUID playerId) {
-        return new AttemptToken(detectorGeneration, playerGenerations.getOrDefault(playerId, 0L));
-    }
-
-    private boolean isCurrent(UUID playerId, AttemptToken token) {
-        return attemptIsCurrent(
-                detectorGeneration,
-                playerGenerations.getOrDefault(playerId, 0L),
-                token.detectorGeneration(),
-                token.playerGeneration());
-    }
-
-    static boolean attemptIsCurrent(
-            long detectorGeneration,
-            long playerGeneration,
-            long tokenDetectorGeneration,
-            long tokenPlayerGeneration) {
-        return tokenDetectorGeneration == detectorGeneration
-                && tokenPlayerGeneration == playerGeneration;
+    @Override
+    void removeTrackedBlock(BlockKey key) {
+        removeOwnedBlock(key, OwnershipKind.DRIPLEAF);
+        removeOwnedBlock(key, OwnershipKind.SNOW);
     }
 
     static boolean canOwnSnowLayer(boolean beganWithFreshBlock, boolean continuedOwnLayers) {
@@ -491,73 +403,24 @@ public final class BingoCardFiveWorldListener implements BingoDetector {
         return currentBoundCount > previousBoundCount || matchingDropObserved;
     }
 
-    private void putOwnedBlock(
-            BlockKey key,
-            UUID playerId,
-            OwnershipKind kind,
-            Map<BlockKey, UUID> owners,
-            Map<UUID, LinkedHashSet<BlockKey>> byPlayer) {
+    private OwnedBlocks<UUID> owners(OwnershipKind kind) {
+        return kind == OwnershipKind.DRIPLEAF ? dripleafOwners : snowOwners;
+    }
+
+    private void putOwnedBlock(BlockKey key, UUID playerId, OwnershipKind kind) {
         int cardId = activeCardId.getAsInt();
         if (cardId == Integer.MIN_VALUE) return;
-        setOwnershipMarker(
-                key,
-                kind,
-                new BlockOwnership(cardId, playerId, System.currentTimeMillis()));
-        cacheOwnedBlock(key, playerId, owners, byPlayer);
+        setOwnershipMarker(key, kind, new BlockOwnership(cardId, playerId, System.currentTimeMillis()));
+        owners(kind).put(key, playerId);
     }
 
-    private void cacheOwnedBlock(
-            BlockKey key,
-            UUID playerId,
-            Map<BlockKey, UUID> owners,
-            Map<UUID, LinkedHashSet<BlockKey>> byPlayer) {
-        UUID previous = owners.put(key, playerId);
-        if (previous != null && !previous.equals(playerId)) {
-            LinkedHashSet<BlockKey> previousBlocks = byPlayer.get(previous);
-            if (previousBlocks != null) {
-                previousBlocks.remove(key);
-                if (previousBlocks.isEmpty()) byPlayer.remove(previous);
-            }
-        }
-
-        LinkedHashSet<BlockKey> owned = byPlayer.computeIfAbsent(
-                playerId, ignored -> new LinkedHashSet<>());
-        owned.add(key);
-        while (owned.size() > MAX_OWNED_BLOCKS_PER_PLAYER) {
-            Iterator<BlockKey> iterator = owned.iterator();
-            if (!iterator.hasNext()) break;
-            BlockKey oldest = iterator.next();
-            iterator.remove();
-            owners.remove(oldest, playerId);
-        }
-    }
-
-    private void removeOwnedBlock(
-            BlockKey key,
-            OwnershipKind kind,
-            Map<BlockKey, UUID> owners,
-            Map<UUID, LinkedHashSet<BlockKey>> byPlayer) {
+    private void removeOwnedBlock(BlockKey key, OwnershipKind kind) {
         clearOwnershipMarker(key, kind);
-        UUID playerId = owners.remove(key);
-        if (playerId == null) return;
-        LinkedHashSet<BlockKey> owned = byPlayer.get(playerId);
-        if (owned == null) return;
-        owned.remove(key);
-        if (owned.isEmpty()) byPlayer.remove(playerId);
+        owners(kind).remove(key);
     }
 
-    private void removeOwnedBlocks(
-            UUID playerId,
-            OwnershipKind kind,
-            Map<BlockKey, UUID> owners,
-            Map<UUID, LinkedHashSet<BlockKey>> byPlayer) {
-        Set<BlockKey> owned = byPlayer.remove(playerId);
-        if (owned != null) {
-            owned.forEach(key -> {
-                owners.remove(key, playerId);
-                clearOwnershipMarker(key, kind);
-            });
-        }
+    private void removeOwnedBlocks(UUID playerId, OwnershipKind kind) {
+        for (BlockKey key : owners(kind).reset(playerId)) clearOwnershipMarker(key, kind);
     }
 
     private UUID ownerOf(BlockKey key, OwnershipKind kind) {
@@ -580,11 +443,7 @@ public final class BingoCardFiveWorldListener implements BingoDetector {
             return null;
         }
 
-        if (kind == OwnershipKind.DRIPLEAF) {
-            cacheOwnedBlock(key, ownership.playerId(), dripleafOwners, dripleavesByPlayer);
-        } else {
-            cacheOwnedBlock(key, ownership.playerId(), snowOwners, snowByPlayer);
-        }
+        owners(kind).put(key, ownership.playerId());
         return ownership.playerId();
     }
 
@@ -646,27 +505,6 @@ public final class BingoCardFiveWorldListener implements BingoDetector {
                 && ownership.timestamp() > playerResetAt
                 && ownership.timestamp() <= now;
     }
-
-    record BlockKey(UUID worldId, int x, int y, int z) {
-        static BlockKey from(Block block) {
-            return new BlockKey(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
-        }
-
-        static BlockKey from(BlockState state) {
-            return new BlockKey(
-                    state.getWorld().getUID(), state.getX(), state.getY(), state.getZ());
-        }
-
-        BlockKey relative(BlockFace face) {
-            return new BlockKey(worldId, x + face.getModX(), y + face.getModY(), z + face.getModZ());
-        }
-
-        BlockKey withY(int nextY) {
-            return new BlockKey(worldId, x, nextY, z);
-        }
-    }
-
-    private record AttemptToken(long detectorGeneration, long playerGeneration) {}
 
     record BlockOwnership(int cardId, UUID playerId, long timestamp) {}
 

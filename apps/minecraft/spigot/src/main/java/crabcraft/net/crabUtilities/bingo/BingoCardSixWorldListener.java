@@ -47,9 +47,8 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** Event-driven world and block detectors for Bingo #6. */
-public final class BingoCardSixWorldListener implements BingoDetector {
-    private static final int FULL_CONDUIT_FRAME_BLOCKS = 42;
-    private static final int CONDUIT_SEARCH_RADIUS = 2;
+public final class BingoCardSixWorldListener extends BingoDetector.Timed {
+    static final List<FrameOffset> CONDUIT_FRAME = conduitFrame();
     private static final long MAX_GHAST_ATTRIBUTION_MILLIS =
             7L * 24 * 60 * 60 * 1_000;
     private static final int MAX_STARTUP_DEFERRAL_ATTEMPTS = 300;
@@ -66,9 +65,6 @@ public final class BingoCardSixWorldListener implements BingoDetector {
             Material.PUFFERFISH_BUCKET,
             Material.TROPICAL_FISH_BUCKET);
 
-    private final JavaPlugin plugin;
-    private final BiPredicate<Player, BingoTask> tracking;
-    private final BiConsumer<Player, BingoTask> completion;
     private final IntSupplier activeCardId;
     private final NamespacedKey ghastOwnerKey;
     private final NamespacedKey ghastNamedAtKey;
@@ -76,18 +72,14 @@ public final class BingoCardSixWorldListener implements BingoDetector {
     private final NamespacedKey ghastPlayerRunKey;
     private final NamespacedKey ghastArrivedAtKey;
     private final NamespacedKey playerRunKey;
-    private final Map<UUID, Long> playerGenerations = new HashMap<>();
     private final Map<UUID, PersistentMarker> pendingGhastConfirmations = new HashMap<>();
-    private long detectorGeneration;
 
     public BingoCardSixWorldListener(
             JavaPlugin plugin,
             BiPredicate<Player, BingoTask> tracking,
             BiConsumer<Player, BingoTask> completion,
             IntSupplier activeCardId) {
-        this.plugin = plugin;
-        this.tracking = tracking;
-        this.completion = completion;
+        super(plugin, tracking, completion);
         this.activeCardId = activeCardId;
         this.ghastOwnerKey = new NamespacedKey(plugin, "bingo_card6_ghast_owner");
         this.ghastNamedAtKey = new NamespacedKey(plugin, "bingo_card6_ghast_named_at");
@@ -158,7 +150,7 @@ public final class BingoCardSixWorldListener implements BingoDetector {
     private void confirmHangingSignOutlined(
             UUID playerId, BlockKey signKey, Side side, AttemptToken token) {
         Player player = Bukkit.getPlayer(playerId);
-        Block block = blockAt(signKey);
+        Block block = signKey.resolve();
         if (player == null
                 || block == null
                 || !isCurrent(playerId, token)
@@ -196,7 +188,7 @@ public final class BingoCardSixWorldListener implements BingoDetector {
     private void confirmCampfireFilled(
             UUID playerId, BlockKey campfireKey, AttemptToken token) {
         Player player = Bukkit.getPlayer(playerId);
-        Block block = blockAt(campfireKey);
+        Block block = campfireKey.resolve();
         if (player == null
                 || block == null
                 || !isCurrent(playerId, token)
@@ -232,7 +224,7 @@ public final class BingoCardSixWorldListener implements BingoDetector {
     private void confirmButtonPowered(
             UUID playerId, BlockKey buttonKey, AttemptToken token) {
         Player player = Bukkit.getPlayer(playerId);
-        Block button = blockAt(buttonKey);
+        Block button = buttonKey.resolve();
         if (player == null
                 || button == null
                 || !isCurrent(playerId, token)
@@ -277,7 +269,7 @@ public final class BingoCardSixWorldListener implements BingoDetector {
             List<BlockKey> completedConduits,
             AttemptToken token) {
         Player player = Bukkit.getPlayer(playerId);
-        Block placedFrame = blockAt(frameKey);
+        Block placedFrame = frameKey.resolve();
         if (player == null
                 || placedFrame == null
                 || !isCurrent(playerId, token)
@@ -287,7 +279,7 @@ public final class BingoCardSixWorldListener implements BingoDetector {
         }
 
         for (BlockKey conduitKey : completedConduits) {
-            Block block = blockAt(conduitKey);
+            Block block = conduitKey.resolve();
             if (block != null
                     && block.getState() instanceof Conduit conduit
                     && isFullyPoweredBy(conduit, placedFrame)) {
@@ -297,48 +289,40 @@ public final class BingoCardSixWorldListener implements BingoDetector {
         }
     }
 
-    private List<BlockKey> findCompletedConduits(Block placedFrame) {
-        List<BlockKey> completed = new ArrayList<>();
-        World world = placedFrame.getWorld();
-        for (int x = placedFrame.getX() - CONDUIT_SEARCH_RADIUS;
-                x <= placedFrame.getX() + CONDUIT_SEARCH_RADIUS;
-                x++) {
-            for (int y = placedFrame.getY() - CONDUIT_SEARCH_RADIUS;
-                    y <= placedFrame.getY() + CONDUIT_SEARCH_RADIUS;
-                    y++) {
-                for (int z = placedFrame.getZ() - CONDUIT_SEARCH_RADIUS;
-                        z <= placedFrame.getZ() + CONDUIT_SEARCH_RADIUS;
-                        z++) {
-                    Block candidate = world.getBlockAt(x, y, z);
-                    int dx = placedFrame.getX() - x;
-                    int dy = placedFrame.getY() - y;
-                    int dz = placedFrame.getZ() - z;
-                    if (candidate.getType() == Material.CONDUIT
-                            && isConduitFrameOffset(dx, dy, dz)
-                            && hasCompleteConduitFrame(candidate)) {
-                        completed.add(BlockKey.from(candidate));
-                    }
+    // The three intersecting 5×5 rings are symmetric around the centre. A newly
+    // placed frame block can therefore only complete a conduit at the same 42 offsets.
+    record FrameOffset(int x, int y, int z) {
+        Block from(Block center) {
+            return center.getRelative(x, y, z);
+        }
+    }
+
+    private static List<FrameOffset> conduitFrame() {
+        List<FrameOffset> frame = new ArrayList<>();
+        for (int x = -2; x <= 2; x++) {
+            for (int y = -2; y <= 2; y++) {
+                for (int z = -2; z <= 2; z++) {
+                    if (isConduitFrameOffset(x, y, z)) frame.add(new FrameOffset(x, y, z));
                 }
+            }
+        }
+        return List.copyOf(frame);
+    }
+
+    private static List<BlockKey> findCompletedConduits(Block placedFrame) {
+        List<BlockKey> completed = new ArrayList<>();
+        for (FrameOffset offset : CONDUIT_FRAME) {
+            Block candidate = offset.from(placedFrame);
+            if (candidate.getType() == Material.CONDUIT && hasCompleteConduitFrame(candidate)) {
+                completed.add(BlockKey.from(candidate));
             }
         }
         return List.copyOf(completed);
     }
 
     private static boolean hasCompleteConduitFrame(Block conduit) {
-        World world = conduit.getWorld();
-        for (int dx = -2; dx <= 2; dx++) {
-            for (int dy = -2; dy <= 2; dy++) {
-                for (int dz = -2; dz <= 2; dz++) {
-                    if (isConduitFrameOffset(dx, dy, dz)
-                            && !CONDUIT_FRAME_MATERIALS.contains(world.getBlockAt(
-                                            conduit.getX() + dx,
-                                            conduit.getY() + dy,
-                                            conduit.getZ() + dz)
-                                    .getType())) {
-                        return false;
-                    }
-                }
-            }
+        for (FrameOffset offset : CONDUIT_FRAME) {
+            if (!CONDUIT_FRAME_MATERIALS.contains(offset.from(conduit).getType())) return false;
         }
         return true;
     }
@@ -547,7 +531,7 @@ public final class BingoCardSixWorldListener implements BingoDetector {
 
     @Override
     public void resetPlayer(UUID playerId) {
-        playerGenerations.merge(playerId, 1L, Long::sum);
+        super.resetPlayer(playerId);
         Player player = Bukkit.getPlayer(playerId);
         if (player != null) {
             PersistentDataContainer data = player.getPersistentDataContainer();
@@ -556,30 +540,6 @@ public final class BingoCardSixWorldListener implements BingoDetector {
                     + 1L;
             data.set(playerRunKey, PersistentDataType.LONG, nextRun);
         }
-    }
-
-    @Override
-    public void clear() {
-        detectorGeneration++;
-        playerGenerations.clear();
-    }
-
-    private AttemptToken attemptToken(UUID playerId) {
-        return new AttemptToken(
-                detectorGeneration, playerGenerations.getOrDefault(playerId, 0L));
-    }
-
-    private boolean isCurrent(UUID playerId, AttemptToken token) {
-        return attemptIsCurrent(
-                detectorGeneration,
-                playerGenerations.getOrDefault(playerId, 0L),
-                token.detectorGeneration(),
-                token.playerGeneration());
-    }
-
-    private Block blockAt(BlockKey key) {
-        World world = Bukkit.getWorld(key.worldId());
-        return world == null ? null : world.getBlockAt(key.x(), key.y(), key.z());
     }
 
     private PersistentMarker ghastMarker(Ghast ghast) {
@@ -677,29 +637,17 @@ public final class BingoCardSixWorldListener implements BingoDetector {
     static boolean isFullyPoweredConduit(
             boolean active, int frameBlockCount, boolean placedFrameIncluded) {
         return active
-                && frameBlockCount >= FULL_CONDUIT_FRAME_BLOCKS
+                && frameBlockCount >= CONDUIT_FRAME.size()
                 && placedFrameIncluded;
     }
 
     static boolean isConduitFrameOffset(int dx, int dy, int dz) {
-        if (Math.abs(dx) > 2 || Math.abs(dy) > 2 || Math.abs(dz) > 2) return false;
-        if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && Math.abs(dz) <= 1) return false;
-        return (dx == 0 && (Math.abs(dy) == 2 || Math.abs(dz) == 2))
-                || (dy == 0 && (Math.abs(dx) == 2 || Math.abs(dz) == 2))
-                || (dz == 0 && (Math.abs(dx) == 2 || Math.abs(dy) == 2));
+        int radius = Math.max(Math.abs(dx), Math.max(Math.abs(dy), Math.abs(dz)));
+        return radius == 2 && (dx == 0 || dy == 0 || dz == 0);
     }
 
     static boolean isFishBucket(Material material) {
         return FISH_BUCKETS.contains(material);
-    }
-
-    static boolean attemptIsCurrent(
-            long detectorGeneration,
-            long playerGeneration,
-            long tokenDetectorGeneration,
-            long tokenPlayerGeneration) {
-        return detectorGeneration == tokenDetectorGeneration
-                && playerGeneration == tokenPlayerGeneration;
     }
 
     static boolean markerIsCurrent(
@@ -739,15 +687,6 @@ public final class BingoCardSixWorldListener implements BingoDetector {
                 || (!ownerOnline && markerCardId == activeCardId);
     }
 
-    private record AttemptToken(long detectorGeneration, long playerGeneration) {}
-
     private record PersistentMarker(
             UUID playerId, long timestamp, int cardId, long playerRun) {}
-
-    private record BlockKey(UUID worldId, int x, int y, int z) {
-        private static BlockKey from(Block block) {
-            return new BlockKey(
-                    block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
-        }
-    }
 }

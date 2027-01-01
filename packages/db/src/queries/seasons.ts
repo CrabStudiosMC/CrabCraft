@@ -89,7 +89,7 @@ async function saveSeason(id: string, data: SeasonDetails, create: boolean) {
   const number = seasonNumber(id);
   if (create && !isSeasonNumber(id)) throw new SeasonError("Enter a positive season number.");
   if (!data.name.trim()) throw new SeasonError("Enter a season name.");
-  if ((start_date && !validDate(start_date)) || (end_date && !validDate(end_date))) {
+  if ([start_date, end_date].some((date) => date && !validDate(date))) {
     throw new SeasonError("Enter a valid date.");
   }
   if (start_date && end_date && end_date < start_date) throw new SeasonError("The end date must be on or after the start date.");

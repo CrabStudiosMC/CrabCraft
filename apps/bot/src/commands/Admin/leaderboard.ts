@@ -1,6 +1,6 @@
 import SlashCommand from "../../structures/SlashCommand.js";
 
-import { errorContainer, primaryContainer } from "../../utils/embeds.js";
+import { primaryContainer, privateError, componentError, componentMessage } from "../../utils/embeds.js";
 
 import {
   type ChatInputCommandInteraction,
@@ -35,10 +35,7 @@ export default class LeaderboardCommand extends SlashCommand {
 
     // Permission check
     if (!(await isModerator(interaction))) {
-      await interaction.reply({
-        components: [errorContainer("**Missing permissions**")],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-      });
+      await interaction.reply(privateError("**Missing permissions**"));
       return;
     }
 
@@ -59,10 +56,7 @@ export default class LeaderboardCommand extends SlashCommand {
         await this.handleExclusion(interaction, sub === "exclude");
         break;
       default:
-        await interaction.reply({
-          components: [errorContainer("Unknown subcommand")],
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-        });
+        await interaction.reply(privateError("Unknown subcommand"));
     }
   }
 
@@ -74,17 +68,11 @@ export default class LeaderboardCommand extends SlashCommand {
       found = await setPlayerAwardsExcluded(user.id, excluded);
     } catch (error) {
       logger.error("Failed to update player award exclusion", error);
-      await interaction.editReply({
-        components: [errorContainer("Could not update award visibility. Please try again.")],
-        flags: MessageFlags.IsComponentsV2,
-      });
+      await interaction.editReply(componentError("Could not update award visibility. Please try again."));
       return;
     }
     if (!found) {
-      await interaction.editReply({
-        components: [errorContainer("That user has no registered player record.")],
-        flags: MessageFlags.IsComponentsV2,
-      });
+      await interaction.editReply(componentError("That user has no registered player record."));
       return;
     }
 
@@ -112,45 +100,25 @@ export default class LeaderboardCommand extends SlashCommand {
 
       // Verify we can edit it by trying to edit it (or just assume we can if it's ours)
       if (message.author.id !== interaction.client.user.id) {
-        await interaction.editReply({
-          components: [
-            errorContainer("I cannot manage a message sent by another user."),
-          ],
-          flags: MessageFlags.IsComponentsV2,
-        });
+        await interaction.editReply(componentError("I cannot manage a message sent by another user."));
         return;
       }
 
       const season = interaction.options.getInteger("season");
       const components = await fetchLeaderboardComponents(interaction.client, season);
       if (!components) {
-        await interaction.editReply({
-          components: [errorContainer("Failed to fetch leaderboard data.")],
-          flags: MessageFlags.IsComponentsV2,
-        });
+        await interaction.editReply(componentError("Failed to fetch leaderboard data."));
         return;
       }
 
       await message.edit({ components, flags: MessageFlags.IsComponentsV2 });
       await saveLeaderboardState({ channelId: channel.id, messageId: message.id, season });
       const target = season == null ? "the current season" : `Season ${season}`;
-      await interaction.editReply({
-        components: [
-          primaryContainer(
-            `## Leaderboard Set\nLeaderboard linked to message ${messageId} in <#${channel.id}> showing ${target}.`,
-          ),
-        ],
-        flags: MessageFlags.IsComponentsV2,
-      });
-    } catch (error) {
-      await interaction.editReply({
-        components: [
-          errorContainer(
-            `Could not find or edit message ${messageId} in <#${channel.id}>.`,
-          ),
-        ],
-        flags: MessageFlags.IsComponentsV2,
-      });
+      await interaction.editReply(componentMessage(
+        primaryContainer(`## Leaderboard Set\nLeaderboard linked to message ${messageId} in <#${channel.id}> showing ${target}.`),
+      ));
+    } catch {
+      await interaction.editReply(componentError(`Could not find or edit message ${messageId} in <#${channel.id}>.`));
     }
   }
 
@@ -159,21 +127,13 @@ export default class LeaderboardCommand extends SlashCommand {
 
     const state = await loadLeaderboardState();
     if (!state.channelId || !state.messageId) {
-      await interaction.editReply({
-        components: [
-          errorContainer("No leaderboard message has been configured yet."),
-        ],
-        flags: MessageFlags.IsComponentsV2,
-      });
+      await interaction.editReply(componentError("No leaderboard message has been configured yet."));
       return;
     }
 
     const components = await fetchLeaderboardComponents(interaction.client, state.season);
     if (!components) {
-      await interaction.editReply({
-        components: [errorContainer("Failed to fetch leaderboard data.")],
-        flags: MessageFlags.IsComponentsV2,
-      });
+      await interaction.editReply(componentError("Failed to fetch leaderboard data."));
       return;
     }
 
@@ -190,19 +150,9 @@ export default class LeaderboardCommand extends SlashCommand {
         flags: MessageFlags.IsComponentsV2,
       });
 
-      await interaction.editReply({
-        components: [primaryContainer("Leaderboard updated successfully.")],
-        flags: MessageFlags.IsComponentsV2,
-      });
-    } catch (error) {
-      await interaction.editReply({
-        components: [
-          errorContainer(
-            "Failed to update the leaderboard message. It might have been deleted.",
-          ),
-        ],
-        flags: MessageFlags.IsComponentsV2,
-      });
+      await interaction.editReply(componentMessage(primaryContainer("Leaderboard updated successfully.")));
+    } catch {
+      await interaction.editReply(componentError("Failed to update the leaderboard message. It might have been deleted."));
     }
   }
 

@@ -1,5 +1,10 @@
 package crabcraft.net.crabUtilities.velocity.update;
 
+import crabcraft.net.crabUtilities.update.ReleaseClient;
+import crabcraft.net.crabUtilities.update.ReleaseInfo;
+import crabcraft.net.crabUtilities.update.SemVer;
+import crabcraft.net.crabUtilities.update.UpdateExceptions;
+
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
@@ -17,8 +22,13 @@ import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 final class StagedUpdate {
     private StagedUpdate() {}
 
+    static Path download(ReleaseClient client, ReleaseInfo release, Path live)
+            throws IOException, InterruptedException, NoSuchAlgorithmException {
+        return client.download(release, live.getParent(), (part, checksum) -> publish(live, part, release.version(), checksum));
+    }
+
     // Serialize only local publication and installation, even across service reloads.
-    static synchronized Path publish(Path live, Path part, SemVer version, String checksum)
+    private static synchronized Path publish(Path live, Path part, SemVer version, String checksum)
             throws IOException {
         Path staged = live.resolveSibling(live.getFileName() + ".staged");
         Path metadata = staged.resolveSibling(staged.getFileName() + ".sha256");
@@ -41,7 +51,7 @@ final class StagedUpdate {
         Path metadata = staged.resolveSibling(staged.getFileName() + ".sha256");
         if (!Files.isRegularFile(staged, LinkOption.NOFOLLOW_LINKS)
                 || !Files.isRegularFile(metadata, LinkOption.NOFOLLOW_LINKS)
-                || Files.size(metadata) > 1024 || Files.size(staged) > UpdateDownloader.MAX_UPDATE_BYTES) {
+                || Files.size(metadata) > 1024 || Files.size(staged) > ReleaseClient.MAX_UPDATE_BYTES) {
             throw new IOException("Invalid staged update or missing verification data for " + staged);
         }
 

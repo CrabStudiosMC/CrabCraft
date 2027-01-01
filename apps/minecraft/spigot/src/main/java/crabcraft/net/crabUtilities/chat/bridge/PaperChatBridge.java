@@ -38,7 +38,7 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
     private final Plugin plugin;
     private final Supplier<MessageTemplates> messages;
     private final PaperVanishManager vanish;
-    private final Map<UUID, ChatBridgeProtocol.Packet> muteStates = new ConcurrentHashMap<>();
+    private final Map<UUID, ChatBridgeProtocol.MuteState> muteStates = new ConcurrentHashMap<>();
 
     public PaperChatBridge(Plugin plugin, Supplier<MessageTemplates> messages, PaperVanishManager vanish) {
         this.messages = messages;
@@ -72,9 +72,9 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
         return allowsSpeech(muteStates.get(playerId));
     }
 
-    private static boolean allowsSpeech(ChatBridgeProtocol.Packet state) {
+    private static boolean allowsSpeech(ChatBridgeProtocol.MuteState state) {
         // A new connection must receive its first proxy snapshot before transmitting.
-        return state != null && (!state.enabled()
+        return state != null && (state.reason() == null
                 || state.expiresAt() != null && state.expiresAt() <= Instant.now().getEpochSecond());
     }
 
@@ -90,7 +90,7 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
             sendToProxy(player, ChatBridgeProtocol.muteRequest());
             player.sendMessage(messages.get().render("punishments.chat-connecting"));
         } else if (muted) {
-            player.sendMessage(ModerationMessages.muted(messages.get(), state.content(), state.expiresAt()));
+            player.sendMessage(ModerationMessages.muted(messages.get(), state.reason(), state.expiresAt()));
         } else {
             player.sendMessage(messages.get().render(
                     vanish.isPending(player) ? "punishments.chat-connecting" : "vanish.chat-blocked"));
@@ -171,17 +171,13 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
             return;
         }
 
-        UUID playerId = packet.playerId();
-        if (playerId == null || !playerId.equals(carrier.getUniqueId())) {
+        if (!(packet instanceof ChatBridgeProtocol.PlayerPacket bound) || !bound.playerId().equals(carrier.getUniqueId())) {
             plugin.getLogger().warning("Ignored chat bridge payload delivered through the wrong player");
             return;
         }
-
-        switch (packet.type()) {
-            case DELIVERY -> deliver(carrier, packet.content());
-            case MUTE_STATE -> muteStates.put(playerId, packet);
-            default -> plugin.getLogger().warning(
-                    "Ignored server-bound chat bridge packet of type " + packet.type());
+        switch (bound) {
+            case ChatBridgeProtocol.Delivery delivery -> deliver(carrier, delivery.content());
+            case ChatBridgeProtocol.MuteState state -> muteStates.put(state.playerId(), state);
         }
     }
 

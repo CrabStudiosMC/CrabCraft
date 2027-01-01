@@ -15,23 +15,22 @@ interface GalleryHrefOptions {
   page?: number;
 }
 
-const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
+function isAsciiControl(char: string) {
+  const code = char.charCodeAt(0);
+  return code < 32 || code === 127;
+}
+
+function galleryParam(value: string | undefined, max: number) {
+  const text = value?.trim();
+  return !text || text.length > max || [...text].some(isAsciiControl) ? null : text;
+}
 
 export function normaliseGalleryTagKey(name: string) {
   return name.trim().toLocaleLowerCase("en-GB");
 }
 
-export function parseGalleryTagParam(value: string | undefined) {
-  const tag = value?.trim();
-  if (!tag || tag.length > 100 || CONTROL_CHARACTER.test(tag)) return null;
-  return tag;
-}
-
-export function parseGalleryPlayerParam(value: string | undefined) {
-  const player = value?.trim();
-  if (!player || player.length > 32 || CONTROL_CHARACTER.test(player)) return null;
-  return player;
-}
+export const parseGalleryTagParam = (value: string | undefined) => galleryParam(value, 100);
+export const parseGalleryPlayerParam = (value: string | undefined) => galleryParam(value, 32);
 
 export function galleryHref({
   season,
@@ -48,24 +47,12 @@ export function galleryHref({
   return query ? `/gallery?${query}` : "/gallery";
 }
 
+const londonDate = { day: "numeric", year: "numeric", timeZone: "Europe/London" } as const;
+const shortDate = new Intl.DateTimeFormat("en-GB", { ...londonDate, month: "short" });
+const detailedDate = new Intl.DateTimeFormat("en-GB", {
+  ...londonDate, month: "long", hour: "2-digit", minute: "2-digit", timeZoneName: "short",
+});
+
 export function formatGalleryDate(date: Date | string, includeTime = false) {
-  return new Intl.DateTimeFormat(
-    "en-GB",
-    includeTime
-      ? {
-          day: "numeric",
-          month: "long",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-          timeZoneName: "short",
-          timeZone: "Europe/London",
-        }
-      : {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-          timeZone: "Europe/London",
-        },
-  ).format(new Date(date));
+  return (includeTime ? detailedDate : shortDate).format(new Date(date));
 }

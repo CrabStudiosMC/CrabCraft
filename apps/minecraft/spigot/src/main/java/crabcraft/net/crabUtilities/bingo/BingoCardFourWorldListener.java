@@ -2,7 +2,6 @@ package crabcraft.net.crabUtilities.bingo;
 
 import io.papermc.paper.event.entity.EntityEquipmentChangedEvent;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -43,8 +42,7 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** Event-driven detectors for the construction and transport tasks on Bingo #4. */
-public final class BingoCardFourWorldListener implements BingoDetector {
-    private static final int MAX_TRANSIENT_ENTRIES = 4_096;
+public final class BingoCardFourWorldListener extends BingoDetector.Timed {
     private static final double ENDER_PEARL_HORIZONTAL_DISTANCE_SQUARED = 100.0 * 100.0;
     private static final long MAX_PERSISTENT_ATTRIBUTION_MILLIS =
             7L * 24 * 60 * 60 * 1_000;
@@ -57,27 +55,20 @@ public final class BingoCardFourWorldListener implements BingoDetector {
         BlockFace.WEST
     };
 
-    private final JavaPlugin plugin;
-    private final BiPredicate<Player, BingoTask> tracking;
-    private final BiConsumer<Player, BingoTask> completion;
     private final NamespacedKey snowBuilderKey;
     private final NamespacedKey snowBuiltAtKey;
     private final NamespacedKey harnessOwnerKey;
     private final NamespacedKey harnessEquippedAtKey;
     private final Map<BlockKey, BuildAttempt> snowBuildAttempts = new LinkedHashMap<>();
     private final Map<UUID, HarnessAttempt> harnessAttempts = new LinkedHashMap<>();
-    private final Map<UUID, Long> playerGenerations = new HashMap<>();
     private final Map<UUID, Long> playerResetAtMillis = new HashMap<>();
-    private long detectorGeneration;
     private long clearedAtMillis;
 
     public BingoCardFourWorldListener(
             JavaPlugin plugin,
             BiPredicate<Player, BingoTask> tracking,
             BiConsumer<Player, BingoTask> completion) {
-        this.plugin = plugin;
-        this.tracking = tracking;
-        this.completion = completion;
+        super(plugin, tracking, completion);
         this.snowBuilderKey = new NamespacedKey(plugin, "bingo_card4_snow_builder");
         this.snowBuiltAtKey = new NamespacedKey(plugin, "bingo_card4_snow_built_at");
         this.harnessOwnerKey = new NamespacedKey(plugin, "bingo_card4_harness_owner");
@@ -442,7 +433,7 @@ public final class BingoCardFourWorldListener implements BingoDetector {
 
     @Override
     public void resetPlayer(UUID playerId) {
-        playerGenerations.merge(playerId, 1L, Long::sum);
+        super.resetPlayer(playerId);
         playerResetAtMillis.put(playerId, System.currentTimeMillis());
         snowBuildAttempts.values().removeIf(attempt -> attempt.playerId().equals(playerId));
         harnessAttempts.values().removeIf(attempt -> attempt.playerId().equals(playerId));
@@ -450,23 +441,11 @@ public final class BingoCardFourWorldListener implements BingoDetector {
 
     @Override
     public void clear() {
-        detectorGeneration++;
+        super.clear();
         clearedAtMillis = System.currentTimeMillis();
         snowBuildAttempts.clear();
         harnessAttempts.clear();
-        playerGenerations.clear();
         playerResetAtMillis.clear();
-    }
-
-    private AttemptToken attemptToken(UUID playerId) {
-        return new AttemptToken(
-                detectorGeneration, playerGenerations.getOrDefault(playerId, 0L));
-    }
-
-    private boolean isCurrent(UUID playerId, AttemptToken token) {
-        return token.detectorGeneration() == detectorGeneration
-                && token.playerGeneration()
-                        == playerGenerations.getOrDefault(playerId, 0L);
     }
 
     private PersistentMarker markerFrom(
@@ -510,43 +489,15 @@ public final class BingoCardFourWorldListener implements BingoDetector {
         data.remove(timestampKey);
     }
 
-    private static <K, V> void putBounded(Map<K, V> map, K key, V value) {
-        if (!map.containsKey(key) && map.size() >= MAX_TRANSIENT_ENTRIES) {
-            Iterator<K> oldest = map.keySet().iterator();
-            if (oldest.hasNext()) {
-                oldest.next();
-                oldest.remove();
-            }
-        }
-        map.put(key, value);
-    }
-
     record BlockPoint(int x, int y, int z) {
         static BlockPoint from(BlockState state) {
             return new BlockPoint(state.getX(), state.getY(), state.getZ());
         }
     }
 
-    private record BlockKey(UUID worldId, int x, int y, int z) {
-        static BlockKey from(Block block) {
-            return new BlockKey(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
-        }
-
-        static BlockKey from(Location location) {
-            return new BlockKey(
-                    location.getWorld().getUID(),
-                    location.getBlockX(),
-                    location.getBlockY(),
-                    location.getBlockZ());
-        }
-    }
-
-    private record AttemptToken(long detectorGeneration, long playerGeneration) {}
-
     private record BuildAttempt(UUID playerId, int tick, AttemptToken token) {}
 
     private record HarnessAttempt(UUID playerId, Material harnessType, AttemptToken token) {}
 
     private record PersistentMarker(UUID playerId, long timestamp) {}
-
 }

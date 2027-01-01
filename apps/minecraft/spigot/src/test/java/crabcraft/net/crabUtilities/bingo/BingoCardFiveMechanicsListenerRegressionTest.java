@@ -1,6 +1,8 @@
 package crabcraft.net.crabUtilities.bingo;
 
 import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.UUID;
 import org.bukkit.Material;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.inventory.EquipmentSlot;
@@ -13,6 +15,8 @@ public final class BingoCardFiveMechanicsListenerRegressionTest {
         acceptsOnlyActionsThatTakeTheGrindstoneResult();
         validatesEnchantedBookshelfLayouts();
         requiresFourDistinctCorrectlySlottedArmorFamilies();
+        verifiesEveryArmorFamilyAndSlot();
+        capsTransientEntriesWithoutEvictingOnReplacement();
         invalidatesDelayedAttemptsAcrossResets();
     }
 
@@ -108,16 +112,54 @@ public final class BingoCardFiveMechanicsListenerRegressionTest {
                 "An armour item in the wrong slot must invalidate the set");
     }
 
+    private static void verifiesEveryArmorFamilyAndSlot() {
+        String[] suffixes = {"HELMET", "CHESTPLATE", "LEGGINGS", "BOOTS"};
+        EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+        for (var family : BingoCardFiveMechanicsListener.ArmorFamily.values()) {
+            String prefix = family.name().equals("GOLD") ? "GOLDEN" : family.name();
+            int pieces = prefix.equals("TURTLE") ? 1 : slots.length;
+            for (int i = 0; i < pieces; i++) {
+                Material material = Material.valueOf(prefix + "_" + suffixes[i]);
+                for (var slot : EquipmentSlot.values()) {
+                    var expected = slot == slots[i] ? family : null;
+                    check(BingoCardFiveMechanicsListener.armorFamily(material, slot) == expected,
+                            "Incorrect armour recognition for " + material + " in " + slot);
+                }
+            }
+        }
+        check(BingoCardFiveMechanicsListener.armorFamily(null, EquipmentSlot.HEAD) == null,
+                "An empty slot must not count");
+    }
+
     private static void invalidatesDelayedAttemptsAcrossResets() {
-        check(
-                BingoCardFiveMechanicsListener.attemptIsCurrent(2, 3, 2, 3),
-                "An unchanged detector and player generation must remain current");
-        check(
-                !BingoCardFiveMechanicsListener.attemptIsCurrent(3, 3, 2, 3),
-                "A detector clear must invalidate delayed inventory confirmations");
-        check(
-                !BingoCardFiveMechanicsListener.attemptIsCurrent(2, 4, 2, 3),
-                "A player reset must invalidate delayed inventory confirmations");
+        var listener = new BingoCardFiveMechanicsListener(null, (player, task) -> true, (player, task) -> {});
+        UUID player = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        var first = listener.attemptToken(player);
+        var second = listener.attemptToken(player);
+        var unaffected = listener.attemptToken(other);
+        check(listener.isCurrent(player, first) && listener.isCurrent(player, second),
+                "Concurrent checks must remain valid for the same player");
+        check(!listener.isCurrent(other, first), "A different player cannot claim a delayed check");
+        listener.resetPlayer(player);
+        check(!listener.isCurrent(player, first) && !listener.isCurrent(player, second),
+                "Reset must invalidate every pending confirmation for that player");
+        check(listener.isCurrent(other, unaffected), "Other players must keep their confirmations");
+        listener.clear();
+        check(!listener.isCurrent(other, unaffected), "Changing cards must invalidate all confirmations");
+        listener.attemptToken(other);
+        check(!listener.isCurrent(other, unaffected), "A new card must not revive old confirmations");
+    }
+
+    private static void capsTransientEntriesWithoutEvictingOnReplacement() {
+        var map = new LinkedHashMap<Integer, Integer>();
+        for (int i = 0; i < 4096; i++) BingoDetector.Timed.putBounded(map, i, i);
+        BingoDetector.Timed.putBounded(map, 1, 100);
+        check(map.size() == 4096 && map.containsKey(0) && map.get(1) == 100,
+                "Replacing an existing value must not evict another player");
+        BingoDetector.Timed.putBounded(map, 4096, 4096);
+        check(map.size() == 4096 && !map.containsKey(0) && map.containsKey(4096),
+                "A new entry at the limit must evict the first key");
     }
 
     private static Material[] enchantedBooks(int count) {

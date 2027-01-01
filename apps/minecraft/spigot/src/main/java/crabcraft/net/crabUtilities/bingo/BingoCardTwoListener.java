@@ -1,5 +1,7 @@
 package crabcraft.net.crabUtilities.bingo;
 
+import static crabcraft.net.crabUtilities.bingo.BingoDetector.isFresh;
+
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.event.block.BlockBreakBlockEvent;
 import io.papermc.paper.event.block.TargetHitEvent;
@@ -56,17 +58,13 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.block.BellRingEvent;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockDropItemEvent;
-import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockFadeEvent;
 import org.bukkit.event.block.BlockIgniteEvent;
-import org.bukkit.event.block.BlockPistonExtendEvent;
-import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityDamageByBlockEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityDropItemEvent;
-import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.EntityRemoveEvent;
 import org.bukkit.event.entity.EntityResurrectEvent;
@@ -87,9 +85,8 @@ import org.bukkit.inventory.MerchantRecipe;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** Event-driven detectors for Bingo #2. */
-public final class BingoCardTwoListener implements BingoDetector {
+public final class BingoCardTwoListener extends BlockBingoDetector {
     private static final int MAX_OWNED_BLOCKS_PER_PLAYER = 2_048;
-    private static final int MAX_TRANSIENT_ENTRIES = 4_096;
     private static final int SHORT_CORRELATION_TICKS = 3;
     private static final int PROJECTILE_RETENTION_TICKS = 20 * 60 * 5;
     private static final int ITEM_RETENTION_TICKS = 20 * 60 * 10;
@@ -110,17 +107,11 @@ public final class BingoCardTwoListener implements BingoDetector {
     private static final Set<EquipmentSlot> GOLD_ARMOUR_SLOTS =
             EnumSet.of(EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET);
 
-    private final JavaPlugin plugin;
-    private final BiPredicate<Player, BingoTask> tracking;
-    private final BiConsumer<Player, BingoTask> completion;
-
     private final Map<UUID, ProjectileShot> projectileShots = new HashMap<>();
     private final Map<BellAttemptKey, Integer> bellAttempts = new HashMap<>();
-    private final Map<BlockKey, UUID> berryBushOwners = new HashMap<>();
-    private final Map<UUID, Set<BlockKey>> berryBushesByPlayer = new HashMap<>();
+    private final OwnedBlocks<UUID> berryBushOwners = OwnedBlocks.players(MAX_OWNED_BLOCKS_PER_PLAYER);
     private final Map<UUID, TimedPlayer> berryDamage = new HashMap<>();
-    private final Map<BlockKey, UUID> fireOwners = new HashMap<>();
-    private final Map<UUID, Set<BlockKey>> firesByPlayer = new HashMap<>();
+    private final OwnedBlocks<UUID> fireOwners = OwnedBlocks.players(MAX_OWNED_BLOCKS_PER_PLAYER);
     private final Map<UUID, MinecartContact> minecartContacts = new HashMap<>();
     private final Map<UUID, PrimedMinecart> primedMinecarts = new HashMap<>();
     private final Map<UUID, ScuteProvenance> turtleScutes = new HashMap<>();
@@ -131,20 +122,15 @@ public final class BingoCardTwoListener implements BingoDetector {
     private final Map<UUID, EnumMap<EquipmentSlot, PiglinPickup>> piglinPickups = new HashMap<>();
     private final Map<UUID, EnumMap<EquipmentSlot, UUID>> piglinArmourOwners = new HashMap<>();
     private final Map<UUID, UUID> leashedBeeOwners = new HashMap<>();
-    private final Map<BlockKey, UUID> pressurePlateOwners = new HashMap<>();
-    private final Map<UUID, Set<BlockKey>> pressurePlatesByPlayer = new HashMap<>();
+    private final OwnedBlocks<UUID> pressurePlateOwners = OwnedBlocks.players(MAX_OWNED_BLOCKS_PER_PLAYER);
     private final Map<BlockKey, TimedPlayer> pressurePlateTriggers = new HashMap<>();
-    private final Map<UUID, Long> playerGenerations = new HashMap<>();
-    private long detectorGeneration;
     private int lastPruneTick = Integer.MIN_VALUE;
 
     public BingoCardTwoListener(
             JavaPlugin plugin,
             BiPredicate<Player, BingoTask> tracking,
             BiConsumer<Player, BingoTask> completion) {
-        this.plugin = plugin;
-        this.tracking = tracking;
-        this.completion = completion;
+        super(plugin, tracking, completion);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -258,7 +244,7 @@ public final class BingoCardTwoListener implements BingoDetector {
     private void confirmTargetDoor(
             UUID playerId, AttemptToken token, BlockKey targetKey, Set<DoorCandidate> doors) {
         Player player = Bukkit.getPlayer(playerId);
-        Block target = blockAt(targetKey);
+        Block target = targetKey.resolve();
         if (player == null
                 || !isCurrent(playerId, token)
                 || target == null
@@ -268,7 +254,7 @@ public final class BingoCardTwoListener implements BingoDetector {
             return;
         }
         for (DoorCandidate candidate : doors) {
-            Block block = blockAt(candidate.block());
+            Block block = candidate.block().resolve();
             if (block != null
                     && block.getType() == candidate.material()
                     && block.getBlockData() instanceof Door door
@@ -286,34 +272,24 @@ public final class BingoCardTwoListener implements BingoDetector {
         Block block = event.getBlockPlaced();
         BlockKey key = BlockKey.from(block);
         Player player = event.getPlayer();
-        removeOwnedBlock(key, berryBushOwners, berryBushesByPlayer);
+        berryBushOwners.remove(key);
         // Paper follows a successful flint/fire-charge BlockIgniteEvent with a captured
         // BlockPlaceEvent. Keep only the same player's newly recorded fire attribution.
         if (!shouldRetainFireOwnerAfterPlaceEvent(
                 Tag.FIRE.isTagged(block.getType()),
                 player.getUniqueId(),
                 fireOwners.get(key))) {
-            removeOwnedBlock(key, fireOwners, firesByPlayer);
+            fireOwners.remove(key);
         }
-        removeOwnedBlock(key, pressurePlateOwners, pressurePlatesByPlayer);
+        pressurePlateOwners.remove(key);
         pressurePlateTriggers.remove(key);
         if (block.getType() == Material.SWEET_BERRY_BUSH
                 && tracking.test(player, BingoTask.BERRY_BUSH_KILL)) {
-            setOwnedBlock(
-                    key,
-                    player.getUniqueId(),
-                    berryBushOwners,
-                    berryBushesByPlayer,
-                    MAX_OWNED_BLOCKS_PER_PLAYER);
+            berryBushOwners.put(key, player.getUniqueId());
         }
         if (Tag.PRESSURE_PLATES.isTagged(block.getType())
                 && tracking.test(player, BingoTask.CREEPER_RINGS_BELL)) {
-            setOwnedBlock(
-                    key,
-                    player.getUniqueId(),
-                    pressurePlateOwners,
-                    pressurePlatesByPlayer,
-                    MAX_OWNED_BLOCKS_PER_PLAYER);
+            pressurePlateOwners.put(key, player.getUniqueId());
         }
 
         if (block.getType() == Material.WET_SPONGE
@@ -323,7 +299,7 @@ public final class BingoCardTwoListener implements BingoDetector {
             UUID playerId = player.getUniqueId();
             AttemptToken token = attemptToken(playerId);
             Bukkit.getScheduler().runTask(plugin, () -> {
-                Block current = blockAt(key);
+                Block current = key.resolve();
                 Player currentPlayer = Bukkit.getPlayer(playerId);
                 if (current != null
                         && current.getType() == Material.SPONGE
@@ -347,28 +323,8 @@ public final class BingoCardTwoListener implements BingoDetector {
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onBlockExplosion(BlockExplodeEvent event) {
-        event.blockList().forEach(block -> removeTrackedBlock(BlockKey.from(block)));
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onEntityExplosion(EntityExplodeEvent event) {
-        event.blockList().forEach(block -> removeTrackedBlock(BlockKey.from(block)));
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onPistonExtend(BlockPistonExtendEvent event) {
-        removePistonBlocks(event.getBlocks(), event.getDirection());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onPistonRetract(BlockPistonRetractEvent event) {
-        removePistonBlocks(event.getBlocks(), event.getDirection());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockFaded(BlockFadeEvent event) {
-        removeOwnedBlock(BlockKey.from(event.getBlock()), fireOwners, firesByPlayer);
+        fireOwners.remove(BlockKey.from(event.getBlock()));
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -433,7 +389,7 @@ public final class BingoCardTwoListener implements BingoDetector {
     private void confirmParrotsDancing(
             UUID playerId, AttemptToken token, BlockKey key, ItemStack inserted) {
         Player player = Bukkit.getPlayer(playerId);
-        Block block = blockAt(key);
+        Block block = key.resolve();
         if (player == null
                 || block == null
                 || !isCurrent(playerId, token)
@@ -460,25 +416,20 @@ public final class BingoCardTwoListener implements BingoDetector {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockIgnited(BlockIgniteEvent event) {
         BlockKey key = BlockKey.from(event.getBlock());
-        removeOwnedBlock(key, fireOwners, firesByPlayer);
+        fireOwners.remove(key);
         if ((event.getCause() != BlockIgniteEvent.IgniteCause.FLINT_AND_STEEL
                         && event.getCause() != BlockIgniteEvent.IgniteCause.FIREBALL)
                 || !(event.getIgnitingEntity() instanceof Player player)
                 || !tracking.test(player, BingoTask.DETONATE_TNT_MINECART)) {
             return;
         }
-        setOwnedBlock(
-                key,
-                player.getUniqueId(),
-                fireOwners,
-                firesByPlayer,
-                MAX_OWNED_BLOCKS_PER_PLAYER);
+        fireOwners.put(key, player.getUniqueId());
         UUID playerId = player.getUniqueId();
         Bukkit.getScheduler().runTask(plugin, () -> {
-            Block current = blockAt(key);
+            Block current = key.resolve();
             if ((current == null || !Tag.FIRE.isTagged(current.getType()))
                     && playerId.equals(fireOwners.get(key))) {
-                removeOwnedBlock(key, fireOwners, firesByPlayer);
+                fireOwners.remove(key);
             }
         });
     }
@@ -914,12 +865,12 @@ public final class BingoCardTwoListener implements BingoDetector {
 
     @Override
     public void resetPlayer(UUID playerId) {
-        playerGenerations.merge(playerId, 1L, Long::sum);
+        super.resetPlayer(playerId);
         projectileShots.values().removeIf(value -> value.playerId().equals(playerId));
         bellAttempts.keySet().removeIf(value -> value.playerId().equals(playerId));
-        removeOwnedBlocks(playerId, berryBushOwners, berryBushesByPlayer);
+        berryBushOwners.reset(playerId);
         berryDamage.values().removeIf(value -> value.playerId().equals(playerId));
-        removeOwnedBlocks(playerId, fireOwners, firesByPlayer);
+        fireOwners.reset(playerId);
         minecartContacts.values().removeIf(value -> value.playerId().equals(playerId));
         primedMinecarts.values().removeIf(value -> value.playerId().equals(playerId));
         shelfAttempts.remove(playerId);
@@ -931,22 +882,19 @@ public final class BingoCardTwoListener implements BingoDetector {
         piglinArmourOwners.values().forEach(map -> map.values().removeIf(playerId::equals));
         piglinArmourOwners.values().removeIf(Map::isEmpty);
         leashedBeeOwners.values().removeIf(playerId::equals);
-        removeOwnedBlocks(playerId, pressurePlateOwners, pressurePlatesByPlayer);
+        pressurePlateOwners.reset(playerId);
         pressurePlateTriggers.values().removeIf(value -> value.playerId().equals(playerId));
     }
 
     @Override
     public void clear() {
-        detectorGeneration++;
-        playerGenerations.clear();
+        super.clear();
         lastPruneTick = Integer.MIN_VALUE;
         projectileShots.clear();
         bellAttempts.clear();
         berryBushOwners.clear();
-        berryBushesByPlayer.clear();
         berryDamage.clear();
         fireOwners.clear();
-        firesByPlayer.clear();
         minecartContacts.clear();
         primedMinecarts.clear();
         turtleScutes.clear();
@@ -958,7 +906,6 @@ public final class BingoCardTwoListener implements BingoDetector {
         piglinArmourOwners.clear();
         leashedBeeOwners.clear();
         pressurePlateOwners.clear();
-        pressurePlatesByPlayer.clear();
         pressurePlateTriggers.clear();
     }
 
@@ -1018,7 +965,7 @@ public final class BingoCardTwoListener implements BingoDetector {
         };
         for (int blockIndex = 0; blockIndex < keys.size(); blockIndex++) {
             BlockKey key = keys.get(blockIndex);
-            Block block = blockAt(key);
+            Block block = key.resolve();
             if (block == null
                     || !(block.getBlockData() instanceof Shelf data)
                     || !data.isPowered()
@@ -1146,18 +1093,12 @@ public final class BingoCardTwoListener implements BingoDetector {
         };
     }
 
-    private void removeTrackedBlock(BlockKey key) {
-        removeOwnedBlock(key, berryBushOwners, berryBushesByPlayer);
-        removeOwnedBlock(key, fireOwners, firesByPlayer);
-        removeOwnedBlock(key, pressurePlateOwners, pressurePlatesByPlayer);
+    @Override
+    void removeTrackedBlock(BlockKey key) {
+        berryBushOwners.remove(key);
+        fireOwners.remove(key);
+        pressurePlateOwners.remove(key);
         pressurePlateTriggers.remove(key);
-    }
-
-    private void removePistonBlocks(List<Block> blocks, BlockFace direction) {
-        for (Block block : blocks) {
-            removeTrackedBlock(BlockKey.from(block));
-            removeTrackedBlock(BlockKey.from(block.getRelative(direction)));
-        }
     }
 
     private void pruneTransientState(int tick) {
@@ -1190,106 +1131,14 @@ public final class BingoCardTwoListener implements BingoDetector {
         pruneTransientState(tick);
     }
 
-    private Block blockAt(BlockKey key) {
-        World world = Bukkit.getWorld(key.worldId());
-        return world == null ? null : world.getBlockAt(key.x(), key.y(), key.z());
-    }
-
     private static Block canonicalDoor(Block block) {
         if (!Tag.DOORS.isTagged(block.getType()) || !(block.getBlockData() instanceof Door door)) return null;
         return door.getHalf() == Bisected.Half.TOP ? block.getRelative(BlockFace.DOWN) : block;
     }
 
-    private static void setOwnedBlock(
-            BlockKey key,
-            UUID playerId,
-            Map<BlockKey, UUID> owners,
-            Map<UUID, Set<BlockKey>> blocksByPlayer,
-            int maximum) {
-        UUID previous = owners.put(key, playerId);
-        if (previous != null && !previous.equals(playerId)) {
-            removeFromOwnerIndex(blocksByPlayer, previous, key);
-        }
-        Set<BlockKey> blocks = blocksByPlayer.computeIfAbsent(
-                playerId, ignored -> new LinkedHashSet<>());
-        blocks.add(key);
-        while (blocks.size() > maximum) {
-            BlockKey oldest = blocks.iterator().next();
-            blocks.remove(oldest);
-            owners.remove(oldest, playerId);
-        }
-    }
-
-    private static UUID removeOwnedBlock(
-            BlockKey key, Map<BlockKey, UUID> owners, Map<UUID, Set<BlockKey>> blocksByPlayer) {
-        UUID owner = owners.remove(key);
-        if (owner != null) removeFromOwnerIndex(blocksByPlayer, owner, key);
-        return owner;
-    }
-
-    private static void removeOwnedBlocks(
-            UUID playerId,
-            Map<BlockKey, UUID> owners,
-            Map<UUID, Set<BlockKey>> blocksByPlayer) {
-        Set<BlockKey> blocks = blocksByPlayer.remove(playerId);
-        if (blocks == null) return;
-        for (BlockKey block : blocks) owners.remove(block, playerId);
-    }
-
-    private static void removeFromOwnerIndex(
-            Map<UUID, Set<BlockKey>> blocksByPlayer, UUID playerId, BlockKey key) {
-        Set<BlockKey> blocks = blocksByPlayer.get(playerId);
-        if (blocks == null) return;
-        blocks.remove(key);
-        if (blocks.isEmpty()) blocksByPlayer.remove(playerId);
-    }
-
-    private static <K, V> void putBounded(Map<K, V> map, K key, V value) {
-        if (!map.containsKey(key) && map.size() >= MAX_TRANSIENT_ENTRIES) {
-            map.remove(map.keySet().iterator().next());
-        }
-        map.put(key, value);
-    }
-
-    private static boolean sameWorld(Location first, Location second) {
-        return first.getWorld() != null && first.getWorld().equals(second.getWorld());
-    }
-
-    private AttemptToken attemptToken(UUID playerId) {
-        return new AttemptToken(detectorGeneration, playerGenerations.getOrDefault(playerId, 0L));
-    }
-
-    private boolean isCurrent(UUID playerId, AttemptToken token) {
-        return token.detectorGeneration() == detectorGeneration
-                && token.playerGeneration() == playerGenerations.getOrDefault(playerId, 0L);
-    }
-
-    private static boolean isFresh(int earlier, int current, int maximumAge) {
-        int age = current - earlier;
-        return age >= 0 && age <= maximumAge;
-    }
-
-    private static ItemStack singleItem(ItemStack stack) {
-        ItemStack copy = stack.clone();
-        copy.setAmount(1);
-        return copy;
-    }
-
-    private record BlockKey(UUID worldId, int x, int y, int z) {
-        static BlockKey from(Block block) {
-            return new BlockKey(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
-        }
-    }
-
-    private record ProjectileShot(UUID playerId, Location origin, int tick) {}
-
     private record BellAttemptKey(BlockKey bell, UUID playerId) {}
 
     private record DoorCandidate(BlockKey block, Material material) {}
-
-    private record AttemptToken(long detectorGeneration, long playerGeneration) {}
-
-    private record TimedPlayer(UUID playerId, int tick) {}
 
     private record MinecartContact(UUID playerId, BlockKey fire, int tick) {}
 

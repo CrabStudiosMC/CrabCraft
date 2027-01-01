@@ -32,44 +32,39 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${BASE_URL}/terms`, changeFrequency: "yearly", priority: 0.3 },
   ];
 
-  let playerRoutes: MetadataRoute.Sitemap = [];
-  try {
-    const rows = await searchUsers("", 10000);
-    playerRoutes = rows.map((row) => ({
-      url: `${BASE_URL}/stats/${row.minecraft_uuid}`,
+  const [players, awards, gallery] = await Promise.all([
+    searchUsers("", 10000).catch(() => []),
+    fetchAwards().catch(() => []),
+    getGallerySitemapEntries().catch(() => []),
+  ]);
+
+  return [
+    ...staticRoutes,
+    ...players.map(({ minecraft_uuid }) => ({
+      url: `${BASE_URL}/stats/${minecraft_uuid}`,
       changeFrequency: "daily" as const,
       priority: 0.5,
-    }));
-  } catch {}
+    })),
+    ...awards.map(({ id }) => ({
+      url: `${BASE_URL}/awards/${id}`,
+      changeFrequency: "daily" as const,
+      priority: 0.4,
+    })),
+    ...gallery.slice(0, MAX_GALLERY_SITEMAP_ENTRIES).map(({ id, updatedAt }) => ({
+      url: `${BASE_URL}/gallery/${id}`,
+      lastModified: updatedAt,
+      changeFrequency: "weekly" as const,
+      priority: 0.6,
+    })),
+  ];
+}
 
-  let awardRoutes: MetadataRoute.Sitemap = [];
-  try {
-    const res = await fetch(leaderboardApiUrl("/awards"), {
-      signal: AbortSignal.timeout(10000),
-      next: { revalidate: 3600 },
-    });
-    if (res.ok) {
-      const data = await res.json();
-      awardRoutes = (data.awards ?? []).map((a: any) => ({
-        url: `${BASE_URL}/awards/${a.id}`,
-        changeFrequency: "daily" as const,
-        priority: 0.4,
-      }));
-    }
-  } catch {}
-
-  let galleryRoutes: MetadataRoute.Sitemap = [];
-  try {
-    const rows = await getGallerySitemapEntries();
-    galleryRoutes = rows
-      .slice(0, MAX_GALLERY_SITEMAP_ENTRIES)
-      .map((row) => ({
-        url: `${BASE_URL}/gallery/${row.id}`,
-        lastModified: row.updatedAt,
-        changeFrequency: "weekly" as const,
-        priority: 0.6,
-      }));
-  } catch {}
-
-  return [...staticRoutes, ...playerRoutes, ...awardRoutes, ...galleryRoutes];
+async function fetchAwards() {
+  const res = await fetch(leaderboardApiUrl("/awards"), {
+    signal: AbortSignal.timeout(10000),
+    next: { revalidate: 3600 },
+  });
+  if (!res.ok) return [];
+  const data: { awards?: { id: string }[] } = await res.json();
+  return Array.isArray(data.awards) ? data.awards : [];
 }

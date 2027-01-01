@@ -4,7 +4,6 @@ import {
   or,
   desc,
   sql,
-  like,
   ilike,
   asc,
   count,
@@ -130,19 +129,37 @@ export interface GalleryPostLink {
   title: string;
 }
 
-interface GalleryPostRow {
-  id: string;
-  title: string;
-  content: string | null;
-  season: number;
-  postedAt: number;
-  contentUpdatedAt: number;
-  authorDiscordUsername: string;
-  authorDisplayName: string;
-  minecraftUsername: string | null;
-  minecraftNickname: string | null;
-  minecraftUuid: string | null;
+const visibleGalleryPost = and(eq(galleryPosts.published, true), isNull(galleryPosts.deleted_at));
+
+const galleryAuthorFields = {
+  authorDiscordUsername: galleryPosts.author_discord_username,
+  authorDisplayName: galleryPosts.author_display_name,
+  minecraftUsername: players.minecraft_username,
+  minecraftNickname: players.nickname,
+  minecraftUuid: players.minecraft_uuid,
+};
+
+const galleryTagFields = {
+  id: galleryTags.discord_tag_id,
+  key: sql<string>`lower(btrim(${galleryTags.name}))`,
+  name: galleryTags.name,
+  emojiId: galleryTags.emoji_id,
+  emojiName: galleryTags.emoji_name,
+};
+
+function selectGalleryPosts() {
+  return db.select({
+    id: galleryPosts.thread_id,
+    title: galleryPosts.title,
+    content: galleryPosts.content,
+    season: galleryPosts.season_number,
+    postedAt: galleryPosts.posted_at,
+    contentUpdatedAt: galleryPosts.content_updated_at,
+    ...galleryAuthorFields,
+  }).from(galleryPosts).leftJoin(players, eq(players.discord_id, galleryPosts.author_discord_id));
 }
+
+type GalleryPostRow = Awaited<ReturnType<typeof selectGalleryPosts>>[number];
 
 function galleryTagFromRow(row: {
   id: string;
@@ -164,17 +181,10 @@ function galleryTagFromRow(row: {
   };
 }
 
-function galleryAuthorFromRow(row: GalleryPostRow): GalleryPostAuthor {
-  const username =
-    row.minecraftUsername ??
-    row.authorDisplayName ??
-    row.authorDiscordUsername;
+function galleryPlayer(row: Pick<GalleryPostRow, keyof typeof galleryAuthorFields>): GalleryPlayerFilterOption {
   return {
-    username,
+    username: row.minecraftUsername ?? row.authorDisplayName ?? row.authorDiscordUsername,
     nickname: row.minecraftNickname,
-    profileHref: row.minecraftUsername
-      ? `/stats/${encodeURIComponent(row.minecraftUsername)}`
-      : null,
     avatarUrl: row.minecraftUuid
       ? `https://api.crabstudios.net/v1/renders/${row.minecraftUuid}/avatar?size=64`
       : "/logo.png",
@@ -202,11 +212,7 @@ async function hydrateGalleryPosts(
     db
       .select({
         postId: galleryPostTags.post_id,
-        id: galleryTags.discord_tag_id,
-        key: sql<string>`lower(btrim(${galleryTags.name}))`,
-        name: galleryTags.name,
-        emojiId: galleryTags.emoji_id,
-        emojiName: galleryTags.emoji_name,
+        ...galleryTagFields,
       })
       .from(galleryPostTags)
       .innerJoin(
@@ -229,67 +235,39 @@ async function hydrateGalleryPosts(
       .orderBy(desc(galleryReactions.count), asc(galleryReactions.emoji_key)),
   ]);
 
-  const imagesByPost = new Map<string, GalleryImage[]>();
-  for (const image of imageRows) {
-    const images = imagesByPost.get(image.postId) ?? [];
-    images.push({
-      id: image.id,
-      url: image.url,
-      alt: image.alt,
-      width: image.width,
-      height: image.height,
-    });
-    imagesByPost.set(image.postId, images);
+  function author(row: GalleryPostRow): GalleryPostAuthor {
+    const { username, nickname, avatarUrl } = galleryPlayer(row);
+    const profileHref = row.minecraftUsername ? `/stats/${encodeURIComponent(row.minecraftUsername)}` : null;
+    return { username, nickname, profileHref, avatarUrl };
   }
 
-  const tagsByPost = new Map<string, GalleryTag[]>();
-  for (const tag of tagRows) {
-    const tags = tagsByPost.get(tag.postId) ?? [];
-    tags.push(galleryTagFromRow(tag));
-    tagsByPost.set(tag.postId, tags);
-  }
-
-  const reactionsByPost = new Map<string, GalleryReaction[]>();
-  for (const reaction of reactionRows) {
-    const reactions = reactionsByPost.get(reaction.postId) ?? [];
-    reactions.push({
-      key: reaction.key,
-      name: reaction.name,
-      emojiUrl: reaction.emojiId
-        ? `https://cdn.discordapp.com/emojis/${reaction.emojiId}.${reaction.animated ? "gif" : "webp"}?size=48&quality=lossless`
-        : null,
-      count: reaction.count,
-    });
-    reactionsByPost.set(reaction.postId, reactions);
-  }
-
-  return rows.map((row) => ({
+  const posts = rows.map((row): GalleryPost => ({
     id: row.id,
     title: row.title,
     content: row.content,
     season: row.season,
     postedAt: new Date(row.postedAt * 1000),
     updatedAt: new Date(row.contentUpdatedAt * 1000),
-    author: galleryAuthorFromRow(row),
-    tags: tagsByPost.get(row.id) ?? [],
-    images: imagesByPost.get(row.id) ?? [],
-    reactions: reactionsByPost.get(row.id) ?? [],
+    author: author(row),
+    tags: [],
+    images: [],
+    reactions: [],
   }));
+  const byId = new Map(posts.map((post) => [post.id, post]));
+  for (const { postId, ...image } of imageRows) byId.get(postId)?.images.push(image);
+  for (const tag of tagRows) byId.get(tag.postId)?.tags.push(galleryTagFromRow(tag));
+  for (const { postId, emojiId, animated, key, name, count } of reactionRows) {
+    byId.get(postId)?.reactions.push({
+      key,
+      name,
+      emojiUrl: emojiId
+        ? `https://cdn.discordapp.com/emojis/${emojiId}.${animated ? "gif" : "webp"}?size=48&quality=lossless`
+        : null,
+      count,
+    });
+  }
+  return posts;
 }
-
-const galleryPostSelection = {
-  id: galleryPosts.thread_id,
-  title: galleryPosts.title,
-  content: galleryPosts.content,
-  season: galleryPosts.season_number,
-  postedAt: galleryPosts.posted_at,
-  contentUpdatedAt: galleryPosts.content_updated_at,
-  authorDiscordUsername: galleryPosts.author_discord_username,
-  authorDisplayName: galleryPosts.author_display_name,
-  minecraftUsername: players.minecraft_username,
-  minecraftNickname: players.nickname,
-  minecraftUuid: players.minecraft_uuid,
-};
 
 /** Newest-first, published Gallery posts with optional season/tag filters. */
 export async function getGalleryPosts(options: {
@@ -301,10 +279,7 @@ export async function getGalleryPosts(options: {
 }): Promise<{ posts: GalleryPost[]; total: number }> {
   const limit = Math.min(100, Math.max(1, Math.floor(options.limit)));
   const offset = Math.max(0, Math.floor(options.offset));
-  const conditions = [
-    eq(galleryPosts.published, true),
-    isNull(galleryPosts.deleted_at),
-  ];
+  const conditions = [visibleGalleryPost];
   if (options.season !== undefined) {
     conditions.push(eq(galleryPosts.season_number, options.season));
   }
@@ -325,16 +300,13 @@ export async function getGalleryPosts(options: {
         ilike(players.nickname, playerPattern),
         ilike(galleryPosts.author_display_name, playerPattern),
         ilike(galleryPosts.author_discord_username, playerPattern),
-      )!,
+      ),
     );
   }
   const where = and(...conditions);
 
   const [postRows, totalRows] = await Promise.all([
-    db
-      .select(galleryPostSelection)
-      .from(galleryPosts)
-      .leftJoin(players, eq(players.discord_id, galleryPosts.author_discord_id))
+    selectGalleryPosts()
       .where(where)
       .orderBy(desc(galleryPosts.posted_at), desc(galleryPosts.thread_id))
       .limit(limit)
@@ -364,13 +336,7 @@ export async function getRandomGalleryImage(): Promise<{
     })
     .from(galleryImages)
     .innerJoin(galleryPosts, eq(galleryPosts.thread_id, galleryImages.post_id))
-    .where(
-      and(
-        eq(galleryImages.position, 0),
-        eq(galleryPosts.published, true),
-        isNull(galleryPosts.deleted_at),
-      ),
-    )
+    .where(and(eq(galleryImages.position, 0), visibleGalleryPost))
     .orderBy(sql`random()`)
     .limit(1);
   return image ?? null;
@@ -381,62 +347,33 @@ export async function getGalleryFilterOptions(season?: number): Promise<{
   tags: GalleryFilterTag[];
   players: GalleryPlayerFilterOption[];
 }> {
-  const visiblePostConditions = and(
-    eq(galleryPosts.published, true),
-    isNull(galleryPosts.deleted_at),
-  );
   const [seasonRows, playerRows] = await Promise.all([
     db
       .selectDistinct({ season: galleryPosts.season_number })
       .from(galleryPosts)
-      .where(visiblePostConditions)
+      .where(visibleGalleryPost)
       .orderBy(asc(galleryPosts.season_number)),
     db
-      .selectDistinctOn([galleryPosts.author_discord_id], {
-        discordUsername: galleryPosts.author_discord_username,
-        displayName: galleryPosts.author_display_name,
-        minecraftUsername: players.minecraft_username,
-        minecraftNickname: players.nickname,
-        minecraftUuid: players.minecraft_uuid,
-      })
+      .selectDistinctOn([galleryPosts.author_discord_id], galleryAuthorFields)
       .from(galleryPosts)
       .leftJoin(players, eq(players.discord_id, galleryPosts.author_discord_id))
-      .where(visiblePostConditions)
+      .where(visibleGalleryPost)
       .orderBy(
         galleryPosts.author_discord_id,
         desc(galleryPosts.posted_at),
       ),
   ]);
   const playerOptions = playerRows
-    .map((row) => ({
-      username:
-        row.minecraftUsername ?? row.displayName ?? row.discordUsername,
-      nickname: row.minecraftNickname,
-      avatarUrl: row.minecraftUuid
-        ? `https://api.crabstudios.net/v1/renders/${row.minecraftUuid}/avatar?size=64`
-        : "/logo.png",
-    }))
-    .sort((left, right) =>
-      (left.nickname?.trim() || left.username).localeCompare(
-        right.nickname?.trim() || right.username,
-        "en-GB",
-        {
-        sensitivity: "base",
-        },
-      ),
-    );
+    .map(galleryPlayer)
+    .sort((left, right) => (left.nickname?.trim() || left.username).localeCompare(
+      right.nickname?.trim() || right.username, "en-GB", { sensitivity: "base" },
+    ));
   if (!seasonRows.length) {
     return { seasons: [], tags: [], players: [] };
   }
 
   const tagRows = await db
-    .select({
-      id: galleryTags.discord_tag_id,
-      key: sql<string>`lower(btrim(${galleryTags.name}))`,
-      name: galleryTags.name,
-      emojiId: galleryTags.emoji_id,
-      emojiName: galleryTags.emoji_name,
-    })
+    .select(galleryTagFields)
     .from(galleryTags)
     .where(
       and(
@@ -480,17 +417,8 @@ export async function getGalleryFilterOptions(season?: number): Promise<{
 }
 
 export async function getGalleryPost(id: string): Promise<GalleryPost | null> {
-  const rows = await db
-    .select(galleryPostSelection)
-    .from(galleryPosts)
-    .leftJoin(players, eq(players.discord_id, galleryPosts.author_discord_id))
-    .where(
-      and(
-        eq(galleryPosts.thread_id, id),
-        eq(galleryPosts.published, true),
-        isNull(galleryPosts.deleted_at),
-      ),
-    )
+  const rows = await selectGalleryPosts()
+    .where(and(eq(galleryPosts.thread_id, id), visibleGalleryPost))
     .limit(1);
   const posts = await hydrateGalleryPosts(rows);
   return posts[0] ?? null;
@@ -503,61 +431,25 @@ export async function getAdjacentGalleryPosts(id: string): Promise<{
   const [current] = await db
     .select({ postedAt: galleryPosts.posted_at })
     .from(galleryPosts)
-    .where(
-      and(
-        eq(galleryPosts.thread_id, id),
-        eq(galleryPosts.published, true),
-        isNull(galleryPosts.deleted_at),
-      ),
-    )
+    .where(and(eq(galleryPosts.thread_id, id), visibleGalleryPost))
     .limit(1);
   if (!current) return { newer: null, older: null };
 
-  const visible = [
-    eq(galleryPosts.published, true),
-    isNull(galleryPosts.deleted_at),
-  ];
-  const [newerRows, olderRows] = await Promise.all([
-    db
-      .select({ id: galleryPosts.thread_id, title: galleryPosts.title })
-      .from(galleryPosts)
-      .where(
-        and(
-          ...visible,
-          or(
-            gt(galleryPosts.posted_at, current.postedAt),
-            and(
-              eq(galleryPosts.posted_at, current.postedAt),
-              gt(galleryPosts.thread_id, id),
-            ),
-          ),
-        ),
-      )
-      .orderBy(asc(galleryPosts.posted_at), asc(galleryPosts.thread_id))
-      .limit(1),
-    db
-      .select({ id: galleryPosts.thread_id, title: galleryPosts.title })
-      .from(galleryPosts)
-      .where(
-        and(
-          ...visible,
-          or(
-            lt(galleryPosts.posted_at, current.postedAt),
-            and(
-              eq(galleryPosts.posted_at, current.postedAt),
-              lt(galleryPosts.thread_id, id),
-            ),
-          ),
-        ),
-      )
-      .orderBy(desc(galleryPosts.posted_at), desc(galleryPosts.thread_id))
-      .limit(1),
-  ]);
+  // The Discord thread ID breaks ties for posts with the same timestamp.
+  const { thread_id, posted_at, title } = galleryPosts;
+  async function neighbour(compare: typeof gt, order: typeof asc) {
+    const [row] = await db.select({ id: thread_id, title }).from(galleryPosts)
+      .where(and(visibleGalleryPost, or(
+        compare(posted_at, current.postedAt),
+        and(eq(posted_at, current.postedAt), compare(thread_id, id)),
+      )))
+      .orderBy(order(posted_at), order(thread_id))
+      .limit(1);
+    return row ?? null;
+  }
 
-  return {
-    newer: newerRows[0] ?? null,
-    older: olderRows[0] ?? null,
-  };
+  const [newer, older] = await Promise.all([neighbour(gt, asc), neighbour(lt, desc)]);
+  return { newer, older };
 }
 
 /** Bounded until Gallery sitemaps are sharded. */
@@ -570,12 +462,7 @@ export async function getGallerySitemapEntries(): Promise<
       updatedAt: galleryPosts.content_updated_at,
     })
     .from(galleryPosts)
-    .where(
-      and(
-        eq(galleryPosts.published, true),
-        isNull(galleryPosts.deleted_at),
-      ),
-    )
+    .where(visibleGalleryPost)
     .orderBy(
       desc(galleryPosts.content_updated_at),
       desc(galleryPosts.thread_id),
@@ -587,24 +474,10 @@ export async function getGallerySitemapEntries(): Promise<
   }));
 }
 
-const CATEGORY_MAP: Record<string, keyof typeof playerSeasonStats.$inferSelect> = {
-  play_time_seconds: "play_time_seconds",
-  total_distance_m: "total_distance_m",
-  total_blocks_mined: "total_blocks_mined",
-  mob_kills: "mob_kills",
-  deaths: "deaths",
-  total_items_crafted: "total_items_crafted",
-  fish_caught: "fish_caught",
-  animals_bred: "animals_bred",
-  jumps: "jumps",
-  damage_dealt: "damage_dealt",
-};
-
-function safeCategory(category: string): string {
-  const col = CATEGORY_MAP[category];
-  if (!col) throw new Error("Invalid category");
-  return col;
-}
+const categories = new Set<LeaderboardCategory>([
+  "play_time_seconds", "total_distance_m", "total_blocks_mined", "mob_kills", "deaths",
+  "total_items_crafted", "fish_caught", "animals_bred", "jumps", "damage_dealt",
+]);
 
 function safeParseTopItem(json: unknown): TopItem | null {
   if (!json || typeof json !== "string") return null;
@@ -689,7 +562,7 @@ export async function getPlayerStats(
     top_item_crafted: safeParseTopItem(row.top_item_crafted),
     top_item_used: safeParseTopItem(row.top_item_used),
     top_death_cause: safeParseTopItem(row.top_death_cause),
-  } as unknown as PlayerSeasonStats;
+  };
 }
 
 export async function getPlayerRank(
@@ -697,58 +570,78 @@ export async function getPlayerRank(
   season: string,
   category: LeaderboardCategory,
 ): Promise<number> {
-  const col = safeCategory(category);
-  const rows = await db.execute(
+  if (!categories.has(category)) throw new Error("Invalid category");
+  const col = sql.identifier(category);
+  const rows = await db.execute<{ rank: string | number }>(
     sql`SELECT COUNT(*) + 1 as rank FROM player_season_stats
-        WHERE season = ${season} AND ${sql.identifier(col)} > (
-          SELECT COALESCE(${sql.identifier(col)}, 0) FROM player_season_stats
+        WHERE season = ${season} AND ${col} > (
+          SELECT COALESCE(${col}, 0) FROM player_season_stats
           WHERE minecraft_uuid = ${uuid} AND season = ${season}
         )`,
   );
-  return Number((rows as unknown as Array<{ rank: number }>)[0]?.rank ?? 1);
+  return Number(rows[0]?.rank ?? 1);
 }
 
-export async function getServerAverages(
-  season: string,
-): Promise<Record<string, number>> {
-  const rows = await db.execute(
-    sql`SELECT
-          AVG(play_time_seconds) as avg_play_time,
-          AVG(total_distance_m) as avg_distance,
-          AVG(total_blocks_mined) as avg_blocks,
-          AVG(mob_kills) as avg_kills,
-          AVG(deaths) as avg_deaths,
-          COUNT(*) as player_count
-        FROM player_season_stats WHERE season = ${season}`,
-  );
-  const row = (rows as unknown as Array<Record<string, unknown>>)[0];
-  return {
-    avg_play_time: Number(row?.avg_play_time ?? 0),
-    avg_distance: Number(row?.avg_distance ?? 0),
-    avg_blocks: Number(row?.avg_blocks ?? 0),
-    avg_kills: Number(row?.avg_kills ?? 0),
-    avg_deaths: Number(row?.avg_deaths ?? 0),
-    player_count: Number(row?.player_count ?? 0),
-  };
+function average(category: LeaderboardCategory) {
+  return sql`COALESCE(AVG(${playerSeasonStats[category]}), 0)`.mapWith(Number);
 }
 
-export async function searchUsers(
-  query: string,
-  limit = 10,
-): Promise<
-  {
-    minecraft_uuid: string;
-    minecraft_username: string;
-    nickname: string | null;
-  }[]
-> {
+const seasonAverages = {
+  avg_play_time: average("play_time_seconds"),
+  avg_distance: average("total_distance_m"),
+  avg_blocks: average("total_blocks_mined"),
+  avg_kills: average("mob_kills"),
+  avg_deaths: average("deaths"),
+  player_count: count(),
+};
+
+export async function getServerAverages(season: string) {
+  const [row] = await db.select(seasonAverages).from(playerSeasonStats)
+    .where(eq(playerSeasonStats.season, season));
+  return row;
+}
+
+type WrappedStats = Pick<PlayerSeasonStats,
+  "season" | "minecraft_uuid" | "play_time_seconds" | "total_blocks_mined" |
+  "mob_kills" | "total_distance_m" | "deaths" | "total_items_crafted"
+>;
+
+/** All six ranks and averages in one season scan. Tied players share a rank. */
+export async function getWrappedComparison(stats: WrappedStats, database = db) {
+  // Compare the displayed snapshot to other players, even if the next stats scan just arrived.
+  function rank(key: keyof WrappedStats & LeaderboardCategory) {
+    return sql`COUNT(*) FILTER (
+      WHERE ${playerSeasonStats[key]} > ${stats[key]}
+        AND ${playerSeasonStats.minecraft_uuid} <> ${stats.minecraft_uuid}
+    ) + 1`.mapWith(Number);
+  }
+
+  const [comparison] = await database.select({
+    averages: seasonAverages,
+    ranks: {
+      play_time_seconds: rank("play_time_seconds"),
+      total_blocks_mined: rank("total_blocks_mined"),
+      mob_kills: rank("mob_kills"),
+      total_distance_m: rank("total_distance_m"),
+      deaths: rank("deaths"),
+      total_items_crafted: rank("total_items_crafted"),
+    },
+  }).from(playerSeasonStats).where(eq(playerSeasonStats.season, stats.season));
+  return comparison;
+}
+
+const searchFields = {
+  minecraft_uuid: players.minecraft_uuid,
+  minecraft_username: players.minecraft_username,
+  nickname: players.nickname,
+};
+
+type LinkedPlayer = { minecraft_uuid: string; minecraft_username: string };
+
+export async function searchUsers(query: string, limit = 10) {
   const pattern = `%${query.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
   const rows = await db
-    .select({
-      minecraft_uuid: players.minecraft_uuid,
-      minecraft_username: players.minecraft_username,
-      nickname: players.nickname,
-    })
+    .select(searchFields)
     .from(players)
     .where(
       or(
@@ -758,60 +651,30 @@ export async function searchUsers(
     )
     .orderBy(asc(players.minecraft_username))
     .limit(limit);
-  return rows.filter(
-    (
-      r,
-    ): r is {
-      minecraft_uuid: string;
-      minecraft_username: string;
-      nickname: string | null;
-    } =>
-      r.minecraft_uuid !== null && r.minecraft_username !== null,
+  return rows.filter((row): row is typeof row & LinkedPlayer =>
+    row.minecraft_uuid !== null && row.minecraft_username !== null,
   );
 }
 
-function normalisePlayerIdentifier(identifier: string): string {
-  return identifier.replace(
+function playerIdentifier(table: typeof players | typeof playerAlts, value: string) {
+  const id = value.replace(
     /^([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/i,
     "$1-$2-$3-$4-$5",
   );
+  return id.includes("-") || id.length === 32
+    ? eq(table.minecraft_uuid, id)
+    : sql`LOWER(${table.minecraft_username}) = LOWER(${id})`;
 }
 
-export async function getUserByIdentifier(
-  identifier: string,
-): Promise<{
-  minecraft_uuid: string;
-  minecraft_username: string;
-  discord_id: string;
-  nickname: string | null;
-  nickname_raw: string | null;
-} | null> {
-  identifier = normalisePlayerIdentifier(identifier);
-  const isUuid = identifier.includes("-") || identifier.length === 32;
-  const rows = await db
-    .select({
-      minecraft_uuid: players.minecraft_uuid,
-      minecraft_username: players.minecraft_username,
-      discord_id: players.discord_id,
-      nickname: players.nickname,
-      nickname_raw: players.nickname_raw,
-    })
-    .from(players)
-    .where(
-      isUuid
-        ? eq(players.minecraft_uuid, identifier)
-        : sql`LOWER(${players.minecraft_username}) = LOWER(${identifier})`,
-    );
-  if (rows.length === 0) return null;
-  const row = rows[0];
-  if (!row.minecraft_uuid || !row.minecraft_username) return null;
-  return {
-    minecraft_uuid: row.minecraft_uuid,
-    minecraft_username: row.minecraft_username,
-    discord_id: row.discord_id,
-    nickname: row.nickname,
-    nickname_raw: row.nickname_raw,
-  };
+export async function getUserByIdentifier(identifier: string) {
+  const [row] = await db.select({
+    ...searchFields,
+    discord_id: players.discord_id,
+    nickname_raw: players.nickname_raw,
+  }).from(players).where(playerIdentifier(players, identifier)).limit(1);
+  if (!row?.minecraft_uuid || !row.minecraft_username) return null;
+  const { minecraft_uuid, minecraft_username, discord_id, nickname, nickname_raw } = row;
+  return { minecraft_uuid, minecraft_username, discord_id, nickname, nickname_raw };
 }
 
 /**
@@ -820,33 +683,15 @@ export async function getUserByIdentifier(
  * discord_id; the stats page uses this to redirect /stats/<alt> to the
  * owner's profile.
  */
-export async function getAltOwner(
-  identifier: string,
-): Promise<{
-  owner_uuid: string;
-  owner_username: string;
-} | null> {
-  identifier = normalisePlayerIdentifier(identifier);
-  const isUuid = identifier.includes("-") || identifier.length === 32;
-  const rows = await db
-    .select({
-      owner_uuid: players.minecraft_uuid,
-      owner_username: players.minecraft_username,
-    })
+export async function getAltOwner(identifier: string) {
+  const [row] = await db
+    .select({ owner_uuid: players.minecraft_uuid, owner_username: players.minecraft_username })
     .from(playerAlts)
     .innerJoin(players, eq(players.discord_id, playerAlts.discord_id))
-    .where(
-      isUuid
-        ? eq(playerAlts.minecraft_uuid, identifier)
-        : sql`LOWER(${playerAlts.minecraft_username}) = LOWER(${identifier})`,
-    )
+    .where(playerIdentifier(playerAlts, identifier))
     .limit(1);
-  const row = rows[0];
   if (!row?.owner_uuid || !row.owner_username) return null;
-  return {
-    owner_uuid: row.owner_uuid,
-    owner_username: row.owner_username,
-  };
+  return { owner_uuid: row.owner_uuid, owner_username: row.owner_username };
 }
 
 export async function getJoinedSeason(
@@ -864,8 +709,28 @@ export async function getJoinedSeason(
     )
     .orderBy(asc(applications.applied_at))
     .limit(1);
-  if (rows.length === 0) return null;
-  return rows[0].season;
+  return rows[0]?.season ?? null;
+}
+
+function toApplication(row: typeof applications.$inferSelect): Application {
+  return {
+    discord_id: row.discord_id,
+    discord_username: row.discord_username,
+    minecraft_username: row.minecraft_username,
+    minecraft_uuid: row.minecraft_uuid ?? "",
+    age: row.age,
+    age_met: row.age_met,
+    policy_agreed: row.policy_agreed,
+    status: row.status as Application["status"],
+    join_reason: row.join_reason ?? "",
+    about_you: row.about_you ?? "",
+    referral_source: row.referral_source ?? "",
+    denial_reason: row.denial_reason,
+    season: row.season ?? "",
+    applied_at: row.applied_at,
+    resolved_at: row.resolved_at,
+    resolved_by_discord_id: row.resolved_by_discord_id,
+  };
 }
 
 export async function getUserApplications(
@@ -876,28 +741,11 @@ export async function getUserApplications(
     .from(applications)
     .where(eq(applications.discord_id, discordId))
     .orderBy(desc(applications.applied_at));
-  return rows.map((row) => ({
-    discord_id: row.discord_id,
-    discord_username: row.discord_username,
-    minecraft_username: row.minecraft_username,
-    minecraft_uuid: row.minecraft_uuid ?? "",
-    age: row.age,
-    age_met: row.age_met,
-    policy_agreed: row.policy_agreed,
-    status: row.status as "pending" | "accepted" | "denied",
-    join_reason: row.join_reason ?? "",
-    about_you: row.about_you ?? "",
-    referral_source: row.referral_source ?? "",
-    denial_reason: row.denial_reason ?? null,
-    season: row.season ?? "",
-    applied_at: row.applied_at,
-    resolved_at: row.resolved_at ?? null,
-    resolved_by_discord_id: row.resolved_by_discord_id ?? null,
-  }));
+  return rows.map(toApplication);
 }
 
 export async function getAdminUsers(): Promise<AdminUser[]> {
-  const rows = await db.execute(
+  const rows = await db.execute<AdminUser>(
     sql`SELECT u.discord_id, u.discord_username, u.minecraft_username, u.minecraft_uuid,
             u.role, u.last_login_at, u.created_at,
             (SELECT a.season FROM applications a
@@ -905,15 +753,9 @@ export async function getAdminUsers(): Promise<AdminUser[]> {
              ORDER BY a.applied_at ASC LIMIT 1) as joined_season
      FROM players u ORDER BY u.last_login_at DESC NULLS LAST`,
   );
-  return (rows as unknown as Array<Record<string, unknown>>).map((row) => ({
-    discord_id: row.discord_id as string,
-    discord_username: row.discord_username as string,
-    minecraft_username: (row.minecraft_username as string | null) ?? null,
-    minecraft_uuid: (row.minecraft_uuid as string | null) ?? null,
+  return rows.map((row) => ({
+    ...row,
     role: row.role === "unverified" ? "unverified" : "verified",
-    last_login_at: (row.last_login_at as number | null) ?? null,
-    created_at: row.created_at as number,
-    joined_season: (row.joined_season as string | null) ?? null,
   }));
 }
 
@@ -956,10 +798,8 @@ export async function getOverviewStats(): Promise<{
   recentApplications: Application[];
 }> {
   const [playerRows, statusRows, currentSeason, recentApps] = await Promise.all([
-    db.select({ count: sql<number>`COUNT(*)` }).from(players),
-    db.execute(
-      sql`SELECT status, COUNT(*)::int as count FROM applications GROUP BY status`,
-    ),
+    db.select({ count: count() }).from(players),
+    db.select({ status: applications.status, count: count() }).from(applications).groupBy(applications.status),
     getCurrentSeason(),
     db
       .select()
@@ -968,33 +808,13 @@ export async function getOverviewStats(): Promise<{
       .limit(10),
   ]);
 
-  const applicationsByStatus: Record<string, number> = {};
-  for (const row of statusRows as unknown as Array<{ status: string; count: number }>) {
-    applicationsByStatus[row.status] = row.count;
-  }
+  const applicationsByStatus = Object.fromEntries(statusRows.map(({ status, count }) => [status, count]));
 
   return {
     playerCount: Number(playerRows[0]?.count ?? 0),
     applicationsByStatus,
     currentSeason,
-    recentApplications: recentApps.map((row) => ({
-      discord_id: row.discord_id,
-      discord_username: row.discord_username,
-      minecraft_username: row.minecraft_username,
-      minecraft_uuid: row.minecraft_uuid ?? "",
-      age: row.age,
-      age_met: row.age_met,
-      policy_agreed: row.policy_agreed,
-      status: row.status as "pending" | "accepted" | "denied",
-      join_reason: row.join_reason ?? "",
-      about_you: row.about_you ?? "",
-      referral_source: row.referral_source ?? "",
-      denial_reason: row.denial_reason ?? null,
-      season: row.season ?? "",
-      applied_at: row.applied_at,
-      resolved_at: row.resolved_at ?? null,
-      resolved_by_discord_id: row.resolved_by_discord_id ?? null,
-    })),
+    recentApplications: recentApps.map(toApplication),
   };
 }
 
@@ -1008,35 +828,15 @@ export async function getAllApplications(filters?: {
   if (filters?.status) conditions.push(eq(applications.status, filters.status));
   if (filters?.season) conditions.push(eq(applications.season, filters.season));
 
-  const query = db
+  const rows = await db
     .select()
     .from(applications)
+    .where(and(...conditions))
     .orderBy(desc(applications.applied_at))
     .limit(filters?.limit ?? 50)
     .offset(filters?.offset ?? 0);
 
-  const rows = conditions.length > 0
-    ? await query.where(and(...conditions))
-    : await query;
-
-  return rows.map((row) => ({
-    discord_id: row.discord_id,
-    discord_username: row.discord_username,
-    minecraft_username: row.minecraft_username,
-    minecraft_uuid: row.minecraft_uuid ?? "",
-    age: row.age,
-    age_met: row.age_met,
-    policy_agreed: row.policy_agreed,
-    status: row.status as "pending" | "accepted" | "denied",
-    join_reason: row.join_reason ?? "",
-    about_you: row.about_you ?? "",
-    referral_source: row.referral_source ?? "",
-    denial_reason: row.denial_reason ?? null,
-    season: row.season ?? "",
-    applied_at: row.applied_at,
-    resolved_at: row.resolved_at ?? null,
-    resolved_by_discord_id: row.resolved_by_discord_id ?? null,
-  }));
+  return rows.map(toApplication);
 }
 
 export async function setPlayerRole(
@@ -1051,61 +851,28 @@ export async function setPlayerRole(
 
 // ── Award definition queries ────────────────────────────────────
 
-export interface AwardDefinition {
-  id: string;
-  title: string;
-  description: string;
-  unit: string;
-  bucket: string;
-  icon: string;
-  enabled: boolean;
-  sort_order: number;
+function enabledAwards(id?: string) {
+  return db.select({
+    id: awards.id,
+    title: awards.title,
+    description: awards.description,
+    unit: awards.unit,
+    bucket: awards.bucket,
+    icon: awards.icon,
+    enabled: awards.enabled,
+    sort_order: awards.sort_order,
+  }).from(awards).where(and(eq(awards.enabled, true), id === undefined ? undefined : eq(awards.id, id)));
 }
 
-/**
- * All enabled awards, ordered for stable UI display. Small table
- * (~200 rows) so no pagination needed.
- */
+export type AwardDefinition = Awaited<ReturnType<typeof enabledAwards>>[number];
+
 export async function getAwardDefinitions(): Promise<AwardDefinition[]> {
-  const rows = await db
-    .select({
-      id: awards.id,
-      title: awards.title,
-      description: awards.description,
-      unit: awards.unit,
-      bucket: awards.bucket,
-      icon: awards.icon,
-      enabled: awards.enabled,
-      sort_order: awards.sort_order,
-    })
-    .from(awards)
-    .where(eq(awards.enabled, true))
-    .orderBy(asc(awards.bucket), asc(awards.sort_order), asc(awards.title));
-  return rows;
+  return enabledAwards().orderBy(asc(awards.bucket), asc(awards.sort_order), asc(awards.title));
 }
 
-/**
- * Single award lookup. Returns null if the award doesn't exist or is
- * disabled — used by /awards/[key] and the API route to 404 cleanly.
- */
-export async function getAwardDefinition(
-  id: string,
-): Promise<AwardDefinition | null> {
-  const rows = await db
-    .select({
-      id: awards.id,
-      title: awards.title,
-      description: awards.description,
-      unit: awards.unit,
-      bucket: awards.bucket,
-      icon: awards.icon,
-      enabled: awards.enabled,
-      sort_order: awards.sort_order,
-    })
-    .from(awards)
-    .where(and(eq(awards.id, id), eq(awards.enabled, true)))
-    .limit(1);
-  return rows[0] ?? null;
+export async function getAwardDefinition(id: string): Promise<AwardDefinition | null> {
+  const [award] = await enabledAwards(id).limit(1);
+  return award ?? null;
 }
 
 // ── Award score queries ─────────────────────────────────────────
@@ -1190,7 +957,7 @@ export async function getAwardLeaderboard(
 export async function getAwardsSummary(
   season: string,
 ): Promise<AwardSummaryEntry[]> {
-  const rows = await db.execute(
+  const rows = await db.execute<{ award_id: string; best_uuid: string | null; best_username: string | null; best_score: number | string }>(
     sql`
       SELECT DISTINCT ON (p.award_id)
         p.award_id,
@@ -1212,19 +979,31 @@ export async function getAwardsSummary(
       ORDER BY p.award_id, p.score DESC
     `,
   );
-  return (
-    rows as unknown as Array<{
-      award_id: string;
-      best_uuid: string | null;
-      best_username: string | null;
-      best_score: number | string;
-    }>
-  ).map((row) => ({
-    award_id: row.award_id,
-    best_uuid: row.best_uuid,
-    best_username: row.best_username,
-    best_score: Number(row.best_score ?? 0),
-  }));
+  return rows.map((row) => ({ ...row, best_score: Number(row.best_score ?? 0) }));
+}
+
+function crownScores(season: string) {
+  return sql`
+    SELECT
+      minecraft_uuid,
+      COUNT(*) FILTER (WHERE medal = 1)::int AS gold,
+      COUNT(*) FILTER (WHERE medal = 2)::int AS silver,
+      COUNT(*) FILTER (WHERE medal = 3)::int AS bronze,
+      (COUNT(*) FILTER (WHERE medal = 1) * 5
+       + COUNT(*) FILTER (WHERE medal = 2) * 3
+       + COUNT(*) FILTER (WHERE medal = 3))::int AS crown_score
+    FROM player_award_scores
+    WHERE season = ${season}
+      AND EXISTS (
+        SELECT 1 FROM players eligible_player
+        WHERE eligible_player.minecraft_uuid = player_award_scores.minecraft_uuid
+          AND eligible_player.is_discord_member = true
+          AND eligible_player.awards_excluded = false
+          AND eligible_player.last_mc_login_at >=
+            EXTRACT(EPOCH FROM NOW())::INTEGER - 2592000
+      )
+    GROUP BY minecraft_uuid
+  `;
 }
 
 /**
@@ -1239,7 +1018,7 @@ export async function getCrownLeaderboard(
   season: string,
   limit = 100,
 ): Promise<CrownLeaderboardEntry[]> {
-  const rows = await db.execute(
+  const rows = await db.execute<Omit<CrownLeaderboardEntry, "rank">>(
     sql`
       SELECT
         c.minecraft_uuid,
@@ -1249,25 +1028,7 @@ export async function getCrownLeaderboard(
         c.bronze,
         c.crown_score
       FROM (
-        SELECT
-          minecraft_uuid,
-          COUNT(*) FILTER (WHERE medal = 1)::int AS gold,
-          COUNT(*) FILTER (WHERE medal = 2)::int AS silver,
-          COUNT(*) FILTER (WHERE medal = 3)::int AS bronze,
-          (COUNT(*) FILTER (WHERE medal = 1) * 5
-           + COUNT(*) FILTER (WHERE medal = 2) * 3
-           + COUNT(*) FILTER (WHERE medal = 3))::int AS crown_score
-        FROM player_award_scores
-        WHERE season = ${season}
-          AND EXISTS (
-            SELECT 1 FROM players eligible_player
-            WHERE eligible_player.minecraft_uuid = player_award_scores.minecraft_uuid
-              AND eligible_player.is_discord_member = true
-              AND eligible_player.awards_excluded = false
-              AND eligible_player.last_mc_login_at >=
-                EXTRACT(EPOCH FROM NOW())::INTEGER - 2592000
-          )
-        GROUP BY minecraft_uuid
+        ${crownScores(season)}
       ) c
       LEFT JOIN players u ON u.minecraft_uuid = c.minecraft_uuid
       WHERE c.crown_score > 0
@@ -1275,24 +1036,7 @@ export async function getCrownLeaderboard(
       LIMIT ${limit}
     `,
   );
-  return (
-    rows as unknown as Array<{
-      minecraft_uuid: string;
-      minecraft_username: string | null;
-      gold: number;
-      silver: number;
-      bronze: number;
-      crown_score: number;
-    }>
-  ).map((row, i) => ({
-    rank: i + 1,
-    minecraft_uuid: row.minecraft_uuid,
-    minecraft_username: row.minecraft_username,
-    gold: row.gold,
-    silver: row.silver,
-    bronze: row.bronze,
-    crown_score: row.crown_score,
-  }));
+  return rows.map((row, i) => ({ rank: i + 1, ...row }));
 }
 
 /**
@@ -1303,7 +1047,7 @@ export async function getPlayerAwardHoldings(
   uuid: string,
   season: string,
 ): Promise<PlayerAwardHolding[]> {
-  const rows = await db.execute(
+  const rows = await db.execute<{ award_id: string; score: number | string; medal: number; rank: number | string }>(
     sql`
       SELECT award_id, score, medal, rank FROM (
         SELECT
@@ -1328,19 +1072,7 @@ export async function getPlayerAwardHoldings(
       ORDER BY medal ASC, score DESC
     `,
   );
-  return (
-    rows as unknown as Array<{
-      award_id: string;
-      score: number | string;
-      medal: number;
-      rank: number | string;
-    }>
-  ).map((row) => ({
-    award_id: row.award_id,
-    score: Number(row.score),
-    medal: row.medal,
-    rank: Number(row.rank),
-  }));
+  return rows.map((row) => ({ ...row, score: Number(row.score), rank: Number(row.rank) }));
 }
 
 /**
@@ -1354,28 +1086,10 @@ export async function getPlayerCrownScore(
   uuid: string,
   season: string,
 ): Promise<CrownLeaderboardEntry | null> {
-  const rows = await db.execute(
+  const [first] = await db.execute<Omit<CrownLeaderboardEntry, "rank"> & { rank: number | string }>(
     sql`
       WITH crown AS (
-        SELECT
-          minecraft_uuid,
-          COUNT(*) FILTER (WHERE medal = 1)::int AS gold,
-          COUNT(*) FILTER (WHERE medal = 2)::int AS silver,
-          COUNT(*) FILTER (WHERE medal = 3)::int AS bronze,
-          (COUNT(*) FILTER (WHERE medal = 1) * 5
-           + COUNT(*) FILTER (WHERE medal = 2) * 3
-           + COUNT(*) FILTER (WHERE medal = 3))::int AS crown_score
-        FROM player_award_scores
-        WHERE season = ${season}
-          AND EXISTS (
-            SELECT 1 FROM players eligible_player
-            WHERE eligible_player.minecraft_uuid = player_award_scores.minecraft_uuid
-              AND eligible_player.is_discord_member = true
-              AND eligible_player.awards_excluded = false
-              AND eligible_player.last_mc_login_at >=
-                EXTRACT(EPOCH FROM NOW())::INTEGER - 2592000
-          )
-        GROUP BY minecraft_uuid
+        ${crownScores(season)}
       ),
       ranked AS (
         SELECT
@@ -1393,27 +1107,7 @@ export async function getPlayerCrownScore(
       LIMIT 1
     `,
   );
-  const first = (
-    rows as unknown as Array<{
-      minecraft_uuid: string;
-      minecraft_username: string | null;
-      gold: number;
-      silver: number;
-      bronze: number;
-      crown_score: number;
-      rank: number | string;
-    }>
-  )[0];
-  if (!first) return null;
-  return {
-    rank: Number(first.rank),
-    minecraft_uuid: first.minecraft_uuid,
-    minecraft_username: first.minecraft_username,
-    gold: first.gold,
-    silver: first.silver,
-    bronze: first.bronze,
-    crown_score: first.crown_score,
-  };
+  return first ? { ...first, rank: Number(first.rank) } : null;
 }
 
 /**
@@ -1424,7 +1118,7 @@ export async function getPlayerAwardScores(
   uuid: string,
   season: string,
 ): Promise<Record<string, { rank: number; value: number }>> {
-  const rows = await db.execute(
+  const rows = await db.execute<{ award_id: string; score: number | string; rank: number | string }>(
     sql`
       SELECT award_id, score, rank FROM (
         SELECT
@@ -1448,11 +1142,7 @@ export async function getPlayerAwardScores(
     `,
   );
   const out: Record<string, { rank: number; value: number }> = {};
-  for (const row of rows as unknown as Array<{
-    award_id: string;
-    score: number | string;
-    rank: number | string;
-  }>) {
+  for (const row of rows) {
     out[row.award_id] = { rank: Number(row.rank), value: Number(row.score) };
   }
   return out;
@@ -1461,7 +1151,7 @@ export async function getPlayerAwardScores(
 // ── Settings page queries ─────────────────────────────────────
 
 export async function getPlayerJoinInfo(discordId: string): Promise<{ created_at: number; join_rank: number } | null> {
-  const rows = await db.execute(sql`
+  const rows = await db.execute<{ created_at: number; join_rank: number }>(sql`
     SELECT created_at, (
       SELECT COUNT(*) + 1 FROM players p2 WHERE p2.created_at < players.created_at
     )::integer AS join_rank
@@ -1469,9 +1159,7 @@ export async function getPlayerJoinInfo(discordId: string): Promise<{ created_at
     WHERE discord_id = ${discordId}
     LIMIT 1
   `);
-  const row = (rows as any)[0];
-  if (!row) return null;
-  return { created_at: row.created_at, join_rank: row.join_rank };
+  return rows[0] ?? null;
 }
 
 export async function isUuidPrimaryAccount(minecraftUuid: string): Promise<boolean> {
@@ -1508,8 +1196,9 @@ export async function removeStreamChannelForUser(
   platform: string,
   channelId: string,
   discordUserId: string,
+  database = db,
 ): Promise<boolean> {
-  const result = await db
+  const result = await database
     .delete(streamChannels)
     .where(
       and(
@@ -1518,7 +1207,7 @@ export async function removeStreamChannelForUser(
         eq(streamChannels.discord_user_id, discordUserId),
       ),
     );
-  return (result as any).rowCount > 0;
+  return result.count > 0;
 }
 
 export async function getStreamChannelsForUser(

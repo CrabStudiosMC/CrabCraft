@@ -3,7 +3,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { Renderer, type FontLoader } from "@takumi-rs/core";
 import { container, image, text } from "@takumi-rs/helpers";
-import { getSvgPath } from "figma-squircle";
+import { squircle } from "./cardMask.js";
 import type { BingoCardRecord } from "@crabcraft/db/queries/bingo";
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -30,25 +30,10 @@ const fonts: FontLoader[] = [
   { name: PIXEL, data: fs.readFileSync(path.join(ASSETS, "Minecraft.otf")) },
   { name: SANS, data: fs.readFileSync(path.join(ASSETS, "Unbounded.ttf")) },
 ];
-const CompatibleRenderer = Renderer as unknown as {
-  new(options?: { loadDefaultFonts?: boolean; fonts?: FontLoader[] }): Renderer;
-};
-const renderer = new CompatibleRenderer({
-  loadDefaultFonts: true,
-  fonts,
-});
-
-function squircle(width: number, height: number, radius: number) {
-  const d = getSvgPath({ width, height, cornerRadius: radius, cornerSmoothing: 1 });
-  const svg = Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><path d="${d}" fill="#fff"/></svg>`,
-  ).toString("base64");
-  return {
-    maskImage: `url("data:image/svg+xml;base64,${svg}")`,
-    maskSize: `${width}px ${height}px`,
-    maskRepeat: "no-repeat",
-  } as any;
-}
+const renderer = new Renderer();
+const cellMask = squircle(CELL_WIDTH, CELL_HEIGHT, 30);
+const headerMask = squircle(GRID_WIDTH, 170, 36);
+const footerMask = squircle(GRID_WIDTH, 56, 26);
 
 function wrapTask(task: string, maximumLineLength = 21): string[] {
   const lines: string[] = [];
@@ -68,7 +53,7 @@ function taskCell(label: string, complete: boolean) {
   const fontSize = lines.length <= 3 ? 17 : lines.length === 4 ? 15.5 : 14;
   return container({
     style: {
-      ...squircle(CELL_WIDTH, CELL_HEIGHT, 30),
+      ...cellMask,
       width: CELL_WIDTH,
       height: CELL_HEIGHT,
       display: "flex",
@@ -81,7 +66,7 @@ function taskCell(label: string, complete: boolean) {
         : `linear-gradient(145deg, #292019, ${PAPER_2})`,
       borderWidth: complete ? 3 : 1,
       borderColor: complete ? COMPLETE : LINE,
-    } as any,
+    },
     children: [text(lines.join("\n"), {
       width: CELL_WIDTH - 30,
       fontFamily: SANS,
@@ -126,18 +111,18 @@ export async function generateBingoCardImage(
 
   const header = container({
     style: {
-      ...squircle(GRID_WIDTH, 170, 36),
+      ...headerMask,
       position: "relative",
       width: GRID_WIDTH,
       height: 170,
       backgroundImage: `linear-gradient(135deg, ${ORANGE_FROM}, ${ORANGE_TO})`,
-    } as any,
+    },
     children: [
       container({
         style: {
           position: "absolute", left: 48, top: 0, height: 170,
           display: "flex", flexDirection: "column", justifyContent: "center", gap: 7,
-        } as any,
+        },
         children: [
           text(playerName ? `${playerName.toUpperCase()}'S CARD` : "WEEKLY CARD", {
             fontFamily: SANS, fontSize: 13, fontWeight: 700,
@@ -153,7 +138,7 @@ export async function generateBingoCardImage(
           position: "absolute", right: 34, top: 0, height: 170,
           display: "flex", flexDirection: "column", alignItems: "flex-end",
           justifyContent: "center", gap: 1,
-        } as any,
+        },
         children: [
           text(playerName ? `${completedCount} / 16` : "16", {
             fontFamily: PIXEL, fontSize: 45, color: "#ffffff",
@@ -177,16 +162,16 @@ export async function generateBingoCardImage(
 
   const footer = container({
     style: {
-      ...squircle(GRID_WIDTH, 56, 26),
+      ...footerMask,
       position: "relative", width: GRID_WIDTH, height: 56,
       marginTop: 14, backgroundColor: PAPER_2,
-    } as any,
+    },
     children: [
       container({
         style: {
           position: "absolute", left: 18, top: 0, height: 56,
           display: "flex", flexDirection: "row", alignItems: "center", gap: 8,
-        } as any,
+        },
         children: [
           image({ src: logoUri, width: 32, height: 32 }),
           text("CRABCRAFT BINGO", {
@@ -199,11 +184,11 @@ export async function generateBingoCardImage(
         position: "absolute", left: 0, top: 19, width: GRID_WIDTH,
         fontFamily: SANS, fontSize: 13, fontWeight: 600,
         letterSpacing: 0.5, textAlign: "center", color: FOREGROUND,
-      } as any),
+      }),
       text("/bingo", {
         position: "absolute", right: 18, top: 18,
         fontFamily: PIXEL, fontSize: 18, color: ORANGE_TO,
-      } as any),
+      }),
     ],
   });
 
@@ -215,11 +200,5 @@ export async function generateBingoCardImage(
     },
     children: [header, grid, footer],
   });
-  const options: NonNullable<Parameters<Renderer["render"]>[1]>
-    & { fonts: FontLoader[] } = {
-      format: "png",
-      devicePixelRatio: 2,
-      fonts,
-    };
-  return Buffer.from(await renderer.render(root, options));
+  return renderer.render(root, { format: "png", devicePixelRatio: 2, fonts });
 }

@@ -65,7 +65,10 @@ export default function CopyIPCard({
         const data = await res.json();
         setCount(data.count);
         setPlayers(data.players);
-      } catch {}
+      } catch {
+        // Keep the last successful player list until the next poll.
+        return;
+      }
     };
 
     const id = setInterval(poll, 30_000);

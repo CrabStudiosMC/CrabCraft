@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { getUserApplications } from "@/lib/queries";
 import type { Application } from "@/lib/types";
+import ApplicationStatus from "@/components/ApplicationStatus";
 import { formatUnixDate as formatDate } from "@/lib/formatUnixDate";
 import PixelIcon from "@/components/PixelIcon";
 import Squircle from "@/components/Squircle";
@@ -11,23 +12,6 @@ import Squircle from "@/components/Squircle";
 export const metadata: Metadata = {
   title: "Your Applications",
   description: "View your CrabCraft applications.",
-};
-
-const statusStyles: Record<
-  string,
-  { bg: string; text: string; label: string }
-> = {
-  accepted: {
-    bg: "bg-green-500/20",
-    text: "text-green-400",
-    label: "Accepted",
-  },
-  pending: {
-    bg: "bg-yellow-500/20",
-    text: "text-yellow-400",
-    label: "Pending",
-  },
-  denied: { bg: "bg-red-500/20", text: "text-red-400", label: "Denied" },
 };
 
 export default async function ApplicationsPage() {
@@ -94,8 +78,6 @@ export default async function ApplicationsPage() {
             {applications
               .filter((app) => app.join_reason)
               .map((app, i) => {
-                const style =
-                  statusStyles[app.status] || statusStyles.pending;
                 return (
                   <Squircle
                     cornerRadius={32}
@@ -103,11 +85,7 @@ export default async function ApplicationsPage() {
                     className="bg-paper-2/60 backdrop-blur-sm p-6 animate-in"
                   >
                     <div className="flex flex-wrap items-center gap-3 mb-4">
-                      <span
-                        className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold ${style.bg} ${style.text}`}
-                      >
-                        {style.label}
-                      </span>
+                      <ApplicationStatus status={app.status} />
                       {app.season && (
                         <span className="text-sm text-gray-500 dark:text-gray-400">
                           Season {app.season}

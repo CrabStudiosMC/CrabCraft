@@ -2,14 +2,8 @@
 
 import type { Application, Season } from "@crabcraft/shared/types";
 import Link from "next/link";
+import ApplicationStatus from "@/components/ApplicationStatus";
 import { formatUnixDate as formatDate } from "@/lib/formatUnixDate";
-
-const STATUS_COLORS: Record<string, string> = {
-  accepted: "bg-green-500/20 text-green-400",
-  pending: "bg-yellow-500/20 text-yellow-400",
-  denied: "bg-red-500/20 text-red-400",
-  cancelled: "bg-zinc-500/20 text-zinc-400",
-};
 
 export default function ApplicationsTab({
   applications,
@@ -31,6 +25,7 @@ export default function ApplicationsTab({
           <FilterLink label="Pending" tab="applications" status="pending" active={currentStatus === "pending"} />
           <FilterLink label="Accepted" tab="applications" status="accepted" active={currentStatus === "accepted"} />
           <FilterLink label="Denied" tab="applications" status="denied" active={currentStatus === "denied"} />
+          <FilterLink label="Cancelled" tab="applications" status="cancelled" active={currentStatus === "cancelled"} />
           {seasons.length > 0 && (
             <select
               defaultValue={currentSeason ?? ""}
@@ -75,11 +70,7 @@ export default function ApplicationsTab({
                 <td className="px-3 py-2.5 font-medium sm:px-4">{app.minecraft_username}</td>
                 <td className="hidden px-4 py-2.5 opacity-60 sm:table-cell">{app.discord_username}</td>
                 <td className="px-3 py-2.5 sm:px-4">
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-xs font-medium capitalize ${STATUS_COLORS[app.status] ?? ""}`}
-                  >
-                    {app.status}
-                  </span>
+                  <ApplicationStatus status={app.status} compact />
                 </td>
                 <td className="hidden px-4 py-2.5 opacity-60 md:table-cell">{app.season || "—"}</td>
                 <td className="hidden max-w-xs truncate px-4 py-2.5 opacity-60 md:table-cell" title={app.join_reason}>

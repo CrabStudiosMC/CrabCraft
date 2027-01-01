@@ -1,5 +1,7 @@
 package crabcraft.net.crabUtilities.bingo;
 
+import static crabcraft.net.crabUtilities.bingo.BingoDetector.isFresh;
+
 import io.papermc.paper.event.entity.ShulkerDuplicateEvent;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -11,7 +13,6 @@ import java.util.function.BiPredicate;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.Raid;
-import org.bukkit.block.Block;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Entity;
@@ -33,31 +34,23 @@ import org.bukkit.event.entity.StriderTemperatureChangeEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** Event-driven detectors for the projectile, raid and ridden-mob tasks in Bingo #3. */
-public final class BingoCardThreeCombatListener implements BingoDetector {
-    private static final int MAX_TRANSIENT_ENTRIES = 4_096;
+public final class BingoCardThreeCombatListener extends BingoDetector.Timed {
     private static final int SHULKER_DUPLICATION_CORRELATION_TICKS = 1;
     // A vanilla bell begins resonating shortly after it is rung and applies the
     // reveal roughly 45 ticks later. Leave a little margin for tick timing.
     private static final int BELL_RESONANCE_CORRELATION_TICKS = 60;
     private static final int PROJECTILE_RETENTION_TICKS = 20 * 60 * 5;
 
-    private final JavaPlugin plugin;
-    private final BiPredicate<Player, BingoTask> tracking;
-    private final BiConsumer<Player, BingoTask> completion;
     private final Map<UUID, ShulkerHit> shulkerHits = new HashMap<>();
     private final Map<BlockKey, TimedAttempt> bellRings = new HashMap<>();
     private final Map<UUID, PiercingShot> piercingShots = new HashMap<>();
-    private final Map<UUID, Long> playerGenerations = new HashMap<>();
-    private long detectorGeneration;
     private int lastPruneTick = Integer.MIN_VALUE;
 
     public BingoCardThreeCombatListener(
             JavaPlugin plugin,
             BiPredicate<Player, BingoTask> tracking,
             BiConsumer<Player, BingoTask> completion) {
-        this.plugin = plugin;
-        this.tracking = tracking;
-        this.completion = completion;
+        super(plugin, tracking, completion);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -228,7 +221,7 @@ public final class BingoCardThreeCombatListener implements BingoDetector {
 
     @Override
     public void resetPlayer(UUID playerId) {
-        playerGenerations.merge(playerId, 1L, Long::sum);
+        super.resetPlayer(playerId);
         shulkerHits.values().removeIf(hit -> hit.playerId().equals(playerId));
         bellRings.values().removeIf(attempt -> attempt.playerId().equals(playerId));
         piercingShots.values().removeIf(shot -> shot.playerId().equals(playerId));
@@ -236,8 +229,7 @@ public final class BingoCardThreeCombatListener implements BingoDetector {
 
     @Override
     public void clear() {
-        detectorGeneration++;
-        playerGenerations.clear();
+        super.clear();
         lastPruneTick = Integer.MIN_VALUE;
         shulkerHits.clear();
         bellRings.clear();
@@ -258,35 +250,6 @@ public final class BingoCardThreeCombatListener implements BingoDetector {
                 tick - entry.getValue().tick() > PROJECTILE_RETENTION_TICKS
                         || Bukkit.getEntity(entry.getKey()) == null);
     }
-
-    private AttemptToken attemptToken(UUID playerId) {
-        return new AttemptToken(detectorGeneration, playerGenerations.getOrDefault(playerId, 0L));
-    }
-
-    private boolean isCurrent(UUID playerId, AttemptToken token) {
-        return token.detectorGeneration() == detectorGeneration
-                && token.playerGeneration() == playerGenerations.getOrDefault(playerId, 0L);
-    }
-
-    private static boolean isFresh(int earlier, int current, int maximumAge) {
-        int age = current - earlier;
-        return age >= 0 && age <= maximumAge;
-    }
-
-    private static <K, V> void putBounded(Map<K, V> map, K key, V value) {
-        if (!map.containsKey(key) && map.size() >= MAX_TRANSIENT_ENTRIES) {
-            map.remove(map.keySet().iterator().next());
-        }
-        map.put(key, value);
-    }
-
-    private record BlockKey(UUID worldId, int x, int y, int z) {
-        static BlockKey from(Block block) {
-            return new BlockKey(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
-        }
-    }
-
-    private record AttemptToken(long detectorGeneration, long playerGeneration) {}
 
     private record TimedAttempt(UUID playerId, int tick, AttemptToken token) {}
 

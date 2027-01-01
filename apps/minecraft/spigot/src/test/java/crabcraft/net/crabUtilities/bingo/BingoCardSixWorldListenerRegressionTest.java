@@ -13,17 +13,25 @@ public final class BingoCardSixWorldListenerRegressionTest {
         enumeratesExactlyTheVanillaConduitFrame();
         requiresThePlayersFinalFrameForMaximumConduitPower();
         recognizesOnlyFishBuckets();
-        invalidatesDelayedAttemptsAcrossResets();
         keepsNamedGhastAttributionOnlyForTheCurrentCardAndPlayerRun();
         defersGhastConfirmationAcrossTheStartupCardGap();
     }
 
     private static void enumeratesExactlyTheVanillaConduitFrame() {
+        var frame = BingoCardSixWorldListener.CONDUIT_FRAME;
+        check(frame.size() == 42, "Each frame search must visit exactly 42 positions");
         int offsets = 0;
         for (int x = -3; x <= 3; x++) {
             for (int y = -3; y <= 3; y++) {
                 for (int z = -3; z <= 3; z++) {
-                    if (BingoCardSixWorldListener.isConduitFrameOffset(x, y, z)) offsets++;
+                    boolean expected = (x == 0 && onRing(y, z))
+                            || (y == 0 && onRing(x, z))
+                            || (z == 0 && onRing(x, y));
+                    var offset = new BingoCardSixWorldListener.FrameOffset(x, y, z);
+                    check(frame.contains(offset) == expected, "Wrong frame membership at " + offset);
+                    check(BingoCardSixWorldListener.isConduitFrameOffset(x, y, z) == expected,
+                            "Wrong conduit search predicate at " + offset);
+                    if (expected) offsets++;
                 }
             }
         }
@@ -36,6 +44,10 @@ public final class BingoCardSixWorldListenerRegressionTest {
                 "A cube corner is not part of the Conduit frame");
         check(!BingoCardSixWorldListener.isConduitFrameOffset(1, 0, 1),
                 "The central three-by-three volume is not part of the frame");
+    }
+
+    private static boolean onRing(int a, int b) {
+        return Math.abs(a) == 2 && Math.abs(b) <= 2 || Math.abs(b) == 2 && Math.abs(a) <= 2;
     }
 
     private static void requiresExactlyFourByFourPaintingDimensions() {
@@ -99,18 +111,6 @@ public final class BingoCardSixWorldListenerRegressionTest {
         check(
                 !BingoCardSixWorldListener.isFishBucket(Material.WATER_BUCKET),
                 "A plain Water Bucket must not satisfy the fish task");
-    }
-
-    private static void invalidatesDelayedAttemptsAcrossResets() {
-        check(
-                BingoCardSixWorldListener.attemptIsCurrent(6, 4, 6, 4),
-                "An unchanged detector and player generation must remain current");
-        check(
-                !BingoCardSixWorldListener.attemptIsCurrent(7, 4, 6, 4),
-                "A detector clear must invalidate pending block confirmations");
-        check(
-                !BingoCardSixWorldListener.attemptIsCurrent(6, 5, 6, 4),
-                "A player reset must invalidate that player's pending confirmations");
     }
 
     private static void keepsNamedGhastAttributionOnlyForTheCurrentCardAndPlayerRun() {

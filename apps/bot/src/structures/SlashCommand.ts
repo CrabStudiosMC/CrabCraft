@@ -12,30 +12,15 @@ export type SlashCommandOptions = {
   guildOnly?: boolean;
 };
 
-export default class SlashCommand {
-  name: string;
-  description: string;
-  options: SlashCommandOptions | undefined;
-
+export default abstract class SlashCommand {
   constructor(
-    name: string,
-    description: string,
-    options?: SlashCommandOptions
-  ) {
-    this.name = name;
-    this.description = description;
-    this.options = options;
-  }
+    readonly name: string,
+    readonly description: string,
+    readonly options?: SlashCommandOptions,
+  ) {}
 
-  execute(_: ChatInputCommandInteraction) {
-    throw new Error("Method not implemented.");
-  }
-
-  /**
-   * Optional autocomplete handler. Commands with an autocomplete option override
-   * this; the default is a no-op so the dispatcher can call it unconditionally.
-   */
-  async autocomplete(_: AutocompleteInteraction): Promise<void> {}
+  abstract execute(interaction: ChatInputCommandInteraction): Promise<void>;
+  autocomplete?(interaction: AutocompleteInteraction): Promise<void>;
 
   async build(): Promise<RESTPostAPIApplicationCommandsJSONBody> {
     return new SlashCommandBuilder()

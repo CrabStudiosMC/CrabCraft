@@ -64,19 +64,15 @@ export interface GalleryStorageAttachment {
   height: number | null;
 }
 
+function positiveInteger(value: number | null | undefined): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
 export function getGalleryAttachmentDimensions(
   width: number | null,
   height: number | null,
 ): GalleryValidatedImageDimensions | null {
-  if (width === null && height === null) return null;
-  if (
-    !Number.isSafeInteger(width) ||
-    !Number.isSafeInteger(height) ||
-    !width ||
-    !height ||
-    width <= 0 ||
-    height <= 0
-  ) return null;
+  if (!positiveInteger(width) || !positiveInteger(height)) return null;
   if (
     width > GALLERY_MAX_IMAGE_DIMENSION ||
     height > GALLERY_MAX_IMAGE_DIMENSION
@@ -93,7 +89,7 @@ export function getGalleryStorageCacheHitDimensions(
   height: number | null,
 ): GalleryValidatedImageDimensions | null {
   const storedContentType =
-    stored?.contentType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+    stored?.contentType.split(";", 1)[0].trim().toLowerCase() ?? "";
   if (
     !stored ||
     stored.size !== expectedSize ||
@@ -120,7 +116,7 @@ export function inferGalleryImageContentType(
   // attachment filter. A recognised but contradictory extension is rejected
   // for the same reason.
   if (contentType !== null) {
-    const normalised = contentType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+    const normalised = contentType.split(";", 1)[0].trim().toLowerCase();
     if (!IMAGE_EXTENSION_BY_CONTENT_TYPE[normalised]) return null;
     if (filenameContentType && filenameContentType !== normalised) return null;
     return normalised;
@@ -154,7 +150,7 @@ export function validateGalleryStorageAttachment(
       `Attachment ${attachment.id} is not a supported raster image.`,
     );
   }
-  if (!Number.isSafeInteger(attachment.size) || attachment.size <= 0) {
+  if (!positiveInteger(attachment.size)) {
     throw new Error(`Attachment ${attachment.id} has an invalid size.`);
   }
   if (attachment.size > GALLERY_MAX_ATTACHMENT_BYTES) {
@@ -343,23 +339,9 @@ export function validateGalleryDecodedMetadata(
   }
 
   const pages = metadata.pages ?? 1;
-  const width =
-    pages === 1 ? metadata.autoOrient?.width ?? metadata.width : metadata.width;
-  const height =
-    pages === 1
-      ? metadata.autoOrient?.height ?? metadata.height
-      : metadata.pageHeight ?? metadata.height;
-  if (
-    !Number.isSafeInteger(width) ||
-    !Number.isSafeInteger(height) ||
-    !Number.isSafeInteger(pages) ||
-    !width ||
-    !height ||
-    !pages ||
-    width <= 0 ||
-    height <= 0 ||
-    pages <= 0
-  ) {
+  const width = pages === 1 ? metadata.autoOrient?.width ?? metadata.width : metadata.width;
+  const height = (pages === 1 ? metadata.autoOrient?.height : metadata.pageHeight) ?? metadata.height;
+  if (!positiveInteger(width) || !positiveInteger(height) || !positiveInteger(pages)) {
     throw new Error(`Attachment ${attachmentId} has invalid image dimensions.`);
   }
   if (
@@ -370,11 +352,8 @@ export function validateGalleryDecodedMetadata(
       `Attachment ${attachmentId} exceeds the ${GALLERY_MAX_IMAGE_DIMENSION}-pixel dimension limit.`,
     );
   }
-  const totalPixels = width * height * pages;
-  if (
-    !Number.isSafeInteger(totalPixels) ||
-    totalPixels > GALLERY_MAX_IMAGE_PIXELS
-  ) {
+  // All factors are positive integers. Overflows also exceed this bound.
+  if (width * height * pages > GALLERY_MAX_IMAGE_PIXELS) {
     throw new Error(
       `Attachment ${attachmentId} exceeds the ${GALLERY_MAX_IMAGE_PIXELS}-pixel image limit.`,
     );

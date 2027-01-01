@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import type { Metadata } from "next";
 import { Search } from "lucide-react";
 import PixelIcon from "@/components/PixelIcon";
 import Squircle from "@/components/Squircle";

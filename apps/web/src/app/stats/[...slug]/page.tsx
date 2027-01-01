@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import PlayerStatsPage from "@/components/PlayerStatsPage";
+import PlayerStatsPage, { type Advancements, type Crown, type Details } from "@/components/PlayerStatsPage";
 import { getDiscordPermissions } from "@/lib/discord";
 import { leaderboardApiUrl } from "@/lib/leaderboardApi";
 import {
@@ -10,60 +10,27 @@ import {
   getPlayerProfile,
 } from "@/lib/queries";
 
-interface ProxyAward {
-  id: string;
-  title: string;
-  description: string;
-  unit: string;
-  bucket: string;
-  icon: string;
-  leader: { uuid: string; username: string; score: number } | null;
-}
+type Award = { id: string; title: string; description: string; icon: string; unit: string };
+type PlayerAwards = { crown: Crown | null; scores: Record<string, { rank: number; score: number }> };
 
-interface ProxyPlayerAwards {
-  uuid: string;
-  username: string | null;
-  crown: { rank: number; gold: number; silver: number; bronze: number; crown_score: number } | null;
-  scores: Record<string, { rank: number; score: number }>;
-}
-
-async function fetchAwardDefinitions(): Promise<ProxyAward[]> {
+async function fetchStats<T>(path: string, revalidate = 30): Promise<T | null> {
   try {
-    const res = await fetch(leaderboardApiUrl("/awards"), { next: { revalidate: 60 } });
-    if (!res.ok) return [];
-    const data = await res.json();
-    return data.awards ?? [];
-  } catch {
-    return [];
-  }
-}
-
-async function fetchPlayerAwards(uuid: string): Promise<ProxyPlayerAwards | null> {
-  try {
-    const res = await fetch(leaderboardApiUrl(`/players/${uuid}/awards`), { next: { revalidate: 30 } });
-    if (!res.ok) return null;
-    return await res.json();
+    const response = await fetch(leaderboardApiUrl(path), { next: { revalidate } });
+    return response.ok ? await response.json() : null;
   } catch {
     return null;
   }
 }
 
-interface PlayerAdvancementsData {
-  advancements: Record<string, { completed: boolean; completed_at: number | null }>;
-  total: number;
-  completed: number;
-}
-
-async function fetchPlayerAdvancements(uuid: string): Promise<PlayerAdvancementsData | null> {
-  try {
-    const res = await fetch(leaderboardApiUrl(`/players/${uuid}/advancements`), {
-      next: { revalidate: 30 },
-    });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
+function details(awards: Award[], scores: PlayerAwards["scores"]): Details {
+  const awardUnits: Record<string, string> = {};
+  const awardsById: NonNullable<Details["awardsById"]> = {};
+  for (const { id, unit, title, description, icon } of awards) {
+    awardUnits[id] = unit;
+    awardsById[id] = { title, description, icon };
   }
+  const stats = Object.fromEntries(Object.entries(scores).map(([id, { rank, score }]) => [id, { rank, value: score }]));
+  return { stats, awardsById, localization: null, awardUnits };
 }
 
 interface Props {
@@ -74,13 +41,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const identifier = slug?.join("/") || "";
 
-  let name = identifier;
-  try {
-    const dbUser = await getUserByIdentifier(identifier);
-    if (dbUser?.minecraft_username) {
-      name = dbUser.minecraft_username;
-    }
-  } catch {}
+  const dbUser = await getUserByIdentifier(identifier).catch(() => null);
+  const name = dbUser?.minecraft_username || identifier;
 
   const isUuid = identifier.includes("-") || identifier.length === 32;
   const canonical =
@@ -107,94 +69,38 @@ export default async function StatsPage({ params }: Props) {
   const { slug } = await params;
   const identifier = (slug?.join("/") || "").trim();
 
-  const [dbUser, awardDefs] = await Promise.all([
+  const [user, definitions] = await Promise.all([
     getUserByIdentifier(identifier).catch(() => null),
-    fetchAwardDefinitions(),
+    fetchStats<{ awards: Award[] }>("/awards", 60),
   ]);
 
-  // Alt accounts have no players row of their own — send visitors to the
-  // owner's profile instead of a "player not found" page.
-  if (!dbUser) {
-    const altOwner = await getAltOwner(identifier).catch(() => null);
-    if (altOwner) redirect(`/stats/${altOwner.owner_uuid}`);
+  if (!user) {
+    const owner = await getAltOwner(identifier).catch(() => null);
+    if (owner) redirect(`/stats/${owner.owner_uuid}`);
+    return <PlayerStatsPage found={false} nickname={identifier} />;
   }
 
-  const playerData = {
-    nickname: dbUser?.minecraft_username ?? identifier,
-    nicknamePlain: dbUser?.nickname ?? null,
-    nicknameRaw: dbUser?.nickname_raw ?? null,
-    uuid: dbUser?.minecraft_uuid ?? "",
-    rank: 0,
-    points: 0,
-    gold: 0,
-    silver: 0,
-    bronze: 0,
-    found: Boolean(dbUser?.minecraft_uuid && dbUser?.minecraft_username),
-    role: dbUser ? (await getDiscordPermissions(dbUser.discord_id)).staffRole ?? "unverified" : "unverified",
-    joinedSeason: null as string | null,
-  };
-
-  const awardUnits: Record<string, string> = {};
-  const awardsById: Record<
-    string,
-    { title: string; description: string; icon: string }
-  > = {};
-  for (const d of awardDefs) {
-    awardUnits[d.id] = d.unit;
-    awardsById[d.id] = {
-      title: d.title,
-      description: d.description,
-      icon: d.icon,
-    };
-  }
-
-  if (!playerData.found) {
-    return (
-      <PlayerStatsPage
-        {...playerData}
-        detailedStats={null}
-        awardsById={awardsById}
-        localization={null}
-        awardUnits={awardUnits}
-        profile={null}
-      />
-    );
-  }
-
-  const [joinedSeason, playerAwards, profile, advancementsData] = await Promise.all([
-    getJoinedSeason(playerData.uuid).catch(() => null),
-    fetchPlayerAwards(playerData.uuid),
-    getPlayerProfile(playerData.uuid).catch(() => null),
-    fetchPlayerAdvancements(playerData.uuid),
+  const { minecraft_uuid: uuid, minecraft_username, nickname, nickname_raw, discord_id } = user;
+  const { staffRole } = await getDiscordPermissions(discord_id);
+  const [joinedSeason, awards, profile, advancements] = await Promise.all([
+    getJoinedSeason(uuid).catch(() => null),
+    fetchStats<PlayerAwards>(`/players/${uuid}/awards`),
+    getPlayerProfile(uuid).catch(() => null),
+    fetchStats<Advancements>(`/players/${uuid}/advancements`),
   ]);
-
-  // Convert proxy scores format to what PlayerStatsPage expects
-  const detailedStats: Record<string, { rank: number; value: number }> = {};
-  if (playerAwards?.scores) {
-    for (const [awardId, data] of Object.entries(playerAwards.scores)) {
-      detailedStats[awardId] = { rank: data.rank, value: data.score };
-    }
-  }
-
-  const enriched = {
-    ...playerData,
-    joinedSeason,
-    rank: playerAwards?.crown?.rank ?? 0,
-    points: playerAwards?.crown?.crown_score ?? 0,
-    gold: playerAwards?.crown?.gold ?? 0,
-    silver: playerAwards?.crown?.silver ?? 0,
-    bronze: playerAwards?.crown?.bronze ?? 0,
-  };
 
   return (
     <PlayerStatsPage
-      {...enriched}
-      detailedStats={detailedStats}
-      awardsById={awardsById}
-      localization={null}
-      awardUnits={awardUnits}
+      found
+      nickname={minecraft_username}
+      nicknamePlain={nickname}
+      nicknameRaw={nickname_raw}
+      moderator={staffRole === "moderator"}
+      joinedSeason={joinedSeason}
+      crown={awards?.crown ?? null}
+      details={details(definitions?.awards ?? [], awards?.scores ?? {})}
       profile={profile}
-      advancements={advancementsData}
+      advancements={advancements}
     />
   );
 }

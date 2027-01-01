@@ -1,3 +1,5 @@
+import type { ComponentProps } from "react";
+import type { getPlayerProfile } from "@/lib/queries";
 import Link from "next/link";
 import Squircle from "@/components/Squircle";
 import PlayerDetailedStats from "@/components/PlayerDetailedStats";
@@ -6,33 +8,63 @@ import { SiTwitch, SiYoutube, SiTiktok } from "react-icons/si";
 import { ColoredNickname, parseMinecraftColors } from "@/lib/parseMinecraftColors";
 import { playerDisplayName } from "@/lib/playerName";
 
-interface PlayerProps {
+export type Details = ComponentProps<typeof PlayerDetailedStats>;
+export type Advancements = ComponentProps<typeof PlayerAdvancements>;
+export type Crown = { rank: number; crown_score: number; gold: number; silver: number; bronze: number };
+type Profile = Awaited<ReturnType<typeof getPlayerProfile>>;
+
+type PlayerProps = { found: false; nickname: string } | {
+    found: true;
     nickname: string;
-    nicknamePlain?: string | null;
-    nicknameRaw?: string | null;
-    uuid: string;
-    rank: number;
-    points: number;
-    gold: number;
-    silver: number;
-    bronze: number;
-    found: boolean;
-    role: string;
+    nicknamePlain: string | null;
+    nicknameRaw: string | null;
+    moderator: boolean;
     joinedSeason: string | null;
-    detailedStats?: Record<string, { rank?: number; value: number }> | null;
-    awardsById?: Record<string, { title: string; description: string; icon: string }> | null;
-    localization?: Record<string, string> | null;
-    awardUnits?: Record<string, string> | null;
-    profile?: {
-        discord_username: string | null;
-        channels?: Array<{ platform: string; channel_id: string; display_name: string | null }>;
-    } | null;
-    advancements?: {
-        advancements: Record<string, { completed: boolean; completed_at: number | null }>;
-        total: number;
-        completed: number;
-    } | null;
+    crown: Crown | null;
+    details: Details;
+    profile: Profile;
+    advancements: Advancements | null;
+};
+
+const platforms = {
+    twitch: { domain: "twitch.tv", Icon: SiTwitch, color: "text-purple-400 hover:text-purple-300" },
+    youtube: { domain: "youtube.com", Icon: SiYoutube, color: "text-red-400 hover:text-red-300" },
+    tiktok: { domain: "tiktok.com", Icon: SiTiktok, color: "text-pink-400 hover:text-pink-300" },
+};
+
+function ChannelLinks({ channels }: Pick<NonNullable<Profile>, "channels">) {
+    if (!channels.length) return null;
+    return (
+        <div className="flex justify-end items-center gap-3 mb-3 pr-2">
+            {channels.map(({ platform, channel_id, display_name }) => {
+                const { domain, Icon, color } = platforms[platform === "twitch" || platform === "youtube" ? platform : "tiktok"];
+                return (
+                    <a key={platform} href={`https://${domain}/${channel_id}`} target="_blank" rel="noopener noreferrer" className={`${color} transition-all hover:scale-125`} title={display_name || channel_id}>
+                        <Icon className="w-7 h-7" />
+                    </a>
+                );
+            })}
+        </div>
+    );
 }
+
+function RankAndSeason({ rank, season }: { rank: number; season: string | null }) {
+    const ranked = rank > 0;
+    if (!ranked && !season) return null;
+    return (
+        <p className="text-white/70 text-sm mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            {ranked && <span>Rank #{rank}</span>}
+            {ranked && season && <span className="text-white/30">·</span>}
+            {season && <span>Season {season}</span>}
+        </p>
+    );
+}
+
+const medals = [
+    ["gold", "Gold", "from-[#F59E0B] to-[#FBBF24]", "0.1s"],
+    ["silver", "Silver", "from-[#9CA3AF] to-[#D1D5DB]", "0.15s"],
+    ["bronze", "Bronze", "from-[#B45309] to-[#D97706]", "0.2s"],
+] as const;
 
 export default function PlayerStatsPage(props: PlayerProps) {
     if (!props.found) {
@@ -47,8 +79,9 @@ export default function PlayerStatsPage(props: PlayerProps) {
         );
     }
 
-    const { nickname, nicknamePlain, nicknameRaw, uuid, rank, points, gold, silver, bronze, role, joinedSeason, detailedStats, awardsById, localization, awardUnits, profile, advancements: advancementsData } = props;
-    const hasMeta = rank > 0 || joinedSeason;
+    const { nickname, nicknamePlain, nicknameRaw, moderator, joinedSeason, details, crown, profile, advancements } = props;
+    const rank = crown?.rank ?? 0;
+    const stats = <PlayerDetailedStats {...details} />;
     // Show the real username under a nickname that spells something else
     // (a recolored username needs no repeat).
     const plainNick = nicknameRaw
@@ -60,29 +93,10 @@ export default function PlayerStatsPage(props: PlayerProps) {
 
     return (
         <div className="min-h-screen pt-16 lg:pt-24 pb-16">
-            <div className={`container mx-auto px-4 ${advancementsData ? "max-w-6xl" : "max-w-4xl"}`}>
+            <div className={`container mx-auto px-4 ${advancements ? "max-w-6xl" : "max-w-4xl"}`}>
                 {/* Header card */}
                 <div className="relative mt-0 lg:mt-12 animate-in">
-                    {profile?.channels && profile.channels.length > 0 && (
-                        <div className="flex justify-end items-center gap-3 mb-3 pr-2">
-                            {profile?.channels?.map((ch) => {
-                                const url = ch.platform === "twitch" ? `https://twitch.tv/${ch.channel_id}`
-                                    : ch.platform === "youtube" ? `https://youtube.com/${ch.channel_id}`
-                                    : `https://tiktok.com/${ch.channel_id}`;
-                                const Icon = ch.platform === "twitch" ? SiTwitch
-                                    : ch.platform === "youtube" ? SiYoutube
-                                    : SiTiktok;
-                                const color = ch.platform === "twitch" ? "text-purple-400 hover:text-purple-300"
-                                    : ch.platform === "youtube" ? "text-red-400 hover:text-red-300"
-                                    : "text-pink-400 hover:text-pink-300";
-                                return (
-                                    <a key={ch.platform} href={url} target="_blank" rel="noopener noreferrer" className={`${color} transition-all hover:scale-125`} title={ch.display_name || ch.channel_id}>
-                                        <Icon className="w-7 h-7" />
-                                    </a>
-                                );
-                            })}
-                        </div>
-                    )}
+                    <ChannelLinks channels={profile?.channels ?? []} />
                     <Squircle cornerRadius={32} className="bg-gradient-to-br from-[#F97316] to-[#FB923C] p-8 lg:p-10 relative overflow-hidden">
                         {rank > 0 && (
                             <span className="hidden sm:block absolute top-1/2 right-6 lg:right-10 -translate-y-1/2 text-[80px] lg:text-[150px] font-bold text-white/10 z-0 select-none pointer-events-none whitespace-nowrap">
@@ -93,7 +107,7 @@ export default function PlayerStatsPage(props: PlayerProps) {
                             <div>
                                 <h1 className="text-3xl lg:text-4xl font-bold text-white flex items-center flex-wrap">
                                     {nicknameRaw ? <ColoredNickname raw={nicknameRaw} contrastBg="#F97316" shadow /> : plainNick}
-                                    {role === "moderator" && (
+                                    {moderator && (
                                         <span className="ml-3 inline-flex items-center group relative cursor-pointer" tabIndex={0} title="Moderator">
                                             <img
                                                 src="/minecraft/item/mace.png"
@@ -114,16 +128,10 @@ export default function PlayerStatsPage(props: PlayerProps) {
                                         {profile.discord_username}
                                     </p>
                                 )}
-                                {hasMeta && (
-                                <p className="text-white/70 text-sm mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                    {rank > 0 && <span>Rank #{rank}</span>}
-                                    {rank > 0 && joinedSeason && <span className="text-white/30">·</span>}
-                                    {joinedSeason && <span>Season {joinedSeason}</span>}
-                                </p>
-                                )}
+                                <RankAndSeason rank={rank} season={joinedSeason} />
                             </div>
                             <div className="hidden sm:block text-right shrink-0 ml-4">
-                                <p className="font-mc text-white text-4xl lg:text-5xl">{points}</p>
+                                <p className="font-mc text-white text-4xl lg:text-5xl">{crown?.crown_score ?? 0}</p>
                                 <p className="text-white/50 text-sm">points</p>
                             </div>
                         </div>
@@ -139,37 +147,22 @@ export default function PlayerStatsPage(props: PlayerProps) {
 
                 {/* Stats cards */}
                 <div className="grid grid-cols-3 gap-4 mt-6">
-                    <Squircle cornerRadius={32} className="bg-gradient-to-br from-[#F59E0B] to-[#FBBF24] p-6 text-center animate-in" style={{ animationDelay: "0.1s" }}>
-                        <p className="text-white/70 text-xs uppercase tracking-wider">Gold</p>
-                        <p className="font-mc text-white text-3xl mt-2">{gold}</p>
-                    </Squircle>
-                    <Squircle cornerRadius={32} className="bg-gradient-to-br from-[#9CA3AF] to-[#D1D5DB] p-6 text-center animate-in" style={{ animationDelay: "0.15s" }}>
-                        <p className="text-white/70 text-xs uppercase tracking-wider">Silver</p>
-                        <p className="font-mc text-white text-3xl mt-2">{silver}</p>
-                    </Squircle>
-                    <Squircle cornerRadius={32} className="bg-gradient-to-br from-[#B45309] to-[#D97706] p-6 text-center animate-in" style={{ animationDelay: "0.2s" }}>
-                        <p className="text-white/70 text-xs uppercase tracking-wider">Bronze</p>
-                        <p className="font-mc text-white text-3xl mt-2">{bronze}</p>
-                    </Squircle>
+                    {medals.map(([key, label, colors, animationDelay]) => (
+                        <Squircle key={key} cornerRadius={32} className={`bg-gradient-to-br ${colors} p-6 text-center animate-in`} style={{ animationDelay }}>
+                            <p className="text-white/70 text-xs uppercase tracking-wider">{label}</p>
+                            <p className="font-mc text-white text-3xl mt-2">{crown?.[key] ?? 0}</p>
+                        </Squircle>
+                    ))}
                 </div>
 
-                {/* Two-column layout: stats left, advancements right */}
-                {advancementsData ? (
+                {advancements ? (
                     <div className="grid grid-cols-1 lg:grid-cols-[13fr_7fr] gap-4 mt-6">
+                        <div className="min-w-0">{stats}</div>
                         <div className="min-w-0">
-                            <PlayerDetailedStats stats={detailedStats ?? {}} awardsById={awardsById ?? undefined} localization={localization} awardUnits={awardUnits} />
-                        </div>
-                        <div className="min-w-0">
-                            <PlayerAdvancements
-                                advancements={advancementsData.advancements}
-                                total={advancementsData.total}
-                                completed={advancementsData.completed}
-                            />
+                            <PlayerAdvancements advancements={advancements.advancements} total={advancements.total} completed={advancements.completed} />
                         </div>
                     </div>
-                ) : (
-                    <PlayerDetailedStats stats={detailedStats ?? {}} awardsById={awardsById ?? undefined} localization={localization} awardUnits={awardUnits} />
-                )}
+                ) : stats}
 
                 {/* Back link */}
                 <div className="mt-8 text-center animate-in" style={{ animationDelay: "0.25s" }}>

@@ -2,6 +2,10 @@ package crabcraft.net.crabUtilities.velocity.update;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import crabcraft.net.crabUtilities.update.ReleaseClient;
+import crabcraft.net.crabUtilities.update.ReleaseInfo;
+import crabcraft.net.crabUtilities.update.SemVer;
+import crabcraft.net.crabUtilities.update.UpdateExceptions;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -48,7 +52,7 @@ public final class UpdateDownloaderRegressionTest {
         var live = targetDir.resolve("custom-name.jar");
         var staged = targetDir.resolve("custom-name.jar.staged");
         var metadata = targetDir.resolve("custom-name.jar.staged.sha256");
-        try {
+        try (var client = new ReleaseClient("", "CrabUtilities regression test")) {
             Files.writeString(live, "original");
             check(StagedUpdate.install(live, "1.0.0") == null, "no update should be a no-op");
             String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
@@ -61,8 +65,7 @@ public final class UpdateDownloaderRegressionTest {
                     jar.length,
                     false);
 
-            var downloader = new UpdateDownloader("", "CrabUtilities regression test");
-            check(downloader.download(release, live).equals(staged), "stage beside the running JAR");
+            check(StagedUpdate.download(client, release, live).equals(staged), "stage beside the running JAR");
             check(Arrays.equals(jar, Files.readAllBytes(staged)), "stage the verified download");
             check(Files.readString(live).equals("original"), "download must leave the running JAR intact");
 
@@ -80,7 +83,7 @@ public final class UpdateDownloaderRegressionTest {
             check(Files.readString(live).equals("original") && Files.exists(staged),
                     "failed installation must retain both files");
 
-            downloader.download(release, live);
+            StagedUpdate.download(client, release, live);
             try (var openJar = Files.newInputStream(live)) {
                 check(release.version().equals(StagedUpdate.install(live, "1.0.0")), "install newer version");
                 check(new String(openJar.readAllBytes(), StandardCharsets.UTF_8).equals("original"),

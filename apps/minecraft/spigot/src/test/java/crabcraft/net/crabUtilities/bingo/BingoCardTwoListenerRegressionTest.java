@@ -28,11 +28,32 @@ public final class BingoCardTwoListenerRegressionTest {
     private BingoCardTwoListenerRegressionTest() {}
 
     public static void main(String[] args) {
+        ownedBlocksAreBoundedAndPlayerScoped();
         directOffhandTransitionsAreCorrelated();
         onlyTheMatchingSameTickEquipIsAttributed();
         everyArmourPieceMustHaveTheSamePlayerOwner();
         capturedFirePlacementRetainsIgnitionOwner();
         explorerMapTradesUseMapDataAcrossItemTypes();
+    }
+
+    private static void ownedBlocksAreBoundedAndPlayerScoped() {
+        var owners = BlockBingoDetector.OwnedBlocks.players(2);
+        UUID one = UUID.randomUUID(), two = UUID.randomUUID();
+        var a = new BingoDetector.BlockKey(one, 1, 0, 0);
+        var b = new BingoDetector.BlockKey(one, 2, 0, 0);
+        var c = new BingoDetector.BlockKey(one, 3, 0, 0);
+        owners.put(a, one);
+        owners.put(b, one);
+        owners.put(a, one);
+        owners.put(c, one);
+        check(owners.get(a) == null && owners.get(b).equals(one), "Repeated placement changed FIFO order");
+        owners.put(b, two);
+        check(owners.reset(one).equals(java.util.Set.of(c)), "Transfer left stale ownership");
+        check(owners.get(c) == null && owners.remove(b).equals(two), "Player reset affected another player");
+        check(owners.reset(two).isEmpty(), "Removed block retained a reverse entry");
+        owners.put(a, one);
+        owners.clear();
+        check(owners.reset(one).isEmpty() && owners.get(a) == null, "Card reset leaked block ownership");
     }
 
     private static void directOffhandTransitionsAreCorrelated() {

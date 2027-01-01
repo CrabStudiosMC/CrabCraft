@@ -16,20 +16,13 @@ export function findClosestBlocks<T extends { lab: LabColour }>(
   const closest: Array<{ block: T; distance: number }> = [];
 
   for (const block of blocks) {
-    const candidate = {
-      block,
-      distance: colorDistanceLab(targetLab, block.lab),
-    };
-    const insertAt = closest.findIndex(
-      ({ distance }) => candidate.distance < distance,
-    );
-
-    if (insertAt === -1) {
-      if (closest.length < limit) closest.push(candidate);
-    } else {
-      closest.splice(insertAt, 0, candidate);
-      if (closest.length > limit) closest.pop();
-    }
+    const distance = colorDistanceLab(targetLab, block.lab);
+    // The list stays sorted. Skip losing candidates without allocating or searching.
+    if (closest.length === limit && distance >= closest[limit - 1].distance) continue;
+    let index = closest.length;
+    while (index > 0 && distance < closest[index - 1].distance) index--;
+    closest.splice(index, 0, { block, distance });
+    if (closest.length > limit) closest.pop();
   }
 
   return closest.map(({ block }) => block);
@@ -123,7 +116,7 @@ export function selectGradientBlocks<T extends { lab: LabColour; textureContrast
   }
 
   // The baseline itself is always a valid path through these candidates.
-  const result = new Array<T>(steps);
+  const result: T[] = [];
   let index = unique.length - 1;
   for (let slot = steps - 1; slot >= 0; slot--) {
     result[slot] = unique[index];

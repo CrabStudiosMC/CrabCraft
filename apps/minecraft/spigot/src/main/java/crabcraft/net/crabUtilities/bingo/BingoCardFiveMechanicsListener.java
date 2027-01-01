@@ -1,8 +1,8 @@
 package crabcraft.net.crabUtilities.bingo;
 
 import com.destroystokyo.paper.event.player.PlayerArmorChangeEvent;
+import java.util.EnumMap;
 import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -35,20 +35,12 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** Event-driven inventory and equipment detectors for Bingo #5. */
-public final class BingoCardFiveMechanicsListener implements BingoDetector {
-    private final JavaPlugin plugin;
-    private final BiPredicate<Player, BingoTask> tracking;
-    private final BiConsumer<Player, BingoTask> completion;
-    private final Map<UUID, Long> playerGenerations = new HashMap<>();
-    private long detectorGeneration;
-
+public final class BingoCardFiveMechanicsListener extends BingoDetector.Timed {
     public BingoCardFiveMechanicsListener(
             JavaPlugin plugin,
             BiPredicate<Player, BingoTask> tracking,
             BiConsumer<Player, BingoTask> completion) {
-        this.plugin = plugin;
-        this.tracking = tracking;
-        this.completion = completion;
+        super(plugin, tracking, completion);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -115,7 +107,7 @@ public final class BingoCardFiveMechanicsListener implements BingoDetector {
         }
 
         UUID playerId = player.getUniqueId();
-        AttemptToken token = tokenFor(playerId);
+        AttemptToken token = attemptToken(playerId);
         BlockKey shelfKey = BlockKey.from(block);
         Bukkit.getScheduler().runTask(
                 plugin,
@@ -147,7 +139,7 @@ public final class BingoCardFiveMechanicsListener implements BingoDetector {
         if (!tracking.test(player, BingoTask.WEAR_FOUR_ARMOUR_MATERIALS)) return;
 
         UUID playerId = player.getUniqueId();
-        AttemptToken token = tokenFor(playerId);
+        AttemptToken token = attemptToken(playerId);
         Bukkit.getScheduler().runTask(plugin, () -> confirmFourArmorFamilies(playerId, token));
     }
 
@@ -167,39 +159,6 @@ public final class BingoCardFiveMechanicsListener implements BingoDetector {
                 inventory.getBoots())) {
             completion.accept(player, BingoTask.WEAR_FOUR_ARMOUR_MATERIALS);
         }
-    }
-
-    @Override
-    public void resetPlayer(UUID playerId) {
-        playerGenerations.merge(playerId, 1L, Long::sum);
-    }
-
-    @Override
-    public void clear() {
-        detectorGeneration++;
-        playerGenerations.clear();
-    }
-
-    private AttemptToken tokenFor(UUID playerId) {
-        return new AttemptToken(
-                detectorGeneration, playerGenerations.getOrDefault(playerId, 0L));
-    }
-
-    private boolean isCurrent(UUID playerId, AttemptToken token) {
-        return attemptIsCurrent(
-                detectorGeneration,
-                playerGenerations.getOrDefault(playerId, 0L),
-                token.detectorGeneration(),
-                token.playerGeneration());
-    }
-
-    static boolean attemptIsCurrent(
-            long detectorGeneration,
-            long playerGeneration,
-            long tokenDetectorGeneration,
-            long tokenPlayerGeneration) {
-        return tokenDetectorGeneration == detectorGeneration
-                && tokenPlayerGeneration == playerGeneration;
     }
 
     static boolean isResultTakeAction(InventoryAction action) {
@@ -313,39 +272,8 @@ public final class BingoCardFiveMechanicsListener implements BingoDetector {
     }
 
     static ArmorFamily armorFamily(Material material, EquipmentSlot expectedSlot) {
-        if (material == null) return null;
-        return switch (material) {
-            case LEATHER_HELMET -> expectedSlot == EquipmentSlot.HEAD ? ArmorFamily.LEATHER : null;
-            case LEATHER_CHESTPLATE -> expectedSlot == EquipmentSlot.CHEST ? ArmorFamily.LEATHER : null;
-            case LEATHER_LEGGINGS -> expectedSlot == EquipmentSlot.LEGS ? ArmorFamily.LEATHER : null;
-            case LEATHER_BOOTS -> expectedSlot == EquipmentSlot.FEET ? ArmorFamily.LEATHER : null;
-            case CHAINMAIL_HELMET -> expectedSlot == EquipmentSlot.HEAD ? ArmorFamily.CHAINMAIL : null;
-            case CHAINMAIL_CHESTPLATE -> expectedSlot == EquipmentSlot.CHEST ? ArmorFamily.CHAINMAIL : null;
-            case CHAINMAIL_LEGGINGS -> expectedSlot == EquipmentSlot.LEGS ? ArmorFamily.CHAINMAIL : null;
-            case CHAINMAIL_BOOTS -> expectedSlot == EquipmentSlot.FEET ? ArmorFamily.CHAINMAIL : null;
-            case COPPER_HELMET -> expectedSlot == EquipmentSlot.HEAD ? ArmorFamily.COPPER : null;
-            case COPPER_CHESTPLATE -> expectedSlot == EquipmentSlot.CHEST ? ArmorFamily.COPPER : null;
-            case COPPER_LEGGINGS -> expectedSlot == EquipmentSlot.LEGS ? ArmorFamily.COPPER : null;
-            case COPPER_BOOTS -> expectedSlot == EquipmentSlot.FEET ? ArmorFamily.COPPER : null;
-            case IRON_HELMET -> expectedSlot == EquipmentSlot.HEAD ? ArmorFamily.IRON : null;
-            case IRON_CHESTPLATE -> expectedSlot == EquipmentSlot.CHEST ? ArmorFamily.IRON : null;
-            case IRON_LEGGINGS -> expectedSlot == EquipmentSlot.LEGS ? ArmorFamily.IRON : null;
-            case IRON_BOOTS -> expectedSlot == EquipmentSlot.FEET ? ArmorFamily.IRON : null;
-            case GOLDEN_HELMET -> expectedSlot == EquipmentSlot.HEAD ? ArmorFamily.GOLD : null;
-            case GOLDEN_CHESTPLATE -> expectedSlot == EquipmentSlot.CHEST ? ArmorFamily.GOLD : null;
-            case GOLDEN_LEGGINGS -> expectedSlot == EquipmentSlot.LEGS ? ArmorFamily.GOLD : null;
-            case GOLDEN_BOOTS -> expectedSlot == EquipmentSlot.FEET ? ArmorFamily.GOLD : null;
-            case DIAMOND_HELMET -> expectedSlot == EquipmentSlot.HEAD ? ArmorFamily.DIAMOND : null;
-            case DIAMOND_CHESTPLATE -> expectedSlot == EquipmentSlot.CHEST ? ArmorFamily.DIAMOND : null;
-            case DIAMOND_LEGGINGS -> expectedSlot == EquipmentSlot.LEGS ? ArmorFamily.DIAMOND : null;
-            case DIAMOND_BOOTS -> expectedSlot == EquipmentSlot.FEET ? ArmorFamily.DIAMOND : null;
-            case NETHERITE_HELMET -> expectedSlot == EquipmentSlot.HEAD ? ArmorFamily.NETHERITE : null;
-            case NETHERITE_CHESTPLATE -> expectedSlot == EquipmentSlot.CHEST ? ArmorFamily.NETHERITE : null;
-            case NETHERITE_LEGGINGS -> expectedSlot == EquipmentSlot.LEGS ? ArmorFamily.NETHERITE : null;
-            case NETHERITE_BOOTS -> expectedSlot == EquipmentSlot.FEET ? ArmorFamily.NETHERITE : null;
-            case TURTLE_HELMET -> expectedSlot == EquipmentSlot.HEAD ? ArmorFamily.TURTLE : null;
-            default -> null;
-        };
+        ArmorPiece piece = ARMOR.get(material);
+        return piece != null && piece.slot() == expectedSlot ? piece.family() : null;
     }
 
     private static Material[] materialContents(ItemStack[] contents) {
@@ -372,23 +300,35 @@ public final class BingoCardFiveMechanicsListener implements BingoDetector {
         return item == null || item.isEmpty() || item.getType().isAir();
     }
 
-    enum ArmorFamily {
-        LEATHER,
-        CHAINMAIL,
-        COPPER,
-        IRON,
-        GOLD,
-        DIAMOND,
-        NETHERITE,
-        TURTLE
+    enum ArmorFamily { LEATHER, CHAINMAIL, COPPER, IRON, GOLD, DIAMOND, NETHERITE, TURTLE }
+
+    private record ArmorPiece(ArmorFamily family, EquipmentSlot slot) {}
+
+    private static final Map<Material, ArmorPiece> ARMOR = new EnumMap<>(Material.class);
+
+    static {
+        addSet(ArmorFamily.LEATHER, Material.LEATHER_HELMET, Material.LEATHER_CHESTPLATE,
+                Material.LEATHER_LEGGINGS, Material.LEATHER_BOOTS);
+        addSet(ArmorFamily.CHAINMAIL, Material.CHAINMAIL_HELMET, Material.CHAINMAIL_CHESTPLATE,
+                Material.CHAINMAIL_LEGGINGS, Material.CHAINMAIL_BOOTS);
+        addSet(ArmorFamily.COPPER, Material.COPPER_HELMET, Material.COPPER_CHESTPLATE,
+                Material.COPPER_LEGGINGS, Material.COPPER_BOOTS);
+        addSet(ArmorFamily.IRON, Material.IRON_HELMET, Material.IRON_CHESTPLATE,
+                Material.IRON_LEGGINGS, Material.IRON_BOOTS);
+        addSet(ArmorFamily.GOLD, Material.GOLDEN_HELMET, Material.GOLDEN_CHESTPLATE,
+                Material.GOLDEN_LEGGINGS, Material.GOLDEN_BOOTS);
+        addSet(ArmorFamily.DIAMOND, Material.DIAMOND_HELMET, Material.DIAMOND_CHESTPLATE,
+                Material.DIAMOND_LEGGINGS, Material.DIAMOND_BOOTS);
+        addSet(ArmorFamily.NETHERITE, Material.NETHERITE_HELMET, Material.NETHERITE_CHESTPLATE,
+                Material.NETHERITE_LEGGINGS, Material.NETHERITE_BOOTS);
+        ARMOR.put(Material.TURTLE_HELMET, new ArmorPiece(ArmorFamily.TURTLE, EquipmentSlot.HEAD));
     }
 
-    private record AttemptToken(long detectorGeneration, long playerGeneration) {}
-
-    private record BlockKey(UUID worldId, int x, int y, int z) {
-        private static BlockKey from(Block block) {
-            return new BlockKey(
-                    block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
-        }
+    private static void addSet(
+            ArmorFamily family, Material helmet, Material chestplate, Material leggings, Material boots) {
+        ARMOR.put(helmet, new ArmorPiece(family, EquipmentSlot.HEAD));
+        ARMOR.put(chestplate, new ArmorPiece(family, EquipmentSlot.CHEST));
+        ARMOR.put(leggings, new ArmorPiece(family, EquipmentSlot.LEGS));
+        ARMOR.put(boots, new ArmorPiece(family, EquipmentSlot.FEET));
     }
 }
