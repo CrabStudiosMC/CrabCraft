@@ -65,6 +65,7 @@ mock.module("../src/utils/database.js", () => ({
   findDiscordAccount: mock(async () => undefined),
 }));
 mock.module("../src/utils/appDb.js", () => ({
+  getPlayerLink: mock(async () => null),
   getTicketById,
   closeTicket,
   reopenTicket,
