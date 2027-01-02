@@ -205,3 +205,8 @@ player-head:
   name: "<#FCD05C><victim>'s Head"
   killed-by: "<#FC835C>Killed by: <#F4F1EA><killer>"
   killed-on: "<#FC835C>Killed on: <#F4F1EA><date>"
+
+builder-stick:
+  action-bar: "<#FC835C><property>: <#FCD05C><value>"
+  no-properties: "<#B0B0B0>No editable properties"
+  unavailable: "<#F77069>Builder's Stick unavailable"
