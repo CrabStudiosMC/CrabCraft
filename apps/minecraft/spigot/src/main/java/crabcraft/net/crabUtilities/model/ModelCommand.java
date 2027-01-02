@@ -167,7 +167,7 @@ public final class ModelCommand implements CommandExecutor, TabCompleter, Listen
 
         player.sendMessage(CrabMessages.success("Merged ")
                 .append(cosmeticName)
-                .append(CrabMessages.muted(" → "))
+                .append(CrabMessages.success(" into "))
                 .append(targetName)
                 .append(CrabMessages.success(".")));
     }

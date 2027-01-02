@@ -8,7 +8,7 @@ vanish:
 private-messages:
   outgoing-format: "<#FC835C>(to <#FCD05C><target></#FCD05C>)</#FC835C> <#F4F1EA><message></#F4F1EA>"
   incoming-format: "<#FC835C>(from <#FCD05C><sender></#FCD05C>)</#FC835C> <#F4F1EA><message></#F4F1EA>"
-  spy-format: "<#FC835C>[SPY]</#FC835C> <#B0B0B0>(<#FCD05C><sender></#FCD05C> → <#FCD05C><target></#FCD05C>)</#B0B0B0> <#F4F1EA><message></#F4F1EA>"
+  spy-format: "<#FC835C>[SPY]</#FC835C> <#B0B0B0>(<#FCD05C><sender></#FCD05C> to <#FCD05C><target></#FCD05C>)</#B0B0B0> <#F4F1EA><message></#F4F1EA>"
 
   player-not-found: "<#F77069>Player not found."
   no-reply-target: "<#F77069>You have no one to reply to."

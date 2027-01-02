@@ -111,7 +111,7 @@ public class MessageManager {
         String plainSender = PlainTextComponentSerializer.plainText().serialize(senderComponent);
         String plainTarget = PlainTextComponentSerializer.plainText().serialize(targetComponent);
         String plainMessage = PlainTextComponentSerializer.plainText().serialize(message);
-        plugin.getLogger().info("[MSG] {} -> {}: {}", plainSender, plainTarget, plainMessage);
+        plugin.getLogger().info("[MSG] {} to {}: {}", plainSender, plainTarget, plainMessage);
         return true;
     }
 
