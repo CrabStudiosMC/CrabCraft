@@ -1,6 +1,6 @@
 # Minecraft chat uses MiniMessage.
 staff-chat:
-  format: "<dark_gray>[<aqua>SC</aqua>]</dark_gray> <gray><sender></gray> <dark_gray>></dark_gray> <white><message></white>"
+  format: "<#FC835C>[SC]</#FC835C> <#FCD05C><sender></#FCD05C> <#B0B0B0>></#B0B0B0> <#F4F1EA><message></#F4F1EA>"
 
 vanish:
   chat-blocked: "<#F77069>Chat blocked while vanished. Use /msg, /r or /sc."
