@@ -381,7 +381,14 @@ usual permission. Public chat stays blocked, including messages starting with `#
 Deploy the Paper and Velocity jars together. The backend keeps new arrivals
 hidden until it has applied the proxy's state. The configured silent-join
 hostname (`mods.crabcraft.net` by default) automatically vanishes authorised
-staff.
+staff. Other players join normally on that address.
+
+When a vanished player joins, changes servers or leaves, other online
+moderators with `crabutilities.staffchat` or `crabutilities.vanish.see` on
+Velocity receive a private in-game notice. This includes switches and departures
+after using `/vanish`. These notices stay out of public chat and Discord.
+Edit `silent-join`, `silent-swap` and `silent-leave` under `join-leave-messages`
+in Velocity's `messages.yml` to change the wording.
 
 If TAB supplies the cross-server tab list, grant moderators `tab.seevanished`
 on the server running TAB as well. A Velocity TAB installation also needs

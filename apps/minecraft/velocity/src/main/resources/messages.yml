@@ -17,6 +17,11 @@ private-messages:
 
 # <name> shows the display name. <username> shows the account name.
 join-leave-messages:
+  # Only other moderators who can see vanished players receive these in-game notices.
+  silent-join: "<#B0B0B0><italic><name> joined the game silently.</italic></#B0B0B0>"
+  silent-swap: "<#B0B0B0><italic><name> silently switched to <server>.</italic></#B0B0B0>"
+  silent-leave: "<#B0B0B0><italic><name> left the game silently.</italic></#B0B0B0>"
+
   first-join: "<#FCD05C><name></#FCD05C> <#F4F1EA>joined the game <#FCD05C>for the first time</#FCD05C></#F4F1EA>"
   join: "<#FCD05C><name></#FCD05C> <#F4F1EA>joined the game</#F4F1EA>"
   leave: "<#FCD05C><name></#FCD05C> <#F4F1EA>left the game</#F4F1EA>"
