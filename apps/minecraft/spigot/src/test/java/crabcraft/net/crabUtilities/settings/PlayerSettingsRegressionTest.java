@@ -7,6 +7,11 @@ public final class PlayerSettingsRegressionTest {
     public static void main(String[] args) {
         var defaults = PlayerSettings.DEFAULTS;
         check(!defaults.coordinateHud(), "HUD must be opt-in");
+        check(defaults.showPrefix(), "existing players should keep their prefix");
+        var hidden = defaults.withShowPrefix(false).withMentionPings(false).withAcceptMessages(false)
+                .withPhantomMode(PhantomMode.SAFE).withLocatorBar(true).withBingoMessages(false).withCoordinateHud(true);
+        check(!hidden.showPrefix() && PlayerSettings.fromJson(hidden.toJson()).equals(hidden),
+                "another preference or a reconnect revealed a hidden prefix");
         var settings = defaults.withCoordinateHud(true).withPhantomMode(PhantomMode.SAFE);
         check(PlayerSettings.fromJson(settings.toJson()).equals(settings), "settings wire format changed");
         check(PlayerSettings.fromJson(JsonParser.parseString("{\"phantoms\":true}").getAsJsonObject())

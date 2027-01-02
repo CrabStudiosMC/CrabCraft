@@ -25,6 +25,10 @@ public class PlayerSettingsService implements Listener {
     public static final String SET_CHANNEL = "crabutilities:settings-set";
     public static final String UPDATE_CHANNEL = "crabutilities:settings-updates";
 
+    // A cache miss can race the proxy's login broadcast. Keep the prefix hidden until
+    // we receive actual settings, including an empty object for a new player.
+    private static final PlayerSettings UNAVAILABLE = PlayerSettings.DEFAULTS.withShowPrefix(false);
+
     private final Plugin plugin;
 
     private static final class Session {
@@ -114,6 +118,13 @@ public class PlayerSettingsService implements Listener {
         return get(uuid).bingoMessages();
     }
 
+    /** Keep a hidden prefix from flashing in TAB while a session loads. */
+    public boolean isPrefixVisible(UUID uuid) {
+        Session session = sessions.get(uuid);
+        PlayerSettings settings = session == null ? null : session.settings;
+        return settings != null && settings.showPrefix();
+    }
+
     public boolean isCoordinateHudEnabled(UUID uuid) {
         return get(uuid).coordinateHud();
     }
@@ -155,6 +166,10 @@ public class PlayerSettingsService implements Listener {
         update(uuid, current -> current.withBingoMessages(value));
     }
 
+    public void setShowPrefix(UUID uuid, boolean value) {
+        update(uuid, current -> current.withShowPrefix(value));
+    }
+
     public void setCoordinateHud(UUID uuid, boolean value) {
         update(uuid, current -> current.withCoordinateHud(value));
     }
@@ -194,7 +209,7 @@ public class PlayerSettingsService implements Listener {
             UUID id = player.getUniqueId();
             Session session = sessions.computeIfAbsent(id, ignored -> new Session());
             if (connected) pending.add(new Pending(id, session, session.settings));
-            else if (session.settings == null) apply(id, session, PlayerSettings.DEFAULTS);
+            else if (session.settings == null) apply(id, session, UNAVAILABLE);
         }
         if (!pending.isEmpty()) load(pending);
     }
@@ -209,10 +224,10 @@ public class PlayerSettingsService implements Listener {
                 String[] ids = pending.stream().map(request -> request.id().toString()).toArray(String[]::new);
                 for (String json : jedis.hmget(HASH_KEY, ids)) {
                     try {
-                        loaded.add(json == null ? PlayerSettings.DEFAULTS
+                        loaded.add(json == null ? UNAVAILABLE
                                 : PlayerSettings.fromJson(JsonParser.parseString(json).getAsJsonObject()));
                     } catch (RuntimeException e) {
-                        loaded.add(PlayerSettings.DEFAULTS);
+                        loaded.add(UNAVAILABLE);
                         plugin.getLogger().fine("Ignoring malformed player settings");
                     }
                 }
@@ -230,7 +245,7 @@ public class PlayerSettingsService implements Listener {
                     Pending request = pending.get(i);
                     if (request.session().settings != request.previous()) continue;
                     if (i < loaded.size()) apply(request.id(), request.session(), loaded.get(i));
-                    else if (request.previous() == null) apply(request.id(), request.session(), PlayerSettings.DEFAULTS);
+                    else if (request.previous() == null) apply(request.id(), request.session(), UNAVAILABLE);
                 }
             });
         });

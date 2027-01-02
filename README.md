@@ -194,28 +194,40 @@ Deploy the glyph artwork with Nexo on each backend. Paper reports glyph IDs
 through Redis after pack generation and every minute. The admin page flags
 reports older than five minutes. A reported ID does not verify a client's pack.
 
-For proxy TAB, enable MiniMessage and install PlaceholderAPI and TAB-Bridge on
-the backends. Merge this entry into `plugins/tab/config.yml` under `conditions`.
+### Prefix and tags in TAB
+
+In `/settings`, **Show prefix** toggles the current LuckPerms prefix in TAB.
+It defaults to on. The equivalent command is `/settings showprefix on|off`.
+This preference is stored in the existing player settings JSON.
+
+Open **Tags** or run `/tags` to equip one unlocked icon. **No tag** hides
+the icon and keeps the unlocks. Neither action changes the prefix. **Back**
+returns to Settings and **Done** closes the menu.
+
+Enable MiniMessage in proxy TAB and install PlaceholderAPI with its LuckPerms
+expansion, Nexo and TAB-Bridge on each Paper backend.
+
+| Placeholder | Value |
+| --- | --- |
+| `%crabutilities_prefix%` | The current `%luckperms_prefix%`, including its spacing. Empty when hidden, unavailable or unset. |
+| `%crabutilities_tag%` | The equipped Nexo icon with its font and colour. Empty when unequipped, disabled or unavailable. |
+
+`%crabutilities_primary_tag%` and `%crabutilities_secondary_tag%` are aliases
+for the prefix and tag respectively.
+
+In `plugins/tab/groups.yml`, replace `%luckperms_prefix%` with
+`%crabutilities_prefix%` in the existing `tabprefix`. Keep any existing
+conditional tag spacing. To use both placeholders directly, place them
+together without a literal space.
 
 ```yaml
-player_tag_prefix:
-  conditions:
-    - '%crabutilities_tag%='
-  true: ''
-  false: '%crabutilities_tag% '
+_DEFAULT_:
+  tabprefix: "&r%javascript_voice%%crabutilities_afk%%crabutilities_prefix%%crabutilities_tag%"
 ```
 
-Append `%condition:player_tag_prefix%` to the existing `tabprefix` in
-`plugins/tab/groups.yml`, after rank, AFK and voice indicators. Keep
-`customtabname` and the overhead name unchanged. Paper resolves the glyph
-and font before sending the placeholder to TAB.
-
-Equip one tag through `/settings` → **Tags** or `/tags`. Select **No tag**
-to hide the icon without losing any unlocks. **Back** returns to Settings
-and **Done** closes the menu. Changes apply immediately.
-
-Check `/papi parse me %crabutilities_tag%` and verify the icon from a second
-client on each backend. Selecting **No tag** should leave no extra space.
+Reload TAB. Run `/papi parse me [%crabutilities_prefix%][%crabutilities_tag%]`
+on each backend. An empty slot should read `[]`. Toggle **Show prefix** with
+a tag equipped, then switch servers and verify both preferences.
 
 </details>
 
