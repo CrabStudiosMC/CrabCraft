@@ -60,6 +60,15 @@ public final class NicknameComponentResolver {
         return uuid == null ? null : NICKNAMES.get(uuid);
     }
 
+    public static Component nicknameOrName(Player player) {
+        return nicknameOrName(player.getUniqueId(), player.getName());
+    }
+
+    public static Component nicknameOrName(UUID uuid, String accountName) {
+        Component nickname = forUniqueId(uuid);
+        return nickname == null ? Component.text(accountName) : nickname;
+    }
+
     /** Returns the player's plain nickname, falling back to their account name. */
     public static String plainNicknameOrName(Player player) {
         String nickname = plain(forPlayer(player));

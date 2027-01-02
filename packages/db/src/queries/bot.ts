@@ -1972,6 +1972,7 @@ export async function clearPlayerMinecraftLinkByDiscordId(
 export interface PlayerIdentity {
   minecraft_uuid: string;
   minecraft_username: string | null;
+  nickname: string | null;
   discord_username: string;
   role: string;
 }
@@ -1979,17 +1980,34 @@ export interface PlayerIdentity {
 const PLAYER_IDENTITY_COLUMNS = {
   minecraft_uuid: players.minecraft_uuid,
   minecraft_username: players.minecraft_username,
+  nickname: players.nickname,
   discord_username: players.discord_username,
   role: players.role,
 } as const;
 
 /** Resolve a linked player by Minecraft username (case-insensitive). */
 export function getPlayerByMinecraftUsername(username: string) {
-  return playerIdentity(ilike(players.minecraft_username, username));
+  return playerIdentity(sql`lower(${players.minecraft_username}) = lower(${username})`);
 }
 
 export function getPlayerByMinecraftUuid(uuid: string) {
   return playerIdentity(eq(players.minecraft_uuid, uuid));
+}
+
+/** Use an alt's own nickname without revealing its owner's Discord account. */
+export async function getPlayerInfoByUuid(uuid: string, fallbackName: string | null = null) {
+  const primary = await getPlayerByMinecraftUuid(uuid);
+  const [alt] = primary ? [] : await db
+    .select({ minecraft_username: playerAlts.minecraft_username, nickname: playerAlts.nickname })
+    .from(playerAlts)
+    .where(eq(playerAlts.minecraft_uuid, uuid))
+    .limit(1);
+  return {
+    uuid,
+    username: primary?.minecraft_username ?? alt?.minecraft_username ?? fallbackName,
+    nickname: primary?.nickname ?? alt?.nickname,
+    discordUsername: primary?.discord_username ?? null,
+  };
 }
 
 async function playerIdentity(where: SQL): Promise<PlayerIdentity | null> {
@@ -2014,25 +2032,24 @@ export function getDiscordIdByMinecraftUsername(username: string) {
 export { getCurrentSeason } from "./seasons";
 
 /**
- * Search linked players by Minecraft username substring (case-insensitive) for
+ * Search linked players by Minecraft username or nickname (case-insensitive) for
  * slash-command autocomplete. An empty query returns the first `limit` players
  * alphabetically. LIKE metacharacters in the query are escaped.
  */
-export async function searchPlayersByUsername(
-  query: string,
-  limit = 25,
-): Promise<{ minecraft_uuid: string; minecraft_username: string }[]> {
+export async function searchPlayersByUsername(query: string, limit = 25) {
+  const pattern = `%${query.replace(/[%_\\]/g, (c) => "\\" + c)}%`;
   const rows = await db
     .select({
       minecraft_uuid: players.minecraft_uuid,
       minecraft_username: players.minecraft_username,
+      nickname: players.nickname,
     })
     .from(players)
-    .where(ilike(players.minecraft_username, `%${query.replace(/[%_\\]/g, (c) => "\\" + c)}%`))
+    .where(or(ilike(players.minecraft_username, pattern), ilike(players.nickname, pattern)))
     .orderBy(asc(players.minecraft_username))
     .limit(limit);
   return rows.filter(
-    (r): r is { minecraft_uuid: string; minecraft_username: string } =>
+    (r): r is typeof r & { minecraft_uuid: string; minecraft_username: string } =>
       r.minecraft_uuid !== null && r.minecraft_username !== null,
   );
 }

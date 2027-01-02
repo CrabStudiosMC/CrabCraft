@@ -15,6 +15,7 @@ export const SEASON_SELECT_PREFIX = "playerinfo:season:";
 export interface ResolvedTarget {
   uuid: string;
   username: string | null;
+  nickname?: string | null;
   discordUsername: string | null;
 }
 
@@ -85,7 +86,7 @@ export async function buildPlayerInfoReply(
 
   const { rank, crown_score, gold, silver, bronze } = awards.data?.crown ?? {};
   const displayName =
-    target.username || stats.data?.username || awards.data?.username || target.uuid.slice(0, 8);
+    target.nickname?.trim() || target.username || stats.data?.username || awards.data?.username || target.uuid.slice(0, 8);
 
   const buffer = await generatePlayerCard({
     uuid: target.uuid,

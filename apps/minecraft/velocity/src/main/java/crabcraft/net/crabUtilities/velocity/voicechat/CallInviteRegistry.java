@@ -1,5 +1,7 @@
 package crabcraft.net.crabUtilities.velocity.voicechat;
 
+import net.kyori.adventure.text.Component;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -13,13 +15,14 @@ final class CallInviteRegistry {
 
     record CallCredentials(UUID groupId, String password, long expiresAtMillis) {}
 
-    record Invite(String token, UUID callerId, String callerName,
-                  UUID targetId, String targetName,
+    // Keep display names for cancellation messages after the nickname cache is cleared.
+    record Invite(String token, UUID callerId, Component callerName,
+                  UUID targetId, Component targetName,
                   Object callerSession, Object targetSession,
                   CallCredentials call, boolean callerWasInCall,
                   long expiresAtMillis) {
-        Invite(String token, UUID callerId, String callerName,
-               UUID targetId, String targetName,
+        Invite(String token, UUID callerId, Component callerName,
+               UUID targetId, Component targetName,
                CallCredentials call, boolean callerWasInCall,
                long expiresAtMillis) {
             this(token, callerId, callerName, targetId, targetName,

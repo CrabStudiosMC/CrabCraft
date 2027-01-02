@@ -220,7 +220,7 @@ maintenance:
   disabled: "<#77DD77>Maintenance mode disabled."
   usage: "<#F77069>Usage: /maintenance [on|off|status]"
 
-# /call feedback. <name> is the other player's account name.
+# /call feedback. <name> is the other player's nickname, falling back to their account name.
 voice-calls:
   calling: "<#FC835C>Calling <#FCD05C><name></#FCD05C>…"
   accepted: "<#77DD77>Connecting to <#FCD05C><name></#FCD05C>…"

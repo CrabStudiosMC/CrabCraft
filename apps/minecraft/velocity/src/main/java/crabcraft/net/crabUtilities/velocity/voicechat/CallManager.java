@@ -9,6 +9,7 @@ import crabcraft.net.crabUtilities.config.InvitationMessages;
 import crabcraft.net.crabUtilities.velocity.CrabUtilitiesVelocity;
 import crabcraft.net.crabUtilities.velocity.RedisPools;
 import crabcraft.net.crabUtilities.velocity.VelocityConfig;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import redis.clients.jedis.Jedis;
@@ -194,10 +195,11 @@ public final class CallManager {
         }
         for (CallInviteRegistry.Invite invite : removed) {
             publishRingtoneStops(invite);
-            UUID otherId = invite.callerId().equals(playerId)
-                    ? invite.targetId() : invite.callerId();
+            boolean callerLeft = invite.callerId().equals(playerId);
+            UUID otherId = callerLeft ? invite.targetId() : invite.callerId();
+            Component departedName = callerLeft ? invite.callerName() : invite.targetName();
             plugin.getServer().getPlayer(otherId).ifPresent(other ->
-                    send(other, "cancelled", event.getPlayer().getUsername()));
+                    send(other, "cancelled", departedName));
         }
     }
 
@@ -294,15 +296,16 @@ public final class CallManager {
                 send(currentCaller, "not-connected");
                 return;
             }
+            Component targetName = plugin.getNicknameCache().displayName(targetSession);
             if (!targetRoute.value().equals(state.get(3))) {
-                send(currentCaller, "target-not-connected", targetSession.getUsername());
+                send(currentCaller, "target-not-connected", targetName);
                 return;
             }
             CallInviteRegistry.CallCredentials active = activeCall(jedis, state.get(4));
             CallInviteRegistry.CallCredentials targetCall = activeCall(jedis, state.get(5));
             if (targetCall != null) {
                 send(currentCaller, active != null && targetCall.groupId().equals(active.groupId())
-                        ? "same-call" : "target-in-call", targetSession.getUsername());
+                        ? "same-call" : "target-in-call", targetName);
                 return;
             }
 
@@ -317,8 +320,8 @@ public final class CallManager {
             long ringingStartedAt = System.currentTimeMillis();
             String token = randomSecret(18);
             CallInviteRegistry.Invite invite = new CallInviteRegistry.Invite(
-                    token, callerId, callerSession.getUsername(),
-                    targetId, targetSession.getUsername(), callerSession, targetSession,
+                    token, callerId, plugin.getNicknameCache().displayName(callerSession),
+                    targetId, targetName, callerSession, targetSession,
                     call, callerWasInCall, ringingStartedAt + INVITE_TIMEOUT_MILLIS);
             synchronized (acceptanceLifecycleLock) {
                 if (!running) return;
@@ -333,7 +336,7 @@ public final class CallManager {
                     return;
                 }
                 if (!invites.add(invite, ringingStartedAt)) {
-                    send(liveCaller, "already-ringing", targetSession.getUsername());
+                    send(liveCaller, "already-ringing", targetName);
                     return;
                 }
                 ringingInvite = invite;
@@ -914,9 +917,9 @@ public final class CallManager {
         recipient.sendMessage(plugin.getConfig().messages().render("voice-calls." + key));
     }
 
-    private void send(Player recipient, String key, String name) {
+    private void send(Player recipient, String key, Component name) {
         recipient.sendMessage(plugin.getConfig().messages().render("voice-calls." + key,
-                Placeholder.unparsed("name", name)));
+                Placeholder.component("name", name)));
     }
 
     enum RingDirection { INCOMING, OUTGOING }

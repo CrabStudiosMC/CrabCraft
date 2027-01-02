@@ -5,7 +5,6 @@ import com.velocitypowered.api.proxy.Player;
 import crabcraft.net.crabUtilities.chatbridge.MessageLink;
 import crabcraft.net.crabUtilities.moderation.ModerationMessages;
 import crabcraft.net.crabUtilities.velocity.CrabUtilitiesVelocity;
-import crabcraft.net.crabUtilities.velocity.NicknameComponentParser;
 import crabcraft.net.crabUtilities.velocity.PlayerSettingsService;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.sound.Sound;
@@ -183,9 +182,7 @@ public class MessageManager {
 
     private Component nameComponentFor(CommandSource source) {
         if (source instanceof Player player) {
-            String raw = plugin.getNicknameCache().getRawNickname(player.getUniqueId());
-            Component displayName = raw == null
-                    ? Component.text(player.getUsername()) : NicknameComponentParser.parse(raw);
+            Component displayName = plugin.getNicknameCache().displayName(player);
             return MessageLink.playerName(displayName, player.getUsername(), name ->
                     plugin.getServer().getPlayer(name).filter(plugin.getVanishManager()::isVisible).isPresent());
         }

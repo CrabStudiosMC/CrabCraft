@@ -235,7 +235,7 @@ public class ConnectionListener {
 
         if (lastServer != null && isIgnored(lastServer.getServerInfo().getName())) return;
 
-        Component displayName = getDisplayName(player);
+        Component displayName = plugin.getNicknameCache().displayName(player);
         Component message = plugin.getConfig().messages().render("join-leave-messages.leave",
                 Placeholder.component("name", displayName),
                 Placeholder.unparsed("username", player.getUsername())
@@ -279,7 +279,7 @@ public class ConnectionListener {
     }
 
     private void broadcastSwap(Player player, String currentServerName) {
-        Component displayName = getDisplayName(player);
+        Component displayName = plugin.getNicknameCache().displayName(player);
         Component message = plugin.getConfig().messages().render("join-leave-messages.swap",
                 Placeholder.component("name", displayName),
                 Placeholder.unparsed("username", player.getUsername()),
@@ -293,7 +293,7 @@ public class ConnectionListener {
     }
 
     private void broadcastJoin(Player player, boolean firstJoin) {
-        Component displayName = getDisplayName(player);
+        Component displayName = plugin.getNicknameCache().displayName(player);
         String inGameFormat = firstJoin
                 ? plugin.getConfig().getFirstJoinFormat()
                 : plugin.getConfig().messages().get("join-leave-messages.join");
@@ -324,21 +324,8 @@ public class ConnectionListener {
         plugin.getPgWriter().upsertAltUsername(playerUuid, playerName);
     }
 
-    private Component getDisplayName(Player player) {
-        String raw = plugin.getNicknameCache().getRawNickname(player.getUniqueId());
-        if (raw != null) {
-            return NicknameComponentParser.parse(raw);
-        }
-        return Component.text(player.getUsername());
-    }
-
-    private String getPlainDisplayName(Player player) {
-        String plain = plugin.getNicknameCache().getPlainNickname(player.getUniqueId());
-        return plain != null ? plain : player.getUsername();
-    }
-
     private String formatDiscord(String template, Player player, String serverName) {
-        String name = getPlainDisplayName(player);
+        String name = plugin.getNicknameCache().plainDisplayName(player);
         return DiscordWebhook.format(template, serverName == null
                 ? Map.of("name", name, "username", player.getUsername())
                 : Map.of("name", name, "username", player.getUsername(), "server", serverName));
