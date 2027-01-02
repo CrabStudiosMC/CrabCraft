@@ -1,8 +1,8 @@
 package crabcraft.net.crabUtilities.moderation;
 
+import crabcraft.net.crabUtilities.CrabMessages;
 import crabcraft.net.crabUtilities.config.MessageTemplates;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 
@@ -10,12 +10,11 @@ import java.time.Instant;
 import java.util.StringJoiner;
 
 public final class ModerationMessages {
-    private static final TextColor PEACH = TextColor.color(0xFDBA74);
 
     private ModerationMessages() {}
 
     public static Component name(String value) {
-        return Component.text(value, PEACH);
+        return Component.text(value, CrabMessages.HIGHLIGHT);
     }
 
     public static TagResolver appeal(MessageTemplates messages) {

@@ -13,7 +13,6 @@ import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickCallback;
 import net.kyori.adventure.text.event.ClickEvent;
-import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -48,7 +47,7 @@ public final class TagsDialog implements Listener {
         TagCache.Entry entry = service.cache().get(playerId);
         TagDefinition saved = entry == null ? null : entry.snapshot().selectedTag();
         Component icon = saved != null && saved.enabled() ? entry.icons().get(saved.id()) : null;
-        Component label = Component.text("Tags", NamedTextColor.WHITE);
+        Component label = CrabMessages.text("Tags");
         return icon == null ? label : Component.empty().append(icon).append(Component.space()).append(label);
     }
 
@@ -123,7 +122,7 @@ public final class TagsDialog implements Listener {
                 () -> show(player, page - 1)));
         if (page + 1 < pages) buttons.add(choice(player, generation, width, CrabMessages.text("Next page"), null,
                 () -> show(player, page + 1)));
-        buttons.add(ActionButton.create(Component.text("Back", NamedTextColor.WHITE),
+        buttons.add(ActionButton.create(CrabMessages.text("Back"),
                 CrabMessages.text("Back to settings"), 290, DialogAction.staticAction(ClickEvent.runCommand("/settings"))));
 
         List<DialogBody> body = new ArrayList<>();
@@ -141,7 +140,7 @@ public final class TagsDialog implements Listener {
     }
 
     private static Component tagLabel(String name, Component icon, boolean selected) {
-        Component label = selected ? CrabMessages.success(name) : Component.text(name, NamedTextColor.WHITE);
+        Component label = selected ? CrabMessages.success(name) : CrabMessages.text(name);
         return icon == null ? label : Component.empty().append(icon).append(Component.space()).append(label);
     }
 
@@ -182,7 +181,7 @@ public final class TagsDialog implements Listener {
     }
 
     public ActionButton done(Player player, long generation, int width) {
-        return ActionButton.create(Component.text("Done", NamedTextColor.WHITE), null, width,
+        return ActionButton.create(CrabMessages.text("Done"), null, width,
                 click(player, generation, () -> {
                     dismiss(player);
                     player.closeDialog();

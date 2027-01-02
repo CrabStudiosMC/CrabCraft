@@ -6,9 +6,9 @@ vanish:
   chat-blocked: "<#F77069>Chat blocked while vanished. Use /msg, /r or /sc."
 
 private-messages:
-  outgoing-format: "<gold>(to <target>) <white><message>"
-  incoming-format: "<gold>(from <sender>) <white><message>"
-  spy-format: "<gray>[SPY] (<sender> → <target>) <white><message>"
+  outgoing-format: "<#FC835C>(to <#FCD05C><target></#FCD05C>)</#FC835C> <#F4F1EA><message></#F4F1EA>"
+  incoming-format: "<#FC835C>(from <#FCD05C><sender></#FCD05C>)</#FC835C> <#F4F1EA><message></#F4F1EA>"
+  spy-format: "<#FC835C>[SPY]</#FC835C> <#B0B0B0>(<#FCD05C><sender></#FCD05C> → <#FCD05C><target></#FCD05C>)</#B0B0B0> <#F4F1EA><message></#F4F1EA>"
 
   player-not-found: "<#F77069>Player not found."
   no-reply-target: "<#F77069>You have no one to reply to."
@@ -17,7 +17,10 @@ private-messages:
 
 # <name> shows the display name. <username> shows the account name.
 join-leave-messages:
-  first-join: "<yellow><name> joined the game for the first time</yellow>"
+  first-join: "<#FCD05C><name></#FCD05C> <#F4F1EA>joined the game <#FCD05C>for the first time</#FCD05C></#F4F1EA>"
+  join: "<#FCD05C><name></#FCD05C> <#F4F1EA>joined the game</#F4F1EA>"
+  leave: "<#FCD05C><name></#FCD05C> <#F4F1EA>left the game</#F4F1EA>"
+  swap: "<#FCD05C><name></#FCD05C> <#F4F1EA>swapped to the <#FCD05C><server></#FCD05C> server</#F4F1EA>"
 
   # Discord uses {name} or {username}. Only swaps support {server}.
   discord:
@@ -28,7 +31,7 @@ join-leave-messages:
 
 # Both servers can show a mute reminder.
 punishments:
-  appeal: '<click:open_url:"https://discord.crabcraft.net">discord.crabcraft.net</click>'
+  appeal: '<#FCD05C><click:open_url:"https://discord.crabcraft.net">discord.crabcraft.net</click></#FCD05C>'
   mute-reminder:
     temporary: |-
       <#F77069>You can use text and voice chat again in <#FCD05C><remaining></#FCD05C>.
@@ -41,83 +44,83 @@ punishments:
 
   # Player notices
   warning: |-
-    <#F97316>You've received a warning from the moderators.
-    <#FDBA74><reason>
+    <#FCD05C>You've received a warning from the moderators.
+    <#F4F1EA><reason>
   kick: |-
-    <#F97316>You were kicked from CrabCraft
-    <#FDBA74><reason>
+    <#F77069>You were kicked from CrabCraft
+    <#F4F1EA><reason>
 
-    <gray>You can rejoin when you're ready.
+    <#B0B0B0>You can rejoin when you're ready.
   mute:
     temporary: |-
-      <#F97316>You've been muted.
-      <#FDBA74><reason>
-      <gray>You can use text and voice chat again in <remaining>.
+      <#F77069>You've been muted.
+      <#F4F1EA><reason>
+      <#B0B0B0>You can use text and voice chat again in <#FCD05C><remaining></#FCD05C>.
     permanent: |-
-      <#F97316>You've been muted.
-      <#FDBA74><reason>
-      <gray>You can't use text or voice chat.
+      <#F77069>You've been muted.
+      <#F4F1EA><reason>
+      <#B0B0B0>You can't use text or voice chat.
 
   # <remaining> counts down. <duration> is the full length. <id> is the ban number.
   ban:
     temporary: |-
-      <#F97316>You're temporarily banned from CrabCraft
-      <#FDBA74><reason>
+      <#F77069>You're temporarily banned from CrabCraft
+      <#F4F1EA><reason>
 
-      <gray>You can rejoin in <remaining>.
+      <#B0B0B0>You can rejoin in <#FCD05C><remaining></#FCD05C>.
       A moderator issued this ban on <issued_at>.
 
       Want us to review it? Open a ticket at
-      <appeal> and include ban <gold>#<id></gold>.
+      <appeal> and include ban <#FCD05C>#<id></#FCD05C>.
     permanent: |-
-      <#F97316>You're permanently banned from CrabCraft
-      <#FDBA74><reason>
+      <#F77069>You're permanently banned from CrabCraft
+      <#F4F1EA><reason>
 
-      <gray>A moderator issued this ban on <issued_at>.
+      <#B0B0B0>A moderator issued this ban on <issued_at>.
 
       Want us to review it? Open a ticket at
-      <appeal> and include ban <gold>#<id></gold>.
+      <appeal> and include ban <#FCD05C>#<id></#FCD05C>.
   ip-ban:
     temporary: |-
-      <#F97316>This IP address is temporarily banned from CrabCraft
-      <#FDBA74><reason>
+      <#F77069>This IP address is temporarily banned from CrabCraft
+      <#F4F1EA><reason>
 
-      <gray>The ban ends in <remaining>.
+      <#B0B0B0>The ban ends in <#FCD05C><remaining></#FCD05C>.
       A moderator issued this ban on <issued_at>.
 
       Sharing a connection? Open a ticket at
-      <appeal> and include ban <gold>#<id></gold>.
+      <appeal> and include ban <#FCD05C>#<id></#FCD05C>.
     permanent: |-
-      <#F97316>This IP address is permanently banned from CrabCraft
-      <#FDBA74><reason>
+      <#F77069>This IP address is permanently banned from CrabCraft
+      <#F4F1EA><reason>
 
-      <gray>A moderator issued this ban on <issued_at>.
+      <#B0B0B0>A moderator issued this ban on <issued_at>.
 
       Sharing a connection? Open a ticket at
-      <appeal> and include ban <gold>#<id></gold>.
+      <appeal> and include ban <#FCD05C>#<id></#FCD05C>.
 
   # Staff notifications. Add the account count for group bans and the reason when present.
   staff:
-    format: "<gray><action><accounts>.<reason_suffix>"
-    accounts: " (<count> accounts)"
-    reason-suffix: " <#FDBA74><reason>"
+    format: "<#F4F1EA><action><accounts>.<reason_suffix>"
+    accounts: "<#B0B0B0> (<count> accounts)</#B0B0B0>"
+    reason-suffix: " <#B0B0B0><reason></#B0B0B0>"
     warning: "<staff> warned <player>"
     kick: "<staff> kicked <player>"
     mute: "<staff> muted <player> permanently"
-    temp-mute: "<staff> muted <player> for <duration>"
+    temp-mute: "<staff> muted <player> for <#FCD05C><duration></#FCD05C>"
     ban: "<staff> banned <player> permanently"
-    temp-ban: "<staff> banned <player> for <duration>"
+    temp-ban: "<staff> banned <player> for <#FCD05C><duration></#FCD05C>"
     ip-ban: "<staff> permanently banned <player>'s IP address"
-    temp-ip-ban: "<staff> banned <player>'s IP address for <duration>"
+    temp-ip-ban: "<staff> banned <player>'s IP address for <#FCD05C><duration></#FCD05C>"
     unwarn: "<staff> removed <player>'s warning"
     unmute: "<staff> unmuted <player>"
     unban: "<staff> unbanned <player>"
     unban-ip: "<staff> lifted the IP ban on <player>"
     hover:
-      title: "<#F97316><type> <gold>#<id>"
-      kick-reason: "<#FDBA74><reason>"
-      duration: "<gray>Duration <duration>"
-      server: "<gray>Server <server>"
+      title: "<#FC835C><type> <#FCD05C>#<id>"
+      kick-reason: "<#F4F1EA><reason>"
+      duration: "<#FC835C>Duration <#F4F1EA><duration>"
+      server: "<#FC835C>Server <#F4F1EA><server>"
       permanent: "forever"
 
   # Velocity supplies these labels to Paper's history and edit dialogs.
@@ -166,7 +169,7 @@ punishments:
     dialog-unavailable: "<#F77069>Cannot open this punishment dialogue."
     dialog-failed: "<#F77069>Couldn't open the punishment dialogue. Try again."
     dialog-expired: "<#F77069>This dialogue expired. Reopen it."
-    starting: "<#F43F5E>The server is starting. Please try again later."
+    starting: "<#F77069>The server is starting. Please try again later."
     reloaded: "<#F77069>Moderation reloaded. Try again."
     busy: "<#F77069>Moderation is busy. Try again."
     data-error: "<#F77069>Unable to save or load moderation data."
@@ -211,8 +214,51 @@ punishments:
 # /maintenance controls access. These settings only change the wording.
 maintenance:
   disconnect: |-
-    <#F97316>CrabCraft is down for maintenance
-    <gray>Please try again in a little while.
+    <#F77069>CrabCraft is down for maintenance
+    <#B0B0B0>Please try again in a little while.
   enabled: "<#FCD05C>Maintenance mode enabled."
   disabled: "<#77DD77>Maintenance mode disabled."
   usage: "<#F77069>Usage: /maintenance [on|off|status]"
+
+# /call feedback. <name> is the other player's account name.
+voice-calls:
+  calling: "<#FC835C>Calling <#FCD05C><name></#FCD05C>…"
+  accepted: "<#77DD77>Connecting to <#FCD05C><name></#FCD05C>…"
+  target-accepted: "<#FCD05C><name></#FCD05C><#77DD77> accepted your call. Connecting…"
+  declined: "<#77DD77>Call declined."
+  target-declined: "<#F77069><name> declined your call."
+  no-answer: "<#FCD05C><name></#FCD05C><#F4F1EA> didn't answer."
+  missed: "<#FC835C>Missed call from <#FCD05C><name></#FCD05C>."
+
+  usage: '<#F77069>Usage: /call \<player>'
+  player-not-found: "<#F77069>Player not found."
+  players-only: "<#F77069>Only players can use /call."
+  cancelled: "<#F77069><name> went offline. Call cancelled."
+  target-not-connected: "<#F77069><name> isn't connected to Simple Voice Chat."
+  same-call: "<#F77069><name> is already in your call."
+  target-in-call: "<#F77069><name> is in another call."
+  already-ringing: "<#F77069><name> has an incoming call."
+  both-not-connected: "<#F77069>Both players must connect to Simple Voice Chat."
+  self-call: "<#F77069>You can't call yourself."
+  cooldown: "<#F77069>Wait a moment before calling again."
+  target-offline: "<#F77069>That player went offline."
+  connecting: "<#F77069>Calls are connecting. Try again shortly."
+  unavailable: "<#F77069>Voice calls are unavailable."
+  too-many-calls: "<#F77069>Wait for a call to be answered."
+  not-connected: "<#F77069>Connect to Simple Voice Chat to call."
+  server-changed: "<#F77069>A player switched servers or left. Try again."
+  invalid-invite: "<#F77069>That call invite is invalid or expired."
+  caller-offline: "<#F77069>The caller went offline."
+  caller-left: "<#F77069>The caller left the call."
+  already-in-call: "<#F77069>You're in another call."
+  disconnected: "<#F77069>One of you disconnected. Call again."
+  failed: "<#F77069>Call failed. One of you disconnected."
+  busy: "<#F77069>Calls are busy. Try again shortly."
+
+# Button actions are always bound to the original invitation.
+invitations:
+  accept: "<#77DD77>[Accept]"
+  decline: "<#F77069>[Decline]"
+  accept-hover: "<#F4F1EA>Accept request"
+  decline-hover: "<#F4F1EA>Decline request"
+  call: "<#FCD05C><sender> <#F4F1EA>is calling you. <#B0B0B0>Expires in <seconds> seconds."

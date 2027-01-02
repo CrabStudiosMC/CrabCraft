@@ -5,11 +5,12 @@ import com.velocitypowered.api.event.PostOrder;
 import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.scheduler.ScheduledTask;
-import crabcraft.net.crabUtilities.CrabMessages;
+import crabcraft.net.crabUtilities.config.InvitationMessages;
 import crabcraft.net.crabUtilities.velocity.CrabUtilitiesVelocity;
 import crabcraft.net.crabUtilities.velocity.RedisPools;
 import crabcraft.net.crabUtilities.velocity.VelocityConfig;
 import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.JedisPool;
 import redis.clients.jedis.JedisPoolConfig;
@@ -158,11 +159,11 @@ public final class CallManager {
 
     public void invite(Player caller, Player target) {
         if (caller.getUniqueId().equals(target.getUniqueId())) {
-            error(caller, "You can't call yourself.");
+            send(caller, "self-call");
             return;
         }
         if (!reserveInviteSlot(caller.getUniqueId(), System.currentTimeMillis())) {
-            error(caller, "Wait a moment before calling again.");
+            send(caller, "cooldown");
             return;
         }
         submit(caller, () -> createInvite(caller, target));
@@ -196,7 +197,7 @@ public final class CallManager {
             UUID otherId = invite.callerId().equals(playerId)
                     ? invite.targetId() : invite.callerId();
             plugin.getServer().getPlayer(otherId).ifPresent(other ->
-                    error(other, event.getPlayer().getUsername() + " went offline. Call cancelled."));
+                    send(other, "cancelled", event.getPlayer().getUsername()));
         }
     }
 
@@ -255,26 +256,26 @@ public final class CallManager {
         Player currentTarget = plugin.getServer().getPlayer(targetId).orElse(null);
         if (currentCaller != callerSession || currentTarget != targetSession) {
             if (currentCaller == callerSession) {
-                error(currentCaller, "That player went offline.");
+                send(currentCaller, "target-offline");
             }
             return;
         }
         var callerRoute = locationTracker.currentRoute(callerSession);
         var targetRoute = locationTracker.currentRoute(targetSession);
         if (callerRoute == null || targetRoute == null) {
-            error(currentCaller, "Calls are connecting. Try again shortly.");
+            send(currentCaller, "connecting");
             return;
         }
 
         JedisPool pool = jedisPool;
         if (pool == null || pool.isClosed()) {
-            error(currentCaller, "Voice calls are unavailable.");
+            send(currentCaller, "unavailable");
             return;
         }
 
         long now = System.currentTimeMillis();
         if (!invites.hasOutgoingCapacity(callerId, MAXIMUM_OUTGOING_INVITES, now)) {
-            error(currentCaller, "Wait for a call to be answered.");
+            send(currentCaller, "too-many-calls");
             return;
         }
         CallInviteRegistry.Invite ringingInvite = null;
@@ -286,23 +287,22 @@ public final class CallManager {
                     playerGroupKey(callerId), playerGroupKey(targetId));
             if (!callerRoute.value().equals(state.get(0))
                     || !targetRoute.value().equals(state.get(1))) {
-                error(currentCaller, "Calls are connecting. Try again shortly.");
+                send(currentCaller, "connecting");
                 return;
             }
             if (!callerRoute.value().equals(state.get(2))) {
-                error(currentCaller, "Connect to Simple Voice Chat to call.");
+                send(currentCaller, "not-connected");
                 return;
             }
             if (!targetRoute.value().equals(state.get(3))) {
-                error(currentCaller, targetSession.getUsername() + " isn't connected to Simple Voice Chat.");
+                send(currentCaller, "target-not-connected", targetSession.getUsername());
                 return;
             }
             CallInviteRegistry.CallCredentials active = activeCall(jedis, state.get(4));
             CallInviteRegistry.CallCredentials targetCall = activeCall(jedis, state.get(5));
             if (targetCall != null) {
-                error(currentCaller, active != null && targetCall.groupId().equals(active.groupId())
-                        ? targetSession.getUsername() + " is already in your call."
-                        : targetSession.getUsername() + " is in another call.");
+                send(currentCaller, active != null && targetCall.groupId().equals(active.groupId())
+                        ? "same-call" : "target-in-call", targetSession.getUsername());
                 return;
             }
 
@@ -328,12 +328,12 @@ public final class CallManager {
                         || !callerRoute.equals(locationTracker.currentRoute(callerSession))
                         || !targetRoute.equals(locationTracker.currentRoute(targetSession))) {
                     if (liveCaller == callerSession) {
-                        error(liveCaller, "A player switched servers or left. Try again.");
+                        send(liveCaller, "server-changed");
                     }
                     return;
                 }
                 if (!invites.add(invite, ringingStartedAt)) {
-                    error(liveCaller, targetSession.getUsername() + " has an incoming call.");
+                    send(liveCaller, "already-ringing", targetSession.getUsername());
                     return;
                 }
                 ringingInvite = invite;
@@ -355,7 +355,7 @@ public final class CallManager {
             }
             if (!running) return;
             plugin.getLogger().warn("Could not create voice call invitation", e);
-            error(currentCaller, "Voice calls are unavailable.");
+            send(currentCaller, "unavailable");
         }
     }
 
@@ -380,7 +380,7 @@ public final class CallManager {
         if (taken.isEmpty()) {
             if (expiredRinging != null) publishRingtoneStops(expiredRinging);
             plugin.getServer().getPlayer(targetId).ifPresent(player ->
-                    error(player, "That call invite is invalid or expired."));
+                    send(player, "invalid-invite"));
             return;
         }
 
@@ -391,14 +391,14 @@ public final class CallManager {
         if (caller != invite.callerSession() || target != invite.targetSession()
                 || target != acceptingSession) {
             if (target == acceptingSession) {
-                error(target, "The caller went offline.");
+                send(target, "caller-offline");
             }
             return;
         }
 
         JedisPool pool = jedisPool;
         if (pool == null || pool.isClosed()) {
-            error(target, "Voice calls are unavailable.");
+            send(target, "unavailable");
             return;
         }
 
@@ -410,12 +410,12 @@ public final class CallManager {
                     || (callerCall != null
                             && !callerCall.password().equals(invite.call().password()))
                     || (invite.callerWasInCall() && callerCall == null)) {
-                error(target, "The caller left the call.");
+                send(target, "caller-left");
                 return;
             }
             CallInviteRegistry.CallCredentials targetCall = activeCall(jedis, targetGroupValue);
             if (targetCall != null && !targetCall.groupId().equals(invite.call().groupId())) {
-                error(target, "You're in another call.");
+                send(target, "already-in-call");
                 return;
             }
 
@@ -424,7 +424,7 @@ public final class CallManager {
             PlayerLocationTracker.RouteSnapshot targetRoute =
                     locationTracker.currentRoute(target);
             if (callerRoute == null || targetRoute == null) {
-                error(target, "One of you disconnected. Call again.");
+                send(target, "disconnected");
                 return;
             }
 
@@ -440,7 +440,7 @@ public final class CallManager {
                 if (!running) return;
                 if (plugin.getServer().getPlayer(invite.callerId()).orElse(null) != caller
                         || plugin.getServer().getPlayer(targetId).orElse(null) != target) {
-                    error(target, "One of you disconnected. Call again.");
+                    send(target, "disconnected");
                     return;
                 }
                 Object result = jedis.eval(ACCEPT_CALL_SCRIPT,
@@ -472,29 +472,25 @@ public final class CallManager {
                                 nullToEmpty(callerGroupValue),
                                 nullToEmpty(targetGroupValue)));
                 if (result instanceof Number code && code.longValue() == -1L) {
-                    String message = "Both players must connect to Simple Voice Chat.";
-                    error(caller, message);
-                    error(target, message);
+                    send(caller, "both-not-connected");
+                    send(target, "both-not-connected");
                     return;
                 }
                 if (!(result instanceof Number) || ((Number) result).longValue() != 1L) {
-                    error(target, "One of you disconnected. Call again.");
-                    error(caller, "Call failed. One of you disconnected.");
+                    send(target, "disconnected");
+                    send(caller, "failed");
                     return;
                 }
                 invites.activate(invite.callerId(), invite.call().groupId());
 
-                target.sendMessage(CrabMessages.success("Connecting to ")
-                        .append(CrabMessages.highlight(invite.callerName()))
-                        .append(CrabMessages.success("…")));
-                caller.sendMessage(CrabMessages.highlight(invite.targetName())
-                        .append(CrabMessages.success(" accepted your call. Connecting…")));
+                send(target, "accepted", invite.callerName());
+                send(caller, "target-accepted", invite.targetName());
             }
         } catch (Exception e) {
             if (!running) return;
             plugin.getLogger().warn("Could not connect voice call", e);
-            error(target, "Voice calls are unavailable.");
-            error(caller, "Voice calls are unavailable.");
+            send(target, "unavailable");
+            send(caller, "unavailable");
         }
     }
 
@@ -519,15 +515,15 @@ public final class CallManager {
         if (taken.isEmpty()) {
             if (expiredRinging != null) publishRingtoneStops(expiredRinging);
             plugin.getServer().getPlayer(targetId).ifPresent(player ->
-                    error(player, "That call invite is invalid or expired."));
+                    send(player, "invalid-invite"));
             return;
         }
         CallInviteRegistry.Invite invite = taken.get();
         publishRingtoneStops(invite);
         plugin.getServer().getPlayer(targetId).ifPresent(player ->
-                player.sendMessage(CrabMessages.success("Call declined.")));
+                send(player, "declined"));
         plugin.getServer().getPlayer(invite.callerId()).ifPresent(player ->
-                player.sendMessage(CrabMessages.error(invite.targetName() + " declined your call.")));
+                send(player, "target-declined", invite.targetName()));
     }
 
     private void beginRinging(CallInviteRegistry.Invite invite, Player caller, Player target,
@@ -557,13 +553,11 @@ public final class CallManager {
         if (replaced != null) replaced.cancel();
         publishRingtoneStarts(jedis, invite);
 
-        target.sendMessage(CrabMessages.invitation(invite.callerName(), " is calling you.",
+        target.sendMessage(InvitationMessages.render(plugin.getConfig().messages(), "call", invite.callerName(),
                 Duration.ofMillis(INVITE_TIMEOUT_MILLIS).toSeconds(),
                 ClickEvent.runCommand(acceptCommand(invite.token())),
                 ClickEvent.runCommand(declineCommand(invite.token()))));
-        caller.sendMessage(CrabMessages.accent("Calling ")
-                .append(CrabMessages.highlight(invite.targetName()))
-                .append(CrabMessages.accent("…")));
+        send(caller, "calling", invite.targetName());
     }
 
     private void retryRingtoneStart(String token) {
@@ -591,12 +585,9 @@ public final class CallManager {
         CallInviteRegistry.Invite invite = expired.get();
         publishRingtoneStops(invite);
         plugin.getServer().getPlayer(invite.callerId()).ifPresent(player ->
-                player.sendMessage(CrabMessages.highlight(invite.targetName())
-                        .append(CrabMessages.text(" didn't answer."))));
+                send(player, "no-answer", invite.targetName()));
         plugin.getServer().getPlayer(invite.targetId()).ifPresent(player ->
-                player.sendMessage(CrabMessages.accent("Missed call from ")
-                        .append(CrabMessages.highlight(invite.callerName()))
-                        .append(CrabMessages.accent("."))));
+                send(player, "missed", invite.callerName()));
     }
 
     private CallInviteRegistry.CallCredentials activeCall(Jedis jedis, String groupValue) {
@@ -617,13 +608,13 @@ public final class CallManager {
 
     private void submit(Player feedback, Runnable operation) {
         if (!running) {
-            error(feedback, "Voice calls are unavailable.");
+            send(feedback, "unavailable");
             return;
         }
         try {
             worker.execute(operation);
         } catch (RejectedExecutionException e) {
-            error(feedback, "Calls are busy. Try again shortly.");
+            send(feedback, "busy");
         }
     }
 
@@ -919,8 +910,13 @@ public final class CallManager {
         return VOICE_READY_KEY_PREFIX + playerId;
     }
 
-    private static void error(Player player, String message) {
-        player.sendMessage(CrabMessages.error(message));
+    private void send(Player recipient, String key) {
+        recipient.sendMessage(plugin.getConfig().messages().render("voice-calls." + key));
+    }
+
+    private void send(Player recipient, String key, String name) {
+        recipient.sendMessage(plugin.getConfig().messages().render("voice-calls." + key,
+                Placeholder.unparsed("name", name)));
     }
 
     enum RingDirection { INCOMING, OUTGOING }

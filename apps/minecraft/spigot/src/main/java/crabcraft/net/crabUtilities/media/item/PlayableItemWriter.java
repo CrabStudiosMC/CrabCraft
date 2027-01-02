@@ -11,8 +11,6 @@ import io.papermc.paper.registry.RegistryKey;
 import io.papermc.paper.registry.keys.InstrumentKeys;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
-import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.MusicInstrument;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
@@ -59,7 +57,7 @@ public final class PlayableItemWriter {
       model = feature.getMediaConfig().rules().get(kind).model();
     }
     ItemMeta meta = MediaItemCodec.requireMeta(held);
-    decorate(meta, name);
+    decorate(meta, feature.getMessages().component("item-name", shortened(name)));
     MediaItemCodec.writeDisc(meta, source, name, volume, range);
     held.setItemMeta(meta);
 
@@ -89,18 +87,18 @@ public final class PlayableItemWriter {
     } else if (authorisedSource(player, source) == null) return;
     String originalInstrument = originalInstrument(held);
     ItemMeta meta = MediaItemCodec.requireMeta(held);
-    decorate(meta, name);
+    Component title = feature.getMessages().component("item-name", shortened(name));
+    decorate(meta, title);
     MediaItemCodec.writeHorn(meta, source, name, volume, originalInstrument);
     held.setItemMeta(meta);
 
-    String title = shortened(name);
     float duration = Math.max(1, feature.getMediaConfig().horns().maxSeconds());
     held.setData(DataComponentTypes.INSTRUMENT, MusicInstrument.create(factory -> factory.empty()
       // Inline, zero-range event. Minecraft 26.4 removed the old registered silent sound.
       .soundEvent(sound -> sound.empty().location(Key.key(MediaItemCodec.SILENT_HORN_SOUND)).fixedRange(0f))
       .duration(duration)
       .range(16f)
-      .description(Component.text(title))));
+      .description(title)));
 
     describe(player, "command.horn.create.messages.", name, source, volume, 0);
     prewarmHorn(player, source, volume);
@@ -165,9 +163,8 @@ public final class PlayableItemWriter {
     return false;
   }
 
-  private static void decorate(ItemMeta meta, String name) {
-    meta.displayName(Component.text(shortened(name), NamedTextColor.WHITE)
-      .decoration(TextDecoration.ITALIC, false));
+  private static void decorate(ItemMeta meta, Component name) {
+    meta.displayName(name);
     meta.addItemFlags(ItemFlag.values());
   }
 

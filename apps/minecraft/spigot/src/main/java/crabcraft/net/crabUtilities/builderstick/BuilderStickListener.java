@@ -111,7 +111,7 @@ public final class BuilderStickListener implements Listener {
             }
             current = next;
         }
-        player.sendActionBar(CrabMessages.highlight("Builder's Stick")
+        player.sendActionBar(CrabMessages.accent("Builder's Stick")
                 .append(CrabMessages.muted("  ·  "))
                 .append(CrabMessages.text(key))
                 .append(CrabMessages.muted("  →  "))

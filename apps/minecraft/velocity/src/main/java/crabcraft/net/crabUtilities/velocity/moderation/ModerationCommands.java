@@ -1,12 +1,13 @@
 package crabcraft.net.crabUtilities.velocity.moderation;
 
 import com.mojang.brigadier.Command;
-import com.mojang.brigadier.LiteralMessage;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.velocitypowered.api.command.CommandSource;
+import com.velocitypowered.api.command.VelocityBrigadierMessage;
 import com.velocitypowered.api.proxy.Player;
+import crabcraft.net.crabUtilities.CrabMessages;
 import crabcraft.net.crabUtilities.velocity.CrabUtilitiesVelocity;
 
 import java.util.List;
@@ -82,7 +83,8 @@ public final class ModerationCommands {
         plugin.getModeration().suggestions("editpunishment").forEach(p -> {
             String id = prefix + p.id();
             if (id.startsWith(builder.getRemaining())) {
-                builder.suggest(id, new LiteralMessage(p.player() + " · " + (p.ipBan() ? "IP ban" : p.type())));
+                builder.suggest(id, VelocityBrigadierMessage.tooltip(CrabMessages.highlight(p.player())
+                        .append(CrabMessages.text(" · " + (p.ipBan() ? "IP ban" : p.type())))));
             }
         });
         return builder.buildFuture();

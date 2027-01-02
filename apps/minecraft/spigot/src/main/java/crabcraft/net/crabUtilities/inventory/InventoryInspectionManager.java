@@ -6,7 +6,7 @@ import io.papermc.paper.adventure.PaperAdventure;
 import io.papermc.paper.connection.PlayerConfigurationConnection;
 import io.papermc.paper.connection.PlayerLoginConnection;
 import io.papermc.paper.event.connection.PlayerConnectionValidateLoginEvent;
-import net.minecraft.network.chat.Component;
+import net.kyori.adventure.text.Component;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.inventory.ContainerInput;
 import org.bukkit.Bukkit;
@@ -143,13 +143,15 @@ public final class InventoryInspectionManager implements Listener, CommandExecut
             OfflinePlayerInventoryStore.Snapshot snapshot = null;
             Inventory inventory;
             int slots = enderChest ? 27 : 41;
-            String title = (enderChest ? "Ender chest: " : "Inventory: ") + target.name();
+            Component title = self
+                    ? Component.translatable("container.enderchest").color(CrabMessages.ACCENT)
+                    : CrabMessages.label(enderChest ? "Ender chest" : "Inventory", target.name());
             if (online != null) {
                 inventory = enderChest ? online.getEnderChest()
                         : new CraftInventory(new InspectionContainer(((CraftPlayer) online).getHandle().getInventory(), slots));
             } else {
                 snapshot = store.load(target.uuid(), target.name(), enderChest);
-                inventory = Bukkit.createInventory(null, enderChest ? 27 : 45, CrabMessages.text(title));
+                inventory = Bukkit.createInventory(null, enderChest ? 27 : 45, title);
                 ItemStack[] contents = snapshot.contents();
                 for (int slot = 0; slot < slots; slot++) inventory.setItem(slot, contents[slot]);
             }
@@ -157,15 +159,15 @@ public final class InventoryInspectionManager implements Listener, CommandExecut
                 ItemStack padding = new ItemStack(Material.GRAY_STAINED_GLASS_PANE);
                 padding.editMeta(meta -> meta.displayName(CrabMessages.muted("Unused slot")));
                 for (int slot = slots; slot < inventory.getSize(); slot++) inventory.setItem(slot, padding);
-                viewer.sendMessage(CrabMessages.muted("Bottom row: boots, leggings, chestplate, helmet, offhand. Click or drag to edit."));
+                viewer.sendMessage(CrabMessages.label("Bottom row", "boots, leggings, chestplate, helmet, offhand.")
+                        .append(CrabMessages.muted(" Click or drag to edit.")));
             }
             Session session = new Session(key, viewer, inventory, slots, permission + ".modify", snapshot,
                     target.name(), label);
-            Component menuTitle = self ? Component.translatable("container.enderchest")
-                    : PaperAdventure.asVanilla(CrabMessages.text(title));
             var player = ((CraftPlayer) viewer).getHandle();
             if (player.openMenu(new SimpleMenuProvider(
-                    (id, ignored, opener) -> new InspectionMenu(session, opener, id), menuTitle)).isPresent()) {
+                    (id, ignored, opener) -> new InspectionMenu(session, opener, id),
+                    PaperAdventure.asVanilla(title))).isPresent()) {
                 if (!self) sessions.put(key, session);
                 viewers.put(viewer.getUniqueId(), session);
             }

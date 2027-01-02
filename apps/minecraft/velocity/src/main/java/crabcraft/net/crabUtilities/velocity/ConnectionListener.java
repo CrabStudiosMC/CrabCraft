@@ -236,9 +236,9 @@ public class ConnectionListener {
         if (lastServer != null && isIgnored(lastServer.getServerInfo().getName())) return;
 
         Component displayName = getDisplayName(player);
-        Component message = MINI_MESSAGE.deserialize(
-                "<yellow><name> left the game</yellow>",
-                Placeholder.component("name", displayName)
+        Component message = plugin.getConfig().messages().render("join-leave-messages.leave",
+                Placeholder.component("name", displayName),
+                Placeholder.unparsed("username", player.getUsername())
         );
         broadcast(message);
 
@@ -280,9 +280,9 @@ public class ConnectionListener {
 
     private void broadcastSwap(Player player, String currentServerName) {
         Component displayName = getDisplayName(player);
-        Component message = MINI_MESSAGE.deserialize(
-                "<yellow><name> swapped to the <server> server</yellow>",
+        Component message = plugin.getConfig().messages().render("join-leave-messages.swap",
                 Placeholder.component("name", displayName),
+                Placeholder.unparsed("username", player.getUsername()),
                 Placeholder.unparsed("server", currentServerName)
         );
         broadcast(message);
@@ -296,7 +296,7 @@ public class ConnectionListener {
         Component displayName = getDisplayName(player);
         String inGameFormat = firstJoin
                 ? plugin.getConfig().getFirstJoinFormat()
-                : "<yellow><name> joined the game</yellow>";
+                : plugin.getConfig().messages().get("join-leave-messages.join");
         Component message = MINI_MESSAGE.deserialize(inGameFormat,
                 Placeholder.component("name", displayName),
                 Placeholder.unparsed("username", player.getUsername())

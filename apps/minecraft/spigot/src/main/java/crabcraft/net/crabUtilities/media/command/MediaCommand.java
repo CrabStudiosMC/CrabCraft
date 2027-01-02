@@ -30,10 +30,11 @@ public enum MediaCommand implements BasicCommand {
   @Override public void execute(@NotNull CommandSourceStack source, @NotNull String[] args) {
     CommandSender sender = source.getSender();
     String action = args.length == 0 ? "create" : args[0].toLowerCase(Locale.ROOT);
+    var messages = MediaFeature.get().getMessages();
     boolean horn = this == HORN;
     if (this == CD) {
       if (args.length == 0 || !SHORTCUTS.contains(action)) {
-        sender.sendMessage(CrabMessages.error("Usage: /cd <create|edit|clear|horn|help>"));
+        sender.sendMessage(messages.component("command.usage"));
         return;
       }
       if (action.equals("help")) {
@@ -44,7 +45,6 @@ public enum MediaCommand implements BasicCommand {
       if (horn) action = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "create";
     }
 
-    var messages = MediaFeature.get().getMessages();
     if (!(sender instanceof Player player)) {
       sender.sendMessage(messages.component("error.command.cant-perform"));
     } else if (!player.hasPermission(CREATE)) {

@@ -5,6 +5,7 @@ global-chat:
     highlight: "<yellow><name></yellow>"
 
 vanish:
+  reminder: "<#F4F1EA>You are <#FC835C>vanished</#FC835C></#F4F1EA>"
   chat-blocked: "<#F77069>Chat blocked while vanished. Use /msg, /r or /sc."
 
 # The group message also accepts <count>.
@@ -15,7 +16,7 @@ tweaks:
 
 # Match the mute reminder in Velocity.
 punishments:
-  appeal: '<click:open_url:"https://discord.crabcraft.net">discord.crabcraft.net</click>'
+  appeal: '<#FCD05C><click:open_url:"https://discord.crabcraft.net">discord.crabcraft.net</click></#FCD05C>'
   mute-reminder:
     temporary: |-
       <#F77069>You can use text and voice chat again in <#FCD05C><remaining></#FCD05C>.
@@ -32,8 +33,8 @@ punishments:
     title: "Punishment history for <player>"
     empty: "No punishments on record."
     page: "Page <page>  ·  Select a punishment to view details."
-    entry: "<gold>#<id></gold>  <type>  ·  <status>  ·  <issued_at>"
-    details: "<type> <gold>#<id>"
+    entry: "<#FCD05C>#<id></#FCD05C>  <type>  ·  <status>  ·  <issued_at>"
+    details: "<type> <#FCD05C>#<id>"
     issued-by: "Issued by"
     reason: "Reason"
     expiry: "Expiry"
@@ -43,16 +44,16 @@ punishments:
 
   # Edit and undo dialogs
   editor:
-    title: "Edit punishment <gold>#<id>"
+    title: "Edit punishment <#FCD05C>#<id>"
     reason: "Reason"
-    remaining: "Remaining time  ·  <remaining>"
+    remaining: "Remaining time  ·  <#FCD05C><remaining>"
     duration: "New duration"
     hint: >-
       Leave the duration blank to keep the expiry.
       Enter a new duration from now (e.g. 1d30m) or permanent.
     invalid-input: "<#F77069>Enter a reason and check the length of your changes."
   undo:
-    title: "Undo <type> <gold>#<id></gold>?"
+    title: "Undo <type> <#FCD05C>#<id></#FCD05C>?"
     player: "Player"
     original-reason: "Original reason"
     reason: "Undo reason (optional)"
@@ -66,3 +67,141 @@ punishments:
     confirm: "Confirm undo"
     cancel: "Cancel"
     close: "Close"
+
+# {0} inserts a literal name, link, number or track title. Keep it where the value should appear.
+# Only newly created or edited items pick up changes to item-name.
+media:
+  command:
+    usage: "<#F77069>Usage: /cd \\<create|edit|clear|horn|help>"
+    create:
+      syntax: "<#FCD05C>/cd create"
+      description: "<#F4F1EA>Create a playable disc."
+      dialog:
+        title: "<#FC835C>Create a Music Disc"
+        body: "<#B0B0B0>Paste a YouTube, SoundCloud or Spotify track link."
+        input:
+          url: "<#FC835C>Link"
+          name: "<#FC835C>Disc name"
+          volume: "<#FC835C>Volume"
+          distance: "<#FC835C>Range"
+        button:
+          create: "<#77DD77>Create"
+          cancel: "<#F77069>Cancel"
+      messages:
+        error:
+          not-holding-disc: "<#F77069>Hold a music disc in your hand first."
+        created: "<#77DD77>Your media disc is ready."
+        name: "<#FC835C>Name: <#FCD05C>{0}"
+        source: "<#FC835C>Source: <#FCD05C>{0}"
+        volume: "<#FC835C>Volume: <#FCD05C>{0}%"
+        distance: "<#FC835C>Range: <#FCD05C>{0} blocks"
+    edit:
+      syntax: "<#FCD05C>/cd edit"
+      description: "<#F4F1EA>Edit the disc you're holding."
+      dialog:
+        title: "<#FC835C>Edit a Music Disc"
+      messages:
+        error:
+          not-media-disc: "<#F77069>Hold a media disc to edit it."
+    clear:
+      syntax: "<#FCD05C>/disc clear"
+      description: "<#F4F1EA>Restore the disc you're holding."
+      messages:
+        error:
+          not-media-disc: "<#F77069>Hold a media disc to clear it."
+        cleared: "<#77DD77>Your music disc has been restored."
+    horn:
+      create:
+        syntax: "<#FCD05C>/cd horn create"
+        description: "<#F4F1EA>Create a playable horn."
+        dialog:
+          title: "<#FC835C>Create a Goat Horn"
+          body: "<#B0B0B0>Paste a YouTube, SoundCloud or Spotify track link. Horn audio is limited to {0}s."
+          input:
+            url: "<#FC835C>Link"
+            name: "<#FC835C>Horn name"
+            volume: "<#FC835C>Volume"
+          button:
+            create: "<#77DD77>Create"
+            cancel: "<#F77069>Cancel"
+        messages:
+          error:
+            not-holding-horn: "<#F77069>Hold a goat horn in your hand first."
+          created: "<#77DD77>Your media horn is ready."
+          name: "<#FC835C>Name: <#FCD05C>{0}"
+          source: "<#FC835C>Source: <#FCD05C>{0}"
+          volume: "<#FC835C>Volume: <#FCD05C>{0}%"
+          length-warning: "<#FCD05C>Horn playback stops after {0}s."
+      edit:
+        syntax: "<#FCD05C>/cd horn edit"
+        description: "<#F4F1EA>Edit the horn you're holding."
+        dialog:
+          title: "<#FC835C>Edit a Goat Horn"
+        messages:
+          error:
+            not-media-horn: "<#F77069>Hold a media horn to edit it."
+      clear:
+        syntax: "<#FCD05C>/horn clear"
+        description: "<#F4F1EA>Restore the horn you're holding."
+        messages:
+          error:
+            not-media-horn: "<#F77069>Hold a media horn to clear it."
+          cleared: "<#77DD77>Your goat horn has been restored."
+    help:
+      messages:
+        header: "<#FC835C>CD commands"
+  error:
+    command:
+      cant-perform: "<#F77069>You can't run that command."
+      no-permission: "<#F77069>You don't have permission."
+      disc-name-empty: "<#F77069>Name the disc first."
+      horn-name-empty: "<#F77069>Name the horn first."
+      url-empty: "<#F77069>Paste a link first."
+      unsupported-source: "<#F77069>Use a YouTube, SoundCloud or Spotify track link."
+      invalid-settings: "<#F77069>The volume or range is outside the allowed limits."
+    play:
+      no-matches: "<#F77069>Couldn't find that track."
+      drm: "<#F77069>This track is DRM protected."
+      audio-load: "<#F77069>Something went wrong loading that track."
+      busy: "<#F77069>Too many tracks playing. Try again shortly."
+      while-playing: "<#F77069>Something went wrong playing that track."
+      interrupted: "<#F77069>The audio stopped early and couldn't be resumed."
+  now-playing: "<#FC835C>Now playing: <#FCD05C>{0}"
+  item-name: "<#F4F1EA>{0}"
+
+# Coordinates are sent privately to the player who died.
+death:
+  coordinates: "<#FC835C>You died at <#FCD05C><x>, <y>, <z></#FCD05C>."
+
+teleport:
+  player-only: "<#F77069>Only players can use /<command>."
+  no-permission: "<#F77069>You don't have permission."
+  usage: "<#F77069>Usage: <usage>"
+  choose-player: '<#FCD05C>Use /<command> \<player>.'
+  no-match: "<#F77069>No matching teleport request."
+  auto-enabled: "<#77DD77>You are now automatically accepting teleport requests."
+  auto-disabled: "<#77DD77>You are no longer automatically accepting teleport requests."
+  offline: "<#F77069>That player is not online."
+  self: "<#F77069>You can't send yourself a teleport request."
+  duplicate: "<#F77069>You already have a pending request with that player."
+  sent: "<#77DD77>Teleport request sent to <player>."
+  unavailable: "<#F77069>That teleport request is no longer available."
+  declined: "<#F77069><player> declined your teleport request."
+  declined-by-you: "<#77DD77>Declined the teleport request from <player>."
+  failed: "<#F77069>Teleport failed."
+  teleported: "<#77DD77>Teleported to <player>."
+  arrived: "<#77DD77><player> teleported to you."
+
+# Button actions are always bound to the original invitation.
+invitations:
+  accept: "<#77DD77>[Accept]"
+  decline: "<#F77069>[Decline]"
+  accept-hover: "<#F4F1EA>Accept request"
+  decline-hover: "<#F4F1EA>Decline request"
+  tpa: "<#FCD05C><sender> <#F4F1EA>wants to teleport to you. <#B0B0B0>Expires in <seconds> seconds."
+  tpahere: "<#FCD05C><sender> <#F4F1EA>wants you to teleport to them. <#B0B0B0>Expires in <seconds> seconds."
+
+player-head:
+  name: "<#FCD05C><victim>'s Head"
+  killed-by: "<#FC835C>Killed by: <#F4F1EA><killer>"
+  killed-on: "<#FC835C>Killed on: <#F4F1EA><date>"

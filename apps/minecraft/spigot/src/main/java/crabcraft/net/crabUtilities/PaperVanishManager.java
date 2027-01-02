@@ -9,7 +9,6 @@ import crabcraft.net.crabUtilities.vanish.VanishBridgeProtocol;
 import io.papermc.paper.event.entity.EntityInsideBlockEvent;
 import io.papermc.paper.event.entity.WardenAngerChangeEvent;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import org.bukkit.GameEvent;
 import org.bukkit.Material;
@@ -54,6 +53,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /** Applies the proxy's vanish state using Paper's entity and tab visibility packets. */
 public final class PaperVanishManager implements Listener, PluginMessageListener {
@@ -61,19 +61,25 @@ public final class PaperVanishManager implements Listener, PluginMessageListener
     public static final String SEE_PERMISSION = "crabutilities.vanish.see";
     private static final String STAFF_PERMISSION = "crabutilities.staffchat";
     private static final NamespacedKey TEMPORARY_SILENCE = NamespacedKey.fromString("crabutilities:temporary_silence");
-    private static final Component VANISH_REMINDER = Component.text("You are ", NamedTextColor.YELLOW)
-            .append(Component.text("vanished", NamedTextColor.GOLD));
+    private static final Component DEFAULT_REMINDER = CrabMessages.text("You are ")
+            .append(CrabMessages.accent("vanished"));
 
     private final Plugin plugin;
     private final Consumer<Player> onStatusChanged;
+    private final Supplier<Component> reminder;
     private final Map<UUID, VanishBridgeProtocol.Message> states = new ConcurrentHashMap<>();
     private final Map<UUID, PlayerFlags> originalFlags = new HashMap<>();
     private final VarHandle orbTarget;
     private BukkitTask refreshTask;
 
     public PaperVanishManager(Plugin plugin, Consumer<Player> onStatusChanged) {
+        this(plugin, onStatusChanged, () -> DEFAULT_REMINDER);
+    }
+
+    PaperVanishManager(Plugin plugin, Consumer<Player> onStatusChanged, Supplier<Component> reminder) {
         this.plugin = plugin;
         this.onStatusChanged = onStatusChanged;
+        this.reminder = reminder;
         this.orbTarget = findOrbTarget();
     }
 
@@ -287,7 +293,7 @@ public final class PaperVanishManager implements Listener, PluginMessageListener
         } else if (!message.vanished()) {
             restoreFlags(carrier);
         }
-        if (message.vanished()) carrier.sendActionBar(VANISH_REMINDER);
+        if (message.vanished()) carrier.sendActionBar(reminder.get());
         else if (previous != null && previous.vanished()) carrier.sendActionBar(Component.empty());
         refreshVisibility(carrier);
         onStatusChanged.accept(carrier);
@@ -378,7 +384,7 @@ public final class PaperVanishManager implements Listener, PluginMessageListener
             if (state == null) {
                 target.sendPluginMessage(plugin, VanishBridgeProtocol.CHANNEL, VanishBridgeProtocol.ready());
             } else if (state.vanished()) {
-                target.sendActionBar(VANISH_REMINDER);
+                target.sendActionBar(reminder.get());
             }
             if (isVanished(target) && refreshVisibility(target)) onStatusChanged.accept(target);
         }

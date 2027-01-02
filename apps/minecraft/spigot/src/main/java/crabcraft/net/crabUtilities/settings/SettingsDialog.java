@@ -8,7 +8,6 @@ import io.papermc.paper.registry.data.dialog.DialogBase;
 import io.papermc.paper.registry.data.dialog.body.DialogBody;
 import io.papermc.paper.registry.data.dialog.type.DialogType;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.entity.Player;
 
 import java.util.List;
@@ -30,7 +29,7 @@ public class SettingsDialog {
     }
 
     public static Component title(Player player) {
-        return Component.object(player).append(Component.text(" Your Settings", NamedTextColor.WHITE));
+        return Component.object(player).append(CrabMessages.accent(" Your Settings"));
     }
 
     public void open(Player player) {
@@ -78,7 +77,7 @@ public class SettingsDialog {
 
     private ActionButton setting(Player player, long generation, String name, Component value,
                                  String tooltip, Runnable change) {
-        Component label = Component.text(name, NamedTextColor.WHITE).append(CrabMessages.muted(" · ")).append(value);
+        Component label = CrabMessages.text(name).append(CrabMessages.muted(" · ")).append(value);
         return ActionButton.create(label, CrabMessages.text(tooltip), BUTTON_WIDTH, tags.click(player, generation, () -> {
             if (!settingsService.isLoaded(player.getUniqueId())) return;
             change.run();

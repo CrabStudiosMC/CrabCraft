@@ -15,6 +15,7 @@ import com.velocitypowered.api.plugin.Dependency;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.ProxyServer;
+import crabcraft.net.crabUtilities.CrabMessages;
 import crabcraft.net.crabUtilities.velocity.api.StatsPushSubscriber;
 import crabcraft.net.crabUtilities.velocity.api.WebServer;
 import crabcraft.net.crabUtilities.velocity.awards.AwardDbWriter;
@@ -159,7 +160,7 @@ public class CrabUtilitiesVelocity {
     private Component startupMessage() {
         // A login can arrive before even the bundled messages have been loaded.
         VelocityConfig loaded = config;
-        return loaded == null ? Component.text("The server is starting. Please try again later.")
+        return loaded == null ? CrabMessages.error("The server is starting. Please try again later.")
                 : loaded.messages().render("punishments.feedback.starting");
     }
 

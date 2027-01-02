@@ -2,9 +2,10 @@ package crabcraft.net.crabUtilities.heads;
 
 import crabcraft.net.crabUtilities.CrabUtilities;
 import crabcraft.net.crabUtilities.NicknameComponentResolver;
+import crabcraft.net.crabUtilities.config.MessageTemplates;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -43,18 +44,21 @@ public class PlayerHeadDropsListener implements Listener {
             return;
         }
         meta.setOwningPlayer(victim);
-        final Component victimName = NicknameComponentResolver.forPlayer(victim);
-        meta.displayName((victimName != null ? victimName : Component.text(victim.getName(), NamedTextColor.GOLD))
-                .append(Component.text("'s Head", NamedTextColor.GOLD))
-                .decoration(TextDecoration.ITALIC, false));
-        final Component killerName = NicknameComponentResolver.forPlayer(killer);
-        meta.lore(List.of(Component.text("Killed by: ", NamedTextColor.GRAY)
-                .append(killerName != null ? killerName : Component.text(killer.getName(), NamedTextColor.GRAY))
-                .decoration(TextDecoration.ITALIC, false),
-                Component.text("Killed on: " + formatDate(LocalDate.now()), NamedTextColor.GRAY)
-                        .decoration(TextDecoration.ITALIC, false)));
+        final MessageTemplates messages = plugin.messages();
+        meta.displayName(messages.render("player-head.name", Placeholder.component("victim", name(victim)))
+                .decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE));
+        meta.lore(List.of(
+                messages.render("player-head.killed-by", Placeholder.component("killer", name(killer)))
+                        .decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE),
+                messages.render("player-head.killed-on", Placeholder.unparsed("date", formatDate(LocalDate.now())))
+                        .decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE)));
         head.setItemMeta(meta);
         event.getDrops().add(head);
+    }
+
+    private static Component name(Player player) {
+        Component nickname = NicknameComponentResolver.forPlayer(player);
+        return nickname != null ? nickname : Component.text(player.getName());
     }
 
     private static String formatDate(final LocalDate date) {

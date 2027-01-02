@@ -1,7 +1,6 @@
 package crabcraft.net.crabUtilities;
 
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
@@ -66,16 +65,6 @@ public final class CrabMessages {
 
     public static @NotNull Component label(@NotNull String label, @NotNull Component value) {
         return component(label + ": ", ACCENT).append(value);
-    }
-
-    public static @NotNull Component invitation(@NotNull String sender, @NotNull String action, long seconds,
-                                                @NotNull ClickEvent<?> accept, @NotNull ClickEvent<?> decline) {
-        return highlight(sender).append(text(action))
-                .append(muted(" Expires in " + seconds + " seconds."))
-                .appendNewline()
-                .append(success("[Accept]").clickEvent(accept).hoverEvent(text("Accept request")))
-                .append(Component.space())
-                .append(error("[Decline]").clickEvent(decline).hoverEvent(text("Decline request")));
     }
 
     public static @NotNull Component mini(@NotNull String value) {

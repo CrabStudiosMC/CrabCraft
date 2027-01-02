@@ -1,8 +1,12 @@
 package crabcraft.net.crabUtilities.teleport;
 
-import crabcraft.net.crabUtilities.CrabMessages;
+import crabcraft.net.crabUtilities.config.InvitationMessages;
+import crabcraft.net.crabUtilities.config.MessageTemplates;
+import crabcraft.net.crabUtilities.config.ModuleConfigManager;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickCallback;
 import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -40,56 +44,71 @@ public final class TeleportRequestCommand implements TabExecutor, Listener {
     private final Set<UUID> autoAccept = new HashSet<>();
     private final Supplier<Collection<? extends Player>> onlinePlayers;
     private final LongSupplier clock;
+    private final Supplier<MessageTemplates> messages;
 
-    public TeleportRequestCommand() {
-        this(Bukkit::getOnlinePlayers, System::nanoTime);
+    public TeleportRequestCommand(Supplier<MessageTemplates> messages) {
+        this(Bukkit::getOnlinePlayers, System::nanoTime, messages);
     }
 
     TeleportRequestCommand(Supplier<Collection<? extends Player>> onlinePlayers, LongSupplier clock) {
+        this(onlinePlayers, clock, ModuleConfigManager::bundledMessages);
+    }
+
+    private TeleportRequestCommand(Supplier<Collection<? extends Player>> onlinePlayers, LongSupplier clock,
+                                   Supplier<MessageTemplates> messages) {
+        this.messages = messages;
         this.onlinePlayers = onlinePlayers;
         this.clock = clock;
+    }
+
+    private Component message(String key) {
+        return messages.get().render("teleport." + key);
+    }
+
+    private Component message(String key, String field, String value) {
+        return messages.get().render("teleport." + key, Placeholder.unparsed(field, value));
     }
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(CrabMessages.error("Only players can use /" + label + "."));
+            sender.sendMessage(message("player-only", "command", label));
             return true;
         }
         switch (command.getName()) {
             case "tpa", "tpahere" -> {
                 if (!player.hasPermission(PERMISSION)) {
-                    player.sendMessage(CrabMessages.NO_PERMISSION);
+                    player.sendMessage(message("no-permission"));
                 } else if (args.length != 1) {
-                    player.sendMessage(CrabMessages.error("Usage: " + command.getUsage()));
+                    player.sendMessage(message("usage", "usage", command.getUsage()));
                 } else {
                     request(player, args[0], command.getName().equals("tpahere"));
                 }
             }
             case "tpaccept", "tpdeny" -> {
                 if (args.length > 1) {
-                    player.sendMessage(CrabMessages.error("Usage: " + command.getUsage()));
+                    player.sendMessage(message("usage", "usage", command.getUsage()));
                     return true;
                 }
                 var matches = incoming(player)
                         .filter(request -> args.length == 0 || request.sender().getName().equalsIgnoreCase(args[0]))
                         .toList();
                 if (matches.isEmpty()) {
-                    player.sendMessage(CrabMessages.error("No matching teleport request."));
+                    player.sendMessage(message("no-match"));
                 } else if (matches.size() > 1) {
-                    player.sendMessage(CrabMessages.warning("Use /" + label + " <player>."));
+                    player.sendMessage(message("choose-player", "command", label));
                 } else {
                     respond(matches.getFirst(), command.getName().equals("tpaccept"));
                 }
             }
             case "tpauto" -> {
                 if (args.length != 0) {
-                    player.sendMessage(CrabMessages.error("Usage: " + command.getUsage()));
+                    player.sendMessage(message("usage", "usage", command.getUsage()));
                 } else if (autoAccept.remove(player.getUniqueId())) {
-                    player.sendMessage(CrabMessages.success("You are no longer automatically accepting teleport requests."));
+                    player.sendMessage(message("auto-disabled"));
                 } else {
                     autoAccept.add(player.getUniqueId());
-                    player.sendMessage(CrabMessages.success("You are now automatically accepting teleport requests."));
+                    player.sendMessage(message("auto-enabled"));
                 }
             }
         }
@@ -102,15 +121,15 @@ public final class TeleportRequestCommand implements TabExecutor, Listener {
                 .filter(player -> visible(sender, player))
                 .findFirst().orElse(null);
         if (recipient == null) {
-            sender.sendMessage(CrabMessages.error("That player is not online."));
+            sender.sendMessage(message("offline"));
             return;
         }
         if (sender == recipient) {
-            sender.sendMessage(CrabMessages.error("You can't send yourself a teleport request."));
+            sender.sendMessage(message("self"));
             return;
         }
         if (incoming(recipient).anyMatch(request -> request.sender() == sender)) {
-            sender.sendMessage(CrabMessages.error("You already have a pending request with that player."));
+            sender.sendMessage(message("duplicate"));
             return;
         }
         if (!here && autoAccept.contains(recipient.getUniqueId())) {
@@ -120,10 +139,9 @@ public final class TeleportRequestCommand implements TabExecutor, Listener {
 
         Request request = new Request(sender, recipient, here, clock.getAsLong());
         pending.add(request);
-        sender.sendMessage(CrabMessages.success("Teleport request sent to " + recipient.getName() + "."));
-        String action = here ? " wants you to teleport to them." : " wants to teleport to you.";
-        recipient.sendMessage(CrabMessages.invitation(sender.getName(), action, LIFETIME.toSeconds(),
-                button(request, true), button(request, false)));
+        sender.sendMessage(message("sent", "player", recipient.getName()));
+        recipient.sendMessage(InvitationMessages.render(messages.get(), here ? "tpahere" : "tpa",
+                sender.getName(), LIFETIME.toSeconds(), button(request, true), button(request, false)));
     }
 
     // Bind each button to its original request, even if the same player asks again.
@@ -145,12 +163,12 @@ public final class TeleportRequestCommand implements TabExecutor, Listener {
         Player recipient = request.recipient();
         if (!pending.removeIf(candidate -> candidate == request) || request.expired(clock.getAsLong())
                 || !visible(sender, recipient) || !sender.hasPermission(PERMISSION)) {
-            recipient.sendMessage(CrabMessages.error("That teleport request is no longer available."));
+            recipient.sendMessage(message("unavailable"));
             return;
         }
         if (!accept) {
-            sender.sendMessage(CrabMessages.error(recipient.getName() + " declined your teleport request."));
-            recipient.sendMessage(CrabMessages.success("Declined the teleport request from " + sender.getName() + "."));
+            sender.sendMessage(message("declined", "player", recipient.getName()));
+            recipient.sendMessage(message("declined-by-you", "player", sender.getName()));
         } else if (request.here()) {
             teleport(recipient, sender);
         } else {
@@ -158,15 +176,15 @@ public final class TeleportRequestCommand implements TabExecutor, Listener {
         }
     }
 
-    private static void teleport(Player traveller, Player destination) {
+    private void teleport(Player traveller, Player destination) {
         traveller.teleportAsync(destination.getLocation()).whenComplete((success, error) -> {
             if (error != null || !Boolean.TRUE.equals(success)) {
-                traveller.sendMessage(CrabMessages.error("Teleport failed."));
-                destination.sendMessage(CrabMessages.error("Teleport failed."));
+                traveller.sendMessage(message("failed"));
+                destination.sendMessage(message("failed"));
                 return;
             }
-            traveller.sendMessage(CrabMessages.success("Teleported to " + destination.getName() + "."));
-            destination.sendMessage(CrabMessages.success(traveller.getName() + " teleported to you."));
+            traveller.sendMessage(message("teleported", "player", destination.getName()));
+            destination.sendMessage(message("arrived", "player", traveller.getName()));
         });
     }
 

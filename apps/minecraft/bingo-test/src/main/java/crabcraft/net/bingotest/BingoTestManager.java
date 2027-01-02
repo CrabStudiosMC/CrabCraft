@@ -53,8 +53,7 @@ final class BingoTestManager {
     void sendChecklist(Player player) {
         PlayerProgress progress = progressFor(player);
         player.sendMessage(Component.empty());
-        player.sendMessage(CrabMessages.text("Bingo #" + cardNumber + " detector checklist")
-                .append(Component.space())
+        player.sendMessage(CrabMessages.accent("Bingo #" + cardNumber + " detector checklist ")
                 .append(CrabMessages.highlight(progress.completedCount() + "/" + tasks.size())));
 
         for (int index = 0; index < tasks.size(); index++) {
@@ -66,8 +65,11 @@ final class BingoTestManager {
                             : CrabMessages.text("Incomplete: " + task.description())));
         }
 
-        player.sendMessage(CrabMessages.muted(
-                "Use /bingotest details <number> for exact rules, or /bingotest reset for a fresh test window."));
+        player.sendMessage(CrabMessages.muted("Use ")
+                .append(CrabMessages.highlight("/bingotest details <number>"))
+                .append(CrabMessages.muted(" for exact rules, or "))
+                .append(CrabMessages.highlight("/bingotest reset"))
+                .append(CrabMessages.muted(" for a fresh test window.")));
         player.sendMessage(CrabMessages.muted(
                 "Progress is memory-only and resets when this plugin or the server restarts."));
     }
@@ -112,8 +114,7 @@ final class BingoTestManager {
     }
 
     private void announceCompletion(Player player, BingoTask task, PlayerProgress progress) {
-        player.sendMessage(CrabMessages.muted("Completed")
-                .append(Component.space())
+        player.sendMessage(CrabMessages.success("Completed ")
                 .append(CrabMessages.highlight(task.description())));
         plugin.getLogger().info(
                 player.getName() + " completed Card #" + cardNumber + " detector " + task.id());
