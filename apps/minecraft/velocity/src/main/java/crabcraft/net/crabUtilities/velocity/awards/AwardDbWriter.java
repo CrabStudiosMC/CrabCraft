@@ -1,37 +1,51 @@
 package crabcraft.net.crabUtilities.velocity.awards;
 
-import com.zaxxer.hikari.HikariDataSource;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.zaxxer.hikari.HikariDataSource;
 import crabcraft.net.crabUtilities.awards.EatingAwardSnapshot;
 import org.slf4j.Logger;
 
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.math.BigDecimal;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
 /** Persists award scores and medal rankings to Postgres. */
 public final class AwardDbWriter {
 
-    private static final String UPSERT_SCORE = """
-        INSERT INTO player_award_scores
-            (minecraft_uuid, season, award_id, score, medal, computed_at)
-        VALUES (?, ?, ?, ?, 0, EXTRACT(EPOCH FROM NOW())::INTEGER)
-        ON CONFLICT (minecraft_uuid, season, award_id) DO UPDATE SET
-            score = EXCLUDED.score,
-            computed_at = EXTRACT(EPOCH FROM NOW())::INTEGER
-        WHERE player_award_scores.eating_progress IS NULL
+    // The bot takes the same exclusive lock. Imports can overlap for different players,
+    // but a medal refresh must see committed scores and never race another refresh.
+    private static final String LOCK_MEDALS = "SELECT pg_advisory_xact_lock(hashtext('crabcraft:award-medals'))";
+    private static final String LOCK_PLAYER = """
+        SELECT pg_advisory_xact_lock_shared(hashtext('crabcraft:award-medals')),
+               pg_advisory_xact_lock(hashtextextended('crabcraft:award-scores:' || ?, 0))
         """;
 
-    private static final String RESET_MEDALS = """
-        UPDATE player_award_scores
-        SET medal = 0
-        WHERE season = ?
+    // A legacy eating score of zero anchors the first checkpoint. Other confirmed
+    // zeros need no row, and omitted metrics must leave their last score intact.
+    private static final String MERGE_SCORES = """
+        MERGE INTO player_award_scores saved
+        USING (
+            SELECT ?::text AS minecraft_uuid, ?::text AS season, key AS award_id,
+                   value::real AS score, starts_with(key, 'eat_') AS eating
+            FROM jsonb_each_text(?::jsonb)
+            ORDER BY key
+        ) incoming
+        ON saved.minecraft_uuid = incoming.minecraft_uuid
+           AND saved.season = incoming.season AND saved.award_id = incoming.award_id
+        WHEN MATCHED AND saved.eating_progress IS NULL
+             AND incoming.score = 0 AND NOT incoming.eating THEN DELETE
+        WHEN MATCHED AND saved.eating_progress IS NULL
+             AND saved.score IS DISTINCT FROM incoming.score THEN
+            UPDATE SET score = incoming.score, computed_at = EXTRACT(EPOCH FROM NOW())::INTEGER
+        WHEN NOT MATCHED AND (incoming.score <> 0 OR incoming.eating) THEN
+            INSERT (minecraft_uuid, season, award_id, score, medal, computed_at)
+            VALUES (incoming.minecraft_uuid, incoming.season, incoming.award_id,
+                    incoming.score, 0, EXTRACT(EPOCH FROM NOW())::INTEGER)
         """;
 
     private static final String RECOMPUTE_MEDALS = """
@@ -39,10 +53,10 @@ public final class AwardDbWriter {
             SELECT
                 scores.id,
                 RANK() OVER (
-                    PARTITION BY scores.award_id ORDER BY scores.score DESC
+                    PARTITION BY scores.season, scores.award_id ORDER BY scores.score DESC
                 ) AS rnk
             FROM player_award_scores scores
-            WHERE scores.season = ? AND scores.score > 0
+            WHERE scores.score > 0 %1$s
               AND NOT EXISTS (
                   SELECT 1 FROM player_alts alt
                   WHERE alt.minecraft_uuid = scores.minecraft_uuid
@@ -55,11 +69,19 @@ public final class AwardDbWriter {
                     AND eligible_player.last_mc_login_at >=
                         EXTRACT(EPOCH FROM NOW())::INTEGER - 2592000
               )
+        ), winners AS (
+            SELECT id, rnk::int AS medal FROM ranked WHERE rnk <= 3
+        ), previous AS (
+            SELECT scores.id, scores.medal FROM player_award_scores scores WHERE scores.medal <> 0 %1$s
+        ), changes AS (
+            SELECT id, COALESCE(winners.medal, 0) AS medal
+            FROM winners FULL JOIN previous USING (id)
+            WHERE winners.medal IS DISTINCT FROM previous.medal
         )
         UPDATE player_award_scores scores
-        SET medal = ranked.rnk::int
-        FROM ranked
-        WHERE scores.id = ranked.id AND ranked.rnk <= 3
+        SET medal = changes.medal
+        FROM changes
+        WHERE scores.id = changes.id
         """;
 
     private final HikariDataSource dataSource;
@@ -81,13 +103,30 @@ public final class AwardDbWriter {
 
     public void writeScoresForPlayer(String uuid, String season, Map<String, Double> scores,
                                      Map<String, EatingAwardSnapshot> eating) {
-        Map<String, Double> ordinaryScores = new TreeMap<>(scores == null ? Map.of() : scores);
-        eating.keySet().forEach(ordinaryScores::remove);
+        JsonObject ordinaryScores = new JsonObject();
+        if (scores != null) {
+            scores.forEach((award, score) -> {
+                if (score != null && Double.isFinite(score) && !eating.containsKey(award)) {
+                    ordinaryScores.addProperty(award, score);
+                }
+            });
+        }
         if (ordinaryScores.isEmpty() && eating.isEmpty()) return;
         try (Connection conn = dataSource.getConnection()) {
             conn.setAutoCommit(false);
             try {
-                upsertPlayerScores(conn, uuid, season, ordinaryScores);
+                try (PreparedStatement lock = conn.prepareStatement(LOCK_PLAYER)) {
+                    lock.setString(1, uuid);
+                    lock.execute();
+                }
+                if (!ordinaryScores.isEmpty()) {
+                    try (PreparedStatement stmt = conn.prepareStatement(MERGE_SCORES)) {
+                        stmt.setString(1, uuid);
+                        stmt.setString(2, season);
+                        stmt.setString(3, ordinaryScores.toString());
+                        stmt.executeUpdate();
+                    }
+                }
                 for (var entry : new TreeMap<>(eating).entrySet()) {
                     writeEatingScore(conn, uuid, season, entry.getKey(), entry.getValue());
                 }
@@ -153,36 +192,26 @@ public final class AwardDbWriter {
         }
     }
 
+    /** Reassign every season after a previously inactive player logs in. */
+    public void recomputeAllMedals() {
+        recomputeMedals(null);
+    }
+
     public void recomputeMedals(String season) {
         try (Connection conn = dataSource.getConnection()) {
             conn.setAutoCommit(false);
             try {
-                recomputeMedalsInTransaction(conn, season);
-                conn.commit();
-            } catch (SQLException e) {
-                conn.rollback();
-                throw e;
-            } finally {
-                conn.setAutoCommit(true);
-            }
-        } catch (SQLException e) {
-            logger.error("Failed to recompute award medals for season={}", season, e);
-        }
-    }
-
-    /** Reassign every season after a previously inactive player logs in. */
-    public void recomputeAllMedals() {
-        try (Connection conn = dataSource.getConnection()) {
-            conn.setAutoCommit(false);
-            try {
-                List<String> seasons = new ArrayList<>();
-                try (PreparedStatement stmt = conn.prepareStatement(
-                        "SELECT DISTINCT season FROM player_award_scores");
-                     ResultSet rs = stmt.executeQuery()) {
-                    while (rs.next()) seasons.add(rs.getString("season"));
+                // Take the lock in a separate statement so ranking gets a fresh snapshot.
+                try (PreparedStatement lock = conn.prepareStatement(LOCK_MEDALS)) {
+                    lock.execute();
                 }
-                for (String season : seasons) {
-                    recomputeMedalsInTransaction(conn, season);
+                String filter = season == null ? "" : "AND scores.season = ?";
+                try (PreparedStatement stmt = conn.prepareStatement(RECOMPUTE_MEDALS.formatted(filter))) {
+                    if (season != null) {
+                        stmt.setString(1, season);
+                        stmt.setString(2, season);
+                    }
+                    stmt.executeUpdate();
                 }
                 conn.commit();
             } catch (SQLException e) {
@@ -192,32 +221,7 @@ public final class AwardDbWriter {
                 conn.setAutoCommit(true);
             }
         } catch (SQLException e) {
-            logger.error("Failed to recompute award medals for all seasons", e);
-        }
-    }
-
-    private void upsertPlayerScores(Connection conn, String uuid, String season,
-                                     Map<String, Double> scores) throws SQLException {
-        try (PreparedStatement stmt = conn.prepareStatement(UPSERT_SCORE)) {
-            for (Map.Entry<String, Double> entry : scores.entrySet()) {
-                stmt.setString(1, uuid);
-                stmt.setString(2, season);
-                stmt.setString(3, entry.getKey());
-                stmt.setDouble(4, entry.getValue() == null ? 0d : entry.getValue());
-                stmt.addBatch();
-            }
-            stmt.executeBatch();
-        }
-    }
-
-    private void recomputeMedalsInTransaction(Connection conn, String season) throws SQLException {
-        try (PreparedStatement stmt = conn.prepareStatement(RESET_MEDALS)) {
-            stmt.setString(1, season);
-            stmt.executeUpdate();
-        }
-        try (PreparedStatement stmt = conn.prepareStatement(RECOMPUTE_MEDALS)) {
-            stmt.setString(1, season);
-            stmt.executeUpdate();
+            logger.error("Failed to recompute award medals for season={}", season == null ? "all" : season, e);
         }
     }
 }

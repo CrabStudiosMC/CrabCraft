@@ -1733,11 +1733,6 @@ export interface SyncablePlayerAltIdentity {
   minecraft_username: string;
 }
 
-const RESET_AWARD_MEDALS = sql`
-  UPDATE player_award_scores
-  SET medal = 0
-`;
-
 const RECOMPUTE_ELIGIBLE_AWARD_MEDALS = sql`
   WITH ranked AS (
     SELECT
@@ -1760,11 +1755,19 @@ const RECOMPUTE_ELIGIBLE_AWARD_MEDALS = sql`
           AND eligible_player.last_mc_login_at >=
             EXTRACT(EPOCH FROM NOW())::INTEGER - 2592000
       )
+  ), winners AS (
+    SELECT id, rank::int AS medal FROM ranked WHERE rank <= 3
+  ), previous AS (
+    SELECT id, medal FROM player_award_scores WHERE medal <> 0
+  ), changes AS (
+    SELECT id, COALESCE(winners.medal, 0) AS medal
+    FROM winners FULL JOIN previous USING (id)
+    WHERE winners.medal IS DISTINCT FROM previous.medal
   )
   UPDATE player_award_scores scores
-  SET medal = ranked.rank::int
-  FROM ranked
-  WHERE scores.id = ranked.id AND ranked.rank <= 3
+  SET medal = changes.medal
+  FROM changes
+  WHERE scores.id = changes.id
 `;
 
 export async function getSyncablePlayerIdentities(): Promise<SyncablePlayerIdentity[]> {
@@ -1779,7 +1782,8 @@ export async function getSyncablePlayerIdentities(): Promise<SyncablePlayerIdent
 }
 
 async function recomputeMedals(tx: Transaction) {
-  await tx.execute(RESET_AWARD_MEDALS);
+  // Match Velocity's AwardDbWriter. Take a fresh snapshot after waiting for other writers.
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('crabcraft:award-medals'))`);
   await tx.execute(RECOMPUTE_ELIGIBLE_AWARD_MEDALS);
 }
 
@@ -1811,11 +1815,13 @@ export async function setPlayerDiscordMembership(discordId: string, isMember: bo
 /** Seed guild membership and reassign every season's medals atomically. */
 export async function reconcilePlayerDiscordMembership(guildMemberDiscordIds: readonly string[]) {
   return db.transaction(async (tx) => {
-    // Drizzle renders an empty IN list as false. Update each player only once.
+    // Bind the roster as one array so large guilds do not exhaust SQL parameters.
+    const membership = sql<boolean>`${players.discord_id} = ANY(${sql.param(guildMemberDiscordIds)}::text[])`;
     await tx.update(players).set({
-      is_discord_member: inArray(players.discord_id, [...guildMemberDiscordIds]),
+      is_discord_member: membership,
       updated_at: databaseTime,
-    });
+    }).where(sql`${players.is_discord_member} IS DISTINCT FROM (${membership})`);
+    // The 30-day login window can expire even when guild membership is unchanged.
     await recomputeMedals(tx);
     const [counts] = await tx.select({
       members: sql<number>`COUNT(*) FILTER (WHERE ${players.is_discord_member})::int`,

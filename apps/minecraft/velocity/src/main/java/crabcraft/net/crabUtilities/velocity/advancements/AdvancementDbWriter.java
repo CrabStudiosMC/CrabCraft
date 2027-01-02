@@ -80,7 +80,10 @@ public final class AdvancementDbWriter {
         try (PreparedStatement stmt = conn.prepareStatement(UPSERT_ADVANCEMENT)) {
             for (Map.Entry<String, JsonElement> entry : advancements.entrySet()) {
                 String advId = entry.getKey();
-                if (advId.equals("DataVersion") || advId.startsWith("minecraft:recipes/") || !entry.getValue().isJsonObject()) continue;
+                if (advId.equals("DataVersion") || !entry.getValue().isJsonObject()) continue;
+                // Recipe unlocks from the server's data packs are absent from the advancement catalogue.
+                if (advId.startsWith("minecraft:recipes/") || advId.startsWith("purpur:recipe/")
+                        || advId.startsWith("master_recipes:recipe/")) continue;
 
                 JsonObject adv = entry.getValue().getAsJsonObject();
                 boolean done = adv.has("done") && adv.get("done").getAsBoolean();
