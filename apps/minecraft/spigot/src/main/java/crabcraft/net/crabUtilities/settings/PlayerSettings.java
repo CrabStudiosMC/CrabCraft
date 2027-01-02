@@ -15,7 +15,8 @@ import com.google.gson.JsonPrimitive;
  * pings ON, private messages accepted, locator bar OFF, and bingo messages ON.
  */
 public record PlayerSettings(PhantomMode phantomMode, boolean mentionPings, boolean acceptMessages,
-                             boolean locatorBar, boolean bingoMessages, boolean coordinateHud) {
+                             boolean locatorBar, boolean bingoMessages, boolean coordinateHud,
+                             boolean showPrefix) {
 
     public static final PhantomMode DEFAULT_PHANTOM_MODE = PhantomMode.OFF;
     public static final boolean DEFAULT_MENTION_PINGS = true;
@@ -23,37 +24,43 @@ public record PlayerSettings(PhantomMode phantomMode, boolean mentionPings, bool
     public static final boolean DEFAULT_LOCATOR_BAR = false;
     public static final boolean DEFAULT_BINGO_MESSAGES = true;
     public static final boolean DEFAULT_COORDINATE_HUD = false;
+    public static final boolean DEFAULT_SHOW_PREFIX = true;
 
     public static final PlayerSettings DEFAULTS =
             new PlayerSettings(DEFAULT_PHANTOM_MODE, DEFAULT_MENTION_PINGS,
-                    DEFAULT_ACCEPT_MESSAGES, DEFAULT_LOCATOR_BAR, DEFAULT_BINGO_MESSAGES, DEFAULT_COORDINATE_HUD);
+                    DEFAULT_ACCEPT_MESSAGES, DEFAULT_LOCATOR_BAR, DEFAULT_BINGO_MESSAGES,
+                    DEFAULT_COORDINATE_HUD, DEFAULT_SHOW_PREFIX);
 
     public PlayerSettings {
         if (phantomMode == null) phantomMode = DEFAULT_PHANTOM_MODE;
     }
 
     public PlayerSettings withPhantomMode(PhantomMode mode) {
-        return new PlayerSettings(mode, mentionPings, acceptMessages, locatorBar, bingoMessages, coordinateHud);
+        return new PlayerSettings(mode, mentionPings, acceptMessages, locatorBar, bingoMessages, coordinateHud, showPrefix);
     }
 
     public PlayerSettings withMentionPings(boolean value) {
-        return new PlayerSettings(phantomMode, value, acceptMessages, locatorBar, bingoMessages, coordinateHud);
+        return new PlayerSettings(phantomMode, value, acceptMessages, locatorBar, bingoMessages, coordinateHud, showPrefix);
     }
 
     public PlayerSettings withAcceptMessages(boolean value) {
-        return new PlayerSettings(phantomMode, mentionPings, value, locatorBar, bingoMessages, coordinateHud);
+        return new PlayerSettings(phantomMode, mentionPings, value, locatorBar, bingoMessages, coordinateHud, showPrefix);
     }
 
     public PlayerSettings withLocatorBar(boolean value) {
-        return new PlayerSettings(phantomMode, mentionPings, acceptMessages, value, bingoMessages, coordinateHud);
+        return new PlayerSettings(phantomMode, mentionPings, acceptMessages, value, bingoMessages, coordinateHud, showPrefix);
     }
 
     public PlayerSettings withBingoMessages(boolean value) {
-        return new PlayerSettings(phantomMode, mentionPings, acceptMessages, locatorBar, value, coordinateHud);
+        return new PlayerSettings(phantomMode, mentionPings, acceptMessages, locatorBar, value, coordinateHud, showPrefix);
     }
 
     public PlayerSettings withCoordinateHud(boolean value) {
-        return new PlayerSettings(phantomMode, mentionPings, acceptMessages, locatorBar, bingoMessages, value);
+        return new PlayerSettings(phantomMode, mentionPings, acceptMessages, locatorBar, bingoMessages, value, showPrefix);
+    }
+
+    public PlayerSettings withShowPrefix(boolean value) {
+        return new PlayerSettings(phantomMode, mentionPings, acceptMessages, locatorBar, bingoMessages, coordinateHud, value);
     }
 
     public JsonObject toJson() {
@@ -64,6 +71,7 @@ public record PlayerSettings(PhantomMode phantomMode, boolean mentionPings, bool
         obj.addProperty("locatorBar", locatorBar);
         obj.addProperty("bingoMessages", bingoMessages);
         obj.addProperty("coordinateHud", coordinateHud);
+        obj.addProperty("showPrefix", showPrefix);
         return obj;
     }
 
@@ -82,7 +90,8 @@ public record PlayerSettings(PhantomMode phantomMode, boolean mentionPings, bool
                 parseBool(obj.get("acceptMessages"), DEFAULT_ACCEPT_MESSAGES),
                 parseBool(obj.get("locatorBar"), DEFAULT_LOCATOR_BAR),
                 parseBool(obj.get("bingoMessages"), DEFAULT_BINGO_MESSAGES),
-                parseBool(obj.get("coordinateHud"), DEFAULT_COORDINATE_HUD));
+                parseBool(obj.get("coordinateHud"), DEFAULT_COORDINATE_HUD),
+                parseBool(obj.get("showPrefix"), DEFAULT_SHOW_PREFIX));
     }
 
     private static PhantomMode parsePhantomMode(JsonElement element) {

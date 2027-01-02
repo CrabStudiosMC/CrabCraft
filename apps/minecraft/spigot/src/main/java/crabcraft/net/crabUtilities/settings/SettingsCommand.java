@@ -24,6 +24,7 @@ import java.util.stream.Collectors;
  *   <li>{@code /settings mentions [on|off]} — chat mention ping sound.</li>
  *   <li>{@code /settings messages [on|off]} — accept private messages.</li>
  *   <li>{@code /settings locatorbar [on|off]} — vanilla locator bar.</li>
+ *   <li>{@code /settings showprefix [on|off]} — show the LuckPerms prefix in TAB.</li>
  *   <li>{@code /settings bingo [on|off]} — personal bingo completion messages.</li>
  * </ul>
  *
@@ -32,7 +33,7 @@ import java.util.stream.Collectors;
 public class SettingsCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBCOMMANDS =
-            List.of("phantoms", "mentions", "messages", "locatorbar", "bingo", "coordinatehud", "tags");
+            List.of("phantoms", "mentions", "messages", "locatorbar", "bingo", "coordinatehud", "showprefix", "tags");
     private static final List<String> PHANTOM_VALUES = List.of("on", "off", "safe");
     private static final List<String> TOGGLE_VALUES = List.of("on", "off");
 
@@ -88,11 +89,14 @@ public class SettingsCommand implements CommandExecutor, TabCompleter {
             case "bingo" -> handleToggle(player, args, "Bingo messages",
                     settingsService.isBingoMessagesEnabled(uuid),
                     value -> settingsService.setBingoMessages(uuid, value));
+            case "showprefix" -> handleToggle(player, args, "Show prefix",
+                    settingsService.isPrefixVisible(uuid),
+                    value -> settingsService.setShowPrefix(uuid, value));
             case "coordinatehud" -> handleToggle(player, args, "Coordinate hud",
                     settingsService.isCoordinateHudEnabled(uuid),
                     value -> settingsService.setCoordinateHud(uuid, value));
             default -> player.sendMessage(CrabMessages.error(
-                    "Usage: /settings [phantoms|mentions|messages|locatorbar|bingo|coordinatehud|tags] ..."));
+                    "Usage: /settings [phantoms|mentions|messages|locatorbar|bingo|coordinatehud|showprefix|tags] ..."));
         }
         return true;
     }
@@ -169,6 +173,7 @@ public class SettingsCommand implements CommandExecutor, TabCompleter {
                             || args[0].equalsIgnoreCase("locatorbar") || args[0].equalsIgnoreCase("locator")
                             || args[0].equalsIgnoreCase("locator-bar")
                             || args[0].equalsIgnoreCase("bingo")
+                            || args[0].equalsIgnoreCase("showprefix")
                             || args[0].equalsIgnoreCase("coordinatehud"))
                         ? TOGGLE_VALUES : List.of();
             return values.stream()

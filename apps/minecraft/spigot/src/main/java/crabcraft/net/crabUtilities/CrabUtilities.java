@@ -76,7 +76,7 @@ public final class CrabUtilities extends JavaPlugin {
     private GlobalChatListener globalChatListener;
     private volatile PaperChatBridge chatBridge;
     private MentionAutocompleteListener mentionAutocompleteListener;
-    private PlayerSettingsService playerSettingsService;
+    private volatile PlayerSettingsService playerSettingsService;
     private PhantomManager phantomManager;
     private LocatorBarManager locatorBarManager;
     private CoordinateHudManager coordinateHudManager;

@@ -68,8 +68,11 @@ public class SettingsDialog {
                 setting(player, generation, "Bingo Messages", onOff(current.bingoMessages()),
                         "Show a chat message when you complete a Bingo task.",
                         () -> settingsService.setBingoMessages(id, !current.bingoMessages())),
-                ActionButton.create(tags.settingsLabel(id), CrabMessages.text("Choose the icon before your name in TAB."),
-                        ROW_WIDTH, tags.click(player, generation, () -> tags.open(player))));
+                setting(player, generation, "Show prefix", onOff(current.showPrefix()),
+                        "Show or hide your prefix in TAB.",
+                        () -> settingsService.setShowPrefix(id, !current.showPrefix())),
+                ActionButton.create(tags.settingsLabel(id), CrabMessages.text("Choose an unlocked tag to display before your name in TAB."),
+                        BUTTON_WIDTH, tags.click(player, generation, () -> tags.open(player))));
 
         player.showDialog(Dialog.create(builder -> builder.empty().base(base)
                 .type(DialogType.multiAction(buttons, tags.done(player, generation, ROW_WIDTH), 2))));
