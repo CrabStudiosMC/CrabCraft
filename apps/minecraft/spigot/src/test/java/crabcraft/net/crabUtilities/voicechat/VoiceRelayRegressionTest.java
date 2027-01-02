@@ -263,8 +263,8 @@ final class VoiceRelayRegressionTest {
     }
 
     private static void verifyRingtoneFrames() {
-        check(CallRingtonePlayer.RINGTONE_GAIN == 0.35D,
-                "ringtone baseline gain must be 35%");
+        check(CallRingtonePlayer.RINGTONE_GAIN == 0.20D,
+                "ringtone baseline gain must be 20%");
         long[] now = {1_000L};
         CallRingtonePlayer.LoopingFrames partial = new CallRingtonePlayer.LoopingFrames(
                 new short[]{1, 2}, () -> now[0]);

@@ -25,7 +25,7 @@ import java.util.logging.Logger;
 final class CallRingtonePlayer implements AutoCloseable {
     static final long MAX_RING_DURATION_MILLIS = 30_000L;
     static final int FRAME_SAMPLES = 960;
-    static final double RINGTONE_GAIN = 0.35D;
+    static final double RINGTONE_GAIN = 0.20D;
     private static final int SAMPLES_PER_MILLISECOND = 48;
     // 48 kHz mono, signed 16-bit little-endian PCM avoids a native MP3 decoder at runtime.
     private static final String INCOMING_RESOURCE = "crabcraft/call/incoming_ringtone.pcm";
