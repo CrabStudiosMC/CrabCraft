@@ -919,6 +919,7 @@ export async function getAwardLeaderboard(
 ): Promise<AwardLeaderboardEntry[]> {
   const rows = await db
     .select({
+      rank: sql<number>`RANK() OVER (ORDER BY ${playerAwardScores.score} DESC)::int`,
       uuid: playerAwardScores.minecraft_uuid,
       username: players.minecraft_username,
       score: playerAwardScores.score,
@@ -933,16 +934,18 @@ export async function getAwardLeaderboard(
       and(
         eq(playerAwardScores.award_id, awardId),
         eq(playerAwardScores.season, season),
+        gt(playerAwardScores.score, 0),
+        sql`NOT EXISTS (SELECT 1 FROM ${playerAlts} WHERE ${playerAlts.minecraft_uuid} = ${playerAwardScores.minecraft_uuid})`,
         eq(players.is_discord_member, true),
         eq(players.awards_excluded, false),
         sql`${players.last_mc_login_at} >= EXTRACT(EPOCH FROM NOW())::INTEGER - 2592000`,
       ),
     )
-    .orderBy(desc(playerAwardScores.score))
+    .orderBy(desc(playerAwardScores.score), playerAwardScores.minecraft_uuid)
     .limit(limit);
 
-  return rows.map((row, i) => ({
-    rank: i + 1,
+  return rows.map((row) => ({
+    rank: row.rank,
     minecraft_uuid: row.uuid,
     minecraft_username: row.username,
     score: Number(row.score),
@@ -993,7 +996,7 @@ function crownScores(season: string) {
        + COUNT(*) FILTER (WHERE medal = 2) * 3
        + COUNT(*) FILTER (WHERE medal = 3))::int AS crown_score
     FROM player_award_scores
-    WHERE season = ${season}
+    WHERE season = ${season} AND medal BETWEEN 1 AND 3
       AND EXISTS (
         SELECT 1 FROM players eligible_player
         WHERE eligible_player.minecraft_uuid = player_award_scores.minecraft_uuid

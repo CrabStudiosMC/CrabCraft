@@ -86,30 +86,35 @@ final class AwardAltExclusionRegressionTest {
                         true, true, true, true, true)),
                 "the awards counts and standings disagree on hidden visibility");
 
+        AwardDbWriter writer = new AwardDbWriter(dataSource, logger);
         dataSource.sql.clear();
-        new AwardDbWriter(dataSource, logger).recomputeMedals("7");
+        writer.recomputeMedals("7");
+        checkRefresh(dataSource.sql, true);
 
-        check(dataSource.sql.size() == 2, "medal recomputation must reset then rank");
-        check(dataSource.sql.get(0).contains("set medal = 0"),
-                "stale alt medals are not cleared");
-        check(dataSource.sql.get(1).contains("player_alts"),
-                "alt accounts can still consume medal positions");
-        check(dataSource.sql.get(1).contains("is_discord_member"),
-                "departed Discord members can still consume medal positions");
-        check(dataSource.sql.get(1).contains("eligible_player.awards_excluded = false"),
+        dataSource.sql.clear();
+        writer.recomputeAllMedals();
+        checkRefresh(dataSource.sql, false);
+    }
+
+    private static void checkRefresh(List<String> statements, boolean singleSeason) {
+        check(statements.size() == 2 && statements.getFirst().contains("pg_advisory_xact_lock(hashtext('crabcraft:award-medals'))"),
+                "the medal refresh must lock before calculating changes");
+        String refresh = statements.getLast();
+        check(refresh.contains("rank() over ( partition by scores.season, scores.award_id")
+                        && refresh.contains("scores.score > 0") && refresh.contains("rnk <= 3"),
+                "medals must honour ties within each award and season");
+        check(refresh.contains("player_alts"), "alt accounts can still consume medal positions");
+        check(refresh.contains("is_discord_member"), "departed Discord members can still consume medal positions");
+        check(refresh.contains("eligible_player.awards_excluded = false"),
                 "moderator-excluded players can still consume medal positions");
-        check(dataSource.sql.get(1).contains("last_mc_login_at"),
+        check(refresh.contains("last_mc_login_at") && refresh.contains("2592000"),
                 "inactive players can still consume medal positions");
-
-        dataSource.sql.clear();
-        new AwardDbWriter(dataSource, logger).recomputeAllMedals();
-
-        check(dataSource.sql.size() == 3,
-                "all-season medal recomputation must load, reset and rank each season");
-        check(dataSource.sql.get(2).contains("last_mc_login_at"),
-                "reactivating a player does not apply the inactivity cutoff");
-        check(dataSource.sql.get(2).contains("eligible_player.awards_excluded = false"),
-                "reactivating a player bypasses their moderator exclusion");
+        check(refresh.contains("full join previous") && refresh.contains("coalesce(winners.medal, 0)")
+                        && refresh.contains("winners.medal is distinct from previous.medal"),
+                "a refresh must clear former winners and skip unchanged medals");
+        check(refresh.contains("scores.score > 0 and scores.season = ?") == singleSeason
+                        && refresh.contains("scores.medal <> 0 and scores.season = ?") == singleSeason,
+                "new and previous medallists must use the same season scope");
     }
 
     private static final class CapturingDataSource extends HikariDataSource {
@@ -161,8 +166,6 @@ final class AwardAltExclusionRegressionTest {
                         Map.entry("score", new java.util.Random().nextDouble(1000, 2000)),
                         Map.entry("rnk", 1), Map.entry("medal", 1), Map.entry("gold", 2),
                         Map.entry("silver", 1), Map.entry("bronze", 0), Map.entry("crown_score", 13)));
-            } else if (sql.contains("select distinct season from player_award_scores")) {
-                rows = List.of(Map.of("season", "7"));
             } else if (sql.contains("from awards where id = ?") || sql.contains("from awards where enabled = true")) {
                 rows = List.of(Map.of(
                         "id", "test-award",
