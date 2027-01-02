@@ -1,6 +1,7 @@
 package crabcraft.net.crabUtilities.velocity;
 
 import com.velocitypowered.api.event.connection.DisconnectEvent;
+import com.velocitypowered.api.event.connection.LoginEvent;
 import com.velocitypowered.api.event.connection.PluginMessageEvent;
 import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.event.proxy.ProxyPingEvent;
@@ -20,6 +21,7 @@ import crabcraft.net.crabUtilities.vanish.VanishBridgeProtocol;
 import crabcraft.net.crabUtilities.velocity.messaging.MessageManager;
 import crabcraft.net.crabUtilities.velocity.messaging.PlayerLookup;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.slf4j.Logger;
 
 import java.io.IOException;
@@ -46,6 +48,7 @@ final class VanishBridgeProtocolRegressionTest {
         guardsAutomaticVanish();
         limitsPrivateRepliesToContactedPlayers();
         checksSilentJoinHosts();
+        limitsSilentNoticesToOtherModerators();
         announcesFirstVisibleBackendAndLeave();
         preservesLoginAcrossKickFallback();
         keepsUnacknowledgedAndVanishedLoginsPrivate();
@@ -213,6 +216,68 @@ final class VanishBridgeProtocolRegressionTest {
             check(messages.sendToName(h.player, name, text), "a backend switch lost reply access");
             h.manager.onDisconnect(new DisconnectEvent(h.player, DisconnectEvent.LoginStatus.SUCCESSFUL_LOGIN));
             check(!h.manager.canReplyToVanished(h.player, hidden), "disconnect retained reply access");
+        }
+    }
+
+    private static void limitsSilentNoticesToOtherModerators() throws IOException {
+        for (boolean authorised : new boolean[]{false, true}) {
+            try (Harness h = new Harness(UUID.randomUUID().toString().substring(0, 12))) {
+                String nickname = UUID.randomUUID().toString().substring(0, 12);
+                h.virtualHost = UUID.randomUUID() + ".invalid";
+                Files.createDirectories(h.directory.resolve("modules"));
+                Files.writeString(h.directory.resolve("modules/chat.yml"),
+                        "join-leave-messages:\n  silent-join-hosts: [" + h.virtualHost + "]\n");
+                if (authorised) h.permissions.add("crabutilities.staffchat");
+                var staff = new ArrayList<Component>();
+                var observers = new ArrayList<Component>();
+                var ordinary = new ArrayList<Component>();
+                h.addPlayer(staff, "crabutilities.staffchat");
+                h.addPlayer(observers, "crabutilities.vanish.see");
+                h.addPlayer(ordinary);
+                h.addPlayer(ordinary, "crabutilities.vanish");
+                ConnectionListener listener = h.listener();
+                h.nicknames.setNickname(h.playerId, "<aqua>" + nickname + "</aqua>");
+                listener.onLogin(new LoginEvent(h.player, null));
+                listener.onServerPostConnect(new ServerPostConnectEvent(h.player, null));
+                check(staff.isEmpty() && observers.isEmpty(), "silent join announced before acknowledgement");
+                h.message(h.first, h.first.lastPayload());
+                if (!authorised) {
+                    check(h.manager.isVisible(h.player) && h.discord.equals(List.of(nickname + " joined the game"))
+                                    && staff.equals(h.notices) && h.notices.size() == 1,
+                            "ordinary player on the staff address did not join normally");
+                    h.permissions.add("crabutilities.vanish");
+                    h.manager.setVanished(h.player, true);
+                    h.message(h.first, h.first.lastPayload());
+                } else {
+                    check(h.manager.isVanished(h.player) && staff.size() == 1 && observers.equals(staff)
+                                    && PlainTextComponentSerializer.plainText().serialize(staff.getFirst())
+                                            .equals(nickname + " joined the game silently."),
+                            "moderators did not receive the silent joiner's nickname");
+                    check(ordinary.isEmpty() && h.notices.isEmpty() && h.discord.isEmpty(),
+                            "silent join leaked to the joiner, a player or Discord");
+                }
+                staff.clear();
+                observers.clear();
+                ordinary.clear();
+                h.notices.clear();
+                h.discord.clear();
+                h.message(h.first, h.first.lastPayload());
+                String destination = UUID.randomUUID().toString().substring(0, 10);
+                h.current = h.new Backend(destination);
+                listener.onServerPostConnect(new ServerPostConnectEvent(h.player, h.first.server));
+                check(staff.isEmpty(), "duplicate join or premature transfer notice");
+                h.message(h.current, h.current.lastPayload());
+                h.message(h.current, h.current.lastPayload());
+                var disconnect = new DisconnectEvent(h.player, DisconnectEvent.LoginStatus.SUCCESSFUL_LOGIN);
+                listener.onDisconnect(disconnect);
+                listener.onDisconnect(disconnect);
+                check(staff.stream().map(PlainTextComponentSerializer.plainText()::serialize).toList().equals(List.of(
+                                nickname + " silently switched to " + destination + ".",
+                                nickname + " left the game silently.")) && observers.equals(staff),
+                        "missing or duplicate silent transfer or leave notice");
+                check(ordinary.isEmpty() && h.notices.isEmpty() && h.discord.isEmpty(),
+                        "hidden transfer or leave leaked to the player, public chat or Discord");
+            }
         }
     }
 
@@ -452,6 +517,8 @@ final class VanishBridgeProtocolRegressionTest {
         private Backend current;
         private boolean online = true;
         private int loginHistoryTasks;
+        private String virtualHost;
+        private final NicknameCache nicknames = new NicknameCache();
 
         private Harness() throws IOException {
             this("Moderator");
@@ -461,6 +528,7 @@ final class VanishBridgeProtocolRegressionTest {
             player = stub(Player.class, (proxy, method, args) -> switch (method.getName()) {
                 case "getUniqueId" -> playerId;
                 case "getUsername" -> username;
+                case "getVirtualHost" -> Optional.of(InetSocketAddress.createUnresolved(virtualHost, 25565));
                 case "playSound" -> null;
                 case "isActive" -> online;
                 case "sendMessage" -> { notices.add((Component) args[0]); yield null; }
@@ -502,13 +570,14 @@ final class VanishBridgeProtocolRegressionTest {
             manager = new VanishManager(plugin);
         }
 
-        private Player addPlayer(List<Component> inbox) {
+        private Player addPlayer(List<Component> inbox, String... grants) {
             UUID id = UUID.randomUUID();
             Player extra = stub(Player.class, (proxy, method, args) -> switch (method.getName()) {
                 case "getUniqueId" -> id;
                 case "getUsername" -> id.toString().substring(0, 12);
                 case "getCurrentServer" -> Optional.empty();
-                case "hasPermission" -> false;
+                case "hasPermission" -> List.of(grants).contains(args[0]);
+                case "isActive" -> true;
                 case "sendMessage" -> { inbox.add((Component) args[0]); yield null; }
                 case "playSound" -> null;
                 default -> throw new UnsupportedOperationException(method.getName());
@@ -525,7 +594,7 @@ final class VanishBridgeProtocolRegressionTest {
 
         private ConnectionListener listener() throws IOException {
             var config = VelocityConfig.load(directory, plugin.getLogger());
-            var nicknames = new NicknameCache();
+            var pending = new PendingJoinManager();
             nicknames.setNickname(playerId, "");
             var webhook = new DiscordWebhook("", plugin.getLogger()) {
                 @Override public void send(String message) { discord.add(message); }
@@ -534,6 +603,7 @@ final class VanishBridgeProtocolRegressionTest {
                 @Override public VanishManager getVanishManager() { return manager; }
                 @Override public VelocityConfig getConfig() { return config; }
                 @Override public NicknameCache getNicknameCache() { return nicknames; }
+                @Override public PendingJoinManager getPendingJoinManager() { return pending; }
                 @Override public DiscordWebhook getDiscordWebhook() { return webhook; }
                 @Override public boolean runDatabaseTask(String name, Runnable task) {
                     if ("login-history".equals(name)) loginHistoryTasks++;

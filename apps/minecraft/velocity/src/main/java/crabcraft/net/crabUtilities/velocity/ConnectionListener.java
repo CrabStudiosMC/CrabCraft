@@ -43,17 +43,20 @@ public class ConnectionListener {
     // A proxy login spans all backend connections until DisconnectEvent.
     private static final class Login {
         final CompletableFuture<Boolean> ready;
-        String lastAnnouncedServer;
+        final boolean silentJoin;
+        String lastConfirmedServer;
+        String lastPublicServer;
 
-        Login(CompletableFuture<Boolean> ready) {
+        Login(CompletableFuture<Boolean> ready, boolean silentJoin) {
             this.ready = ready;
+            this.silentJoin = silentJoin;
         }
     }
 
     private final CrabUtilitiesVelocity plugin;
     private final LuckPermsAltGroups altGroups;
     private final Map<Player, Login> logins = new ConcurrentHashMap<>();
-    private final Set<Player> silentJoinPlayers = ConcurrentHashMap.newKeySet();
+    private final Set<Player> pendingSilentJoins = ConcurrentHashMap.newKeySet();
     private final Set<UUID> nicknameSeeds = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<UUID, byte[]> jadeHandshakes = new ConcurrentHashMap<>();
 
@@ -107,9 +110,9 @@ public class ConnectionListener {
         Player player = event.getPlayer();
         String uuid = player.getUniqueId().toString();
         if (shouldJoinSilently(player, plugin.getConfig().getSilentJoinHosts())) {
-            silentJoinPlayers.add(player);
+            pendingSilentJoins.add(player);
         } else {
-            silentJoinPlayers.remove(player);
+            pendingSilentJoins.remove(player);
         }
 
         // Warm the player's settings (Postgres -> cache + Redis hash) so the
@@ -168,15 +171,14 @@ public class ConnectionListener {
         // A failed fallback (e.g. an SMP whitelist rejection) can leave previousServer
         // null even though the player is still on the same proxy connection.
         Login login = logins.computeIfAbsent(player, p -> startLogin(p, currentServer));
-        plugin.getVanishManager().beginSession(player, currentServer, visible -> {
-            if (!visible || silentJoinPlayers.contains(player)) return;
-            login.ready.thenAccept(first ->
-                    announceConnection(login, player, currentConnection, previousServer, first));
-        });
+        plugin.getVanishManager().beginSession(player, currentServer, visible ->
+                login.ready.thenAccept(first ->
+                        announceConnection(login, player, currentConnection, previousServer, first, visible)));
     }
 
     private Login startLogin(Player player, RegisteredServer server) {
-        if (silentJoinPlayers.contains(player)) {
+        boolean silentJoin = pendingSilentJoins.remove(player);
+        if (silentJoin) {
             plugin.getVanishManager().applyVanish(player, server);
         }
         var firstJoin = new CompletableFuture<Boolean>();
@@ -188,27 +190,38 @@ public class ConnectionListener {
             plugin.getModeration().deliverWarnings(player);
             if (recordPlayer && player.isActive()) recordJoin(player);
         })) firstJoin.complete(false);
-        return new Login(ready);
+        return new Login(ready, silentJoin);
     }
 
     private void announceConnection(Login login, Player player, ServerConnection connection,
-                                    RegisteredServer previousServer, boolean firstJoin) {
+                                    RegisteredServer previousServer, boolean firstJoin, boolean visible) {
         String current = connection.getServer().getServerInfo().getName();
         synchronized (login) {
             // Login history and nickname loading can finish after another hop or disconnect.
             if (logins.get(player) != login || !player.isActive()
                     || player.getCurrentServer().orElse(null) != connection
-                    || !plugin.getVanishManager().isVisible(player) || isIgnored(current)) return;
+                    || isIgnored(current)) return;
+
+            // Keep hidden transfers out of the public join, swap and leave history.
+            String previous = login.lastConfirmedServer;
+            login.lastConfirmedServer = current;
+            if (!visible) {
+                if (plugin.getVanishManager().isVanished(player) && !current.equalsIgnoreCase(previous)) {
+                    notifyModerators(player, previous == null ? "silent-join" : "silent-swap", current);
+                }
+                return;
+            }
+            if (login.silentJoin || !plugin.getVanishManager().isVisible(player)) return;
             if (previousServer != null && isIgnored(previousServer.getServerInfo().getName())) return;
 
             // A round trip through an unacknowledged backend is invisible to chat.
-            if (current.equalsIgnoreCase(login.lastAnnouncedServer)) return;
-            if (login.lastAnnouncedServer == null) {
+            if (current.equalsIgnoreCase(login.lastPublicServer)) return;
+            if (login.lastPublicServer == null) {
                 broadcastJoin(player, firstJoin);
             } else {
                 broadcastSwap(player, current);
             }
-            login.lastAnnouncedServer = current;
+            login.lastPublicServer = current;
         }
     }
 
@@ -216,7 +229,7 @@ public class ConnectionListener {
     public void onDisconnect(DisconnectEvent event) {
         Player player = event.getPlayer();
         jadeHandshakes.remove(player.getUniqueId());
-        silentJoinPlayers.remove(player);
+        pendingSilentJoins.remove(player);
 
         var settingsService = plugin.getPlayerSettingsService();
         if (settingsService != null) {
@@ -225,15 +238,20 @@ public class ConnectionListener {
 
         Login login = logins.remove(player);
         if (login == null) return;
-        synchronized (login) {
-            if (login.lastAnnouncedServer == null || !plugin.getVanishManager().isVisible(player)) return;
-        }
-
         RegisteredServer lastServer = player.getCurrentServer()
                 .map(conn -> conn.getServer())
                 .orElse(null);
 
         if (lastServer != null && isIgnored(lastServer.getServerInfo().getName())) return;
+
+        synchronized (login) {
+            if (login.lastConfirmedServer == null) return;
+            if (plugin.getVanishManager().isVanished(player)) {
+                notifyModerators(player, "silent-leave", login.lastConfirmedServer);
+                return;
+            }
+            if (login.silentJoin || login.lastPublicServer == null || !plugin.getVanishManager().isVisible(player)) return;
+        }
 
         Component displayName = plugin.getNicknameCache().displayName(player);
         Component message = plugin.getConfig().messages().render("join-leave-messages.leave",
@@ -250,7 +268,7 @@ public class ConnectionListener {
         logins.clear();
         jadeHandshakes.clear();
         nicknameSeeds.clear();
-        silentJoinPlayers.clear();
+        pendingSilentJoins.clear();
         plugin.getServer().getChannelRegistrar().unregister(JADE_CLIENT_HANDSHAKE, CLIENT_PROTOCOL);
     }
 
@@ -290,6 +308,19 @@ public class ConnectionListener {
         String discordMsg = formatDiscord(
                 plugin.getConfig().getDiscordSwapFormat(), player, currentServerName);
         plugin.getDiscordWebhook().send(discordMsg);
+    }
+
+    private void notifyModerators(Player player, String event, String server) {
+        Component message = plugin.getConfig().messages().render("join-leave-messages." + event,
+                Placeholder.component("name", plugin.getNicknameCache().displayName(player)),
+                Placeholder.unparsed("username", player.getUsername()),
+                Placeholder.unparsed("server", server));
+        for (Player viewer : plugin.getServer().getAllPlayers()) {
+            if (!viewer.getUniqueId().equals(player.getUniqueId()) && viewer.isActive()
+                    && VanishManager.canSeeVanished(viewer)) {
+                viewer.sendMessage(message);
+            }
+        }
     }
 
     private void broadcastJoin(Player player, boolean firstJoin) {

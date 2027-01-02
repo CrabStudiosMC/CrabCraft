@@ -12,6 +12,7 @@ import com.velocitypowered.api.proxy.server.RegisteredServer;
 import com.velocitypowered.api.proxy.server.ServerPing;
 import com.velocitypowered.api.scheduler.ScheduledTask;
 import crabcraft.net.crabUtilities.vanish.VanishBridgeProtocol;
+import crabcraft.net.crabUtilities.velocity.staffchat.StaffChatManager;
 
 import java.time.Duration;
 import java.util.Collection;
@@ -58,7 +59,12 @@ public final class VanishManager {
     }
 
     public static boolean canVanish(Player player) {
-        return player.hasPermission(PERMISSION) || player.hasPermission("crabutilities.staffchat");
+        return player.hasPermission(PERMISSION) || player.hasPermission(StaffChatManager.PERMISSION);
+    }
+
+    // Match PaperVanishManager: permission to hide yourself does not reveal other staff.
+    static boolean canSeeVanished(Player player) {
+        return player.hasPermission("crabutilities.vanish.see") || player.hasPermission(StaffChatManager.PERMISSION);
     }
 
     public boolean isVanished(Player player) {
