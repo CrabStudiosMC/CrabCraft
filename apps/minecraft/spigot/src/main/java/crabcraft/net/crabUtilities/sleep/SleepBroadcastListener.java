@@ -115,9 +115,7 @@ public class SleepBroadcastListener implements Listener {
         for (Player viewer : Bukkit.getOnlinePlayers()) {
             List<Component> visibleNames = new ArrayList<>();
             for (Player sleeper : PlayerVisibility.visibleTo(viewer, sleepers)) {
-                Component nickname = NicknameComponentResolver.forPlayer(sleeper);
-                visibleNames.add(nickname != null
-                        ? nickname : Component.text(sleeper.getName()));
+                visibleNames.add(NicknameComponentResolver.nicknameOrName(sleeper));
             }
             if (visibleNames.isEmpty()) {
                 continue;

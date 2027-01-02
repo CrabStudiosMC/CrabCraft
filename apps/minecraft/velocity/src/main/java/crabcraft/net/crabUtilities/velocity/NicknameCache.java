@@ -1,5 +1,8 @@
 package crabcraft.net.crabUtilities.velocity;
 
+import com.velocitypowered.api.proxy.Player;
+import net.kyori.adventure.text.Component;
+
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -32,6 +35,17 @@ public class NicknameCache {
         String raw = getRawNickname(uuid);
         if (raw == null) return null;
         return stripColors(raw);
+    }
+
+    public Component displayName(Player player) {
+        String raw = getRawNickname(player.getUniqueId());
+        return raw == null || raw.isBlank()
+                ? Component.text(player.getUsername()) : NicknameComponentParser.parse(raw);
+    }
+
+    public String plainDisplayName(Player player) {
+        String plain = getPlainNickname(player.getUniqueId());
+        return plain == null || plain.isBlank() ? player.getUsername() : plain;
     }
 
     public boolean isLoaded(UUID uuid) {

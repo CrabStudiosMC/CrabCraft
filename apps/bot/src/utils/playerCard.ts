@@ -197,9 +197,13 @@ export async function generatePlayerCard(data: PlayerCardData): Promise<Buffer> 
   const rankLabel = data.rank > 0 ? `Rank #${data.rank}` : "Unranked";
   const subtitle = data.season ? `${rankLabel}  ·  ${data.season}` : rankLabel;
 
+  // Nicknames can be twice as long as Minecraft account names.
+  const nameLength = Array.from(data.username).length;
   const headerLeft = [text(data.username, {
     fontFamily: SANS,
-    fontSize: data.username.length > 12 ? 26 : 38,
+    ...(nameLength > 16
+      ? { fontSize: 20, maxWidth: 400, wordBreak: "break-all" as const }
+      : { fontSize: nameLength > 12 ? 26 : 38 }),
     fontWeight: 700,
     color: "#ffffff",
   })];

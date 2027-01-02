@@ -9,10 +9,10 @@ public final class InvitationMessages {
     private InvitationMessages() {
     }
 
-    public static Component render(MessageTemplates messages, String type, String sender, long seconds,
+    public static Component render(MessageTemplates messages, String type, Component sender, long seconds,
                                    ClickEvent<?> accept, ClickEvent<?> decline) {
         return messages.render("invitations." + type,
-                        Placeholder.unparsed("sender", sender),
+                        Placeholder.component("sender", sender),
                         Placeholder.unparsed("seconds", Long.toString(seconds)))
                 .appendNewline()
                 .append(button(messages, "accept", accept))

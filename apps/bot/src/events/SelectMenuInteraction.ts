@@ -1,12 +1,11 @@
 import { type Interaction } from "discord.js";
 import logger from "../utils/logger.js";
 import { privateError } from "../utils/embeds.js";
-import { getPlayerByMinecraftUuid } from "../utils/appDb.js";
+import { getPlayerInfoByUuid } from "../utils/appDb.js";
 import {
   SEASON_SELECT_PREFIX,
   buildPlayerInfoReply,
   fetchPlayerSeasons,
-  type ResolvedTarget,
 } from "../utils/playerInfoView.js";
 
 export default async function onSelectMenuInteraction(interaction: Interaction) {
@@ -21,12 +20,7 @@ export default async function onSelectMenuInteraction(interaction: Interaction) 
   await interaction.deferUpdate();
 
   try {
-    const identity = await getPlayerByMinecraftUuid(uuid);
-    const target: ResolvedTarget = {
-      uuid,
-      username: identity?.minecraft_username ?? null,
-      discordUsername: identity?.discord_username ?? null,
-    };
+    const target = await getPlayerInfoByUuid(uuid);
     const seasons = await fetchPlayerSeasons(uuid);
     const seasonName = seasons.find((s) => s.id === seasonId)?.name ?? null;
 

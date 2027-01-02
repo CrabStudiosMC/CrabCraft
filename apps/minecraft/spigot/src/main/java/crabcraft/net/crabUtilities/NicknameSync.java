@@ -86,8 +86,7 @@ public class NicknameSync implements Listener {
     }
 
     static void applyDisplayName(Player player) {
-        Component nickname = NicknameComponentResolver.forPlayer(player);
-        Component displayName = nickname == null ? Component.text(player.getName()) : nickname;
+        Component displayName = NicknameComponentResolver.nicknameOrName(player);
         player.displayName(displayName);
         player.playerListName(displayName);
     }

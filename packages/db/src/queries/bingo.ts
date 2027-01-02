@@ -177,7 +177,7 @@ export async function getBingoCardForDiscordUser(discordId: string, now: number)
   const card = await getActiveBingoCard(now);
   if (!card) return null;
   const [identity] = await db
-    .select({ uuid: players.minecraft_uuid, username: players.minecraft_username })
+    .select({ uuid: players.minecraft_uuid, username: players.minecraft_username, nickname: players.nickname })
     .from(players)
     .where(eq(players.discord_id, discordId))
     .limit(1);
@@ -191,7 +191,7 @@ export async function getBingoCardForDiscordUser(discordId: string, now: number)
     ));
   return {
     card,
-    identity: { uuid: identity.uuid, username: identity.username },
+    identity: { ...identity, uuid: identity.uuid },
     completedTaskIds: completed.map((row) => row.taskId),
   };
 }
@@ -213,6 +213,7 @@ export async function getPendingBingoMilestones() {
       messageId: bingoCards.announcement_message_id,
       discordId: players.discord_id,
       username: players.minecraft_username,
+      nickname: players.nickname,
     })
     .from(bingoPlayerMilestones)
     .innerJoin(bingoCards, eq(bingoCards.id, bingoPlayerMilestones.card_id))

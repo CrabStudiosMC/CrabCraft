@@ -238,15 +238,16 @@ public class GlobalChatService {
             if (stopped) {
                 return;
             }
-            Component displayName;
+            Component displayName = null;
             if (displayJson != null && !displayJson.isEmpty()) {
                 try {
                     displayName = GsonComponentSerializer.gson().deserialize(displayJson);
-                } catch (Exception e) {
-                    displayName = Component.text(username);
+                } catch (Exception ignored) {
+                    // Fall back to the local nickname cache if the sender's component is invalid.
                 }
-            } else {
-                displayName = Component.text(username);
+            }
+            if (displayName == null) {
+                displayName = NicknameComponentResolver.nicknameOrName(senderUuid, username);
             }
 
             RenderedLine rendered = renderLine(displayName, username, message, senderUuid);

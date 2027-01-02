@@ -8,7 +8,7 @@ import {
 } from "../../utils/playerInfoView.js";
 import {
   getPlayerByMinecraftUsername,
-  getPlayerByMinecraftUuid,
+  getPlayerInfoByUuid,
   getPlayerPrimaryUuid,
   getCurrentSeason,
   searchPlayersByUsername,
@@ -39,39 +39,27 @@ export default class PlayerInfoCommand extends SlashCommand {
     discordId: string,
   ): Promise<ResolvedTarget | { error: string }> {
     if (arg) {
-      if (UUID_RE.test(arg)) {
-        const uuid = arg.toLowerCase();
-        const identity = await getPlayerByMinecraftUuid(uuid);
-        return {
-          uuid,
-          username: identity?.minecraft_username ?? null,
-          discordUsername: identity?.discord_username ?? null,
-        };
-      }
+      if (UUID_RE.test(arg)) return getPlayerInfoByUuid(arg.toLowerCase());
       if (!isValidUsername(arg)) return { error: "**Invalid username.** 3–16 letters, numbers, or underscores." };
       const identity = await getPlayerByMinecraftUsername(arg);
       if (identity) {
         return {
           uuid: identity.minecraft_uuid,
           username: identity.minecraft_username,
+          nickname: identity.nickname,
           discordUsername: identity.discord_username,
         };
       }
       const resolved = await resolveUsername(arg);
       if (!resolved) return { error: `**Player not found.** No data for \`${arg}\`.` };
-      return { uuid: resolved.uuid, username: resolved.name, discordUsername: null };
+      return getPlayerInfoByUuid(resolved.uuid, resolved.name);
     }
 
     const uuid = await getPlayerPrimaryUuid(discordId);
     if (!uuid) {
       return { error: "**You're not linked.** Pass a `username`, or link your Minecraft account first." };
     }
-    const identity = await getPlayerByMinecraftUuid(uuid);
-    return {
-      uuid,
-      username: identity?.minecraft_username ?? null,
-      discordUsername: identity?.discord_username ?? null,
-    };
+    return getPlayerInfoByUuid(uuid);
   }
 
   async execute(interaction: ChatInputCommandInteraction) {
@@ -122,7 +110,7 @@ export default class PlayerInfoCommand extends SlashCommand {
     const focused = interaction.options.getFocused().trim();
     const matches = await searchPlayersByUsername(focused, 25);
     await interaction.respond(
-      matches.map((m) => ({ name: m.minecraft_username, value: m.minecraft_username })),
+      matches.map((m) => ({ name: m.nickname?.trim() || m.minecraft_username, value: m.minecraft_uuid })),
     );
   }
 }

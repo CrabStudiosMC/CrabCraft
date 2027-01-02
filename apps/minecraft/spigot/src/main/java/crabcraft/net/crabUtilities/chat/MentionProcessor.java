@@ -60,11 +60,11 @@ public class MentionProcessor {
 
     record MentionIdentity(UUID uuid, String username, String nickname) {}
 
-    record MentionTarget(UUID uuid) {}
+    public record MentionTarget(UUID uuid) {}
 
-    record AliasIndex(Map<String, MentionTarget> targets, List<String> aliases,
-                      Map<UUID, String> completionNames) {
-        MentionTarget target(String alias) {
+    public record AliasIndex(Map<String, MentionTarget> targets, List<String> aliases,
+                             Map<UUID, String> completionNames) {
+        public MentionTarget target(String alias) {
             return targets.get(normalize(alias));
         }
     }
@@ -116,7 +116,8 @@ public class MentionProcessor {
         return false;
     }
 
-    static AliasIndex aliasIndex(Iterable<? extends Player> players) {
+    /** Mentions and teleport commands share account precedence and nickname collision handling. */
+    public static AliasIndex aliasIndex(Iterable<? extends Player> players) {
         PlainTextComponentSerializer plain = PlainTextComponentSerializer.plainText();
         List<MentionIdentity> identities = new ArrayList<>();
         for (Player player : players) {

@@ -1,5 +1,7 @@
 package crabcraft.net.crabUtilities.velocity.voicechat;
 
+import net.kyori.adventure.text.Component;
+
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -23,7 +25,7 @@ final class CallManagerRegressionTest {
         UUID stranger = UUID.randomUUID();
         CallInviteRegistry.CallCredentials call = credentials(10_000L);
         CallInviteRegistry.Invite invite = new CallInviteRegistry.Invite(
-                "opaque-token", caller, "Caller", target, "Target",
+                "opaque-token", caller, Component.text("Caller"), target, Component.text("Target"),
                 call, false, 1_000L);
 
         check(registry.add(invite, 0L), "first invitation was rejected");
@@ -35,7 +37,7 @@ final class CallManagerRegressionTest {
                 "an accepted token was reusable");
 
         CallInviteRegistry.Invite removable = new CallInviteRegistry.Invite(
-                "remove-token", caller, "Caller", target, "Target",
+                "remove-token", caller, Component.text("Caller"), target, Component.text("Target"),
                 call, false, 1_000L);
         check(registry.add(removable, 100L), "removable invitation was rejected");
         check(registry.remove(removable.token(), stranger).isEmpty(),
@@ -54,7 +56,7 @@ final class CallManagerRegressionTest {
         Object targetSession = new Object();
         Object quickRelog = new Object();
         CallInviteRegistry.Invite invite = new CallInviteRegistry.Invite(
-                "session-token", callerId, "Caller", targetId, "Target",
+                "session-token", callerId, Component.text("Caller"), targetId, Component.text("Target"),
                 callerSession, targetSession, credentials(10_000L), false, 1_000L);
 
         check(registry.add(invite, 0L), "session-bound invitation was rejected");
@@ -66,10 +68,10 @@ final class CallManagerRegressionTest {
         UUID oldTarget = UUID.randomUUID();
         UUID newTarget = UUID.randomUUID();
         CallInviteRegistry.Invite oldInvite = new CallInviteRegistry.Invite(
-                "old-session-token", callerId, "Caller", oldTarget, "Old",
+                "old-session-token", callerId, Component.text("Caller"), oldTarget, Component.text("Old"),
                 callerSession, new Object(), credentials(10_000L), false, 1_000L);
         CallInviteRegistry.Invite newInvite = new CallInviteRegistry.Invite(
-                "new-session-token", callerId, "Caller", newTarget, "New",
+                "new-session-token", callerId, Component.text("Caller"), newTarget, Component.text("New"),
                 quickRelog, new Object(), credentials(10_000L), false, 1_000L);
         check(registry.add(oldInvite, 0L) && registry.add(newInvite, 0L),
                 "relogin cleanup invitations were rejected");
@@ -84,7 +86,7 @@ final class CallManagerRegressionTest {
         CallInviteRegistry registry = new CallInviteRegistry();
         UUID target = UUID.randomUUID();
         CallInviteRegistry.Invite invite = new CallInviteRegistry.Invite(
-                "short-lived", UUID.randomUUID(), "Caller", target, "Target",
+                "short-lived", UUID.randomUUID(), Component.text("Caller"), target, Component.text("Target"),
                 credentials(10_000L), false, 500L);
 
         check(registry.add(invite, 0L), "expiring invitation was rejected");
@@ -113,7 +115,7 @@ final class CallManagerRegressionTest {
 
         UUID target = UUID.randomUUID();
         CallInviteRegistry.Invite pending = new CallInviteRegistry.Invite(
-                "later-invite", caller, "Caller", target, "Target",
+                "later-invite", caller, Component.text("Caller"), target, Component.text("Target"),
                 first, false, 900L);
         check(registry.add(pending, 200L), "follow-up invitation was rejected");
         registry.activate(caller, first.groupId());
@@ -202,7 +204,7 @@ final class CallManagerRegressionTest {
         for (int index = 0; index < 5; index++) {
             UUID target = UUID.randomUUID();
             CallInviteRegistry.Invite invite = new CallInviteRegistry.Invite(
-                    "token-" + index, caller, "Caller", target, "Target",
+                    "token-" + index, caller, Component.text("Caller"), target, Component.text("Target"),
                     call, false, 1_000L);
             check(registry.add(invite, 0L), "bounded invitation was rejected early");
         }
@@ -270,7 +272,7 @@ final class CallManagerRegressionTest {
                         && !callerStop.contains(password) && !targetStop.contains(password),
                 "call password leaked into ringtone control messages");
         CallInviteRegistry.Invite retryInvite = new CallInviteRegistry.Invite(
-                token, callerId, "Caller", targetId, "Target",
+                token, callerId, Component.text("Caller"), targetId, Component.text("Target"),
                 new CallInviteRegistry.CallCredentials(UUID.randomUUID(), password,
                         expiresAtMillis + 10_000L),
                 false, expiresAtMillis);

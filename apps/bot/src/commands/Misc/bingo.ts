@@ -30,7 +30,7 @@ export default class BingoCommand extends SlashCommand {
     const cardImage = await generateBingoCardImage(
       result.card,
       result.completedTaskIds,
-      result.identity.username || interaction.user.username,
+      result.identity.nickname?.trim() || result.identity.username || interaction.user.username,
     );
     await interaction.editReply({
       files: [new AttachmentBuilder(cardImage, {

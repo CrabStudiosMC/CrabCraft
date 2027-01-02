@@ -3,6 +3,7 @@ import {
   AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
+  escapeMarkdown,
   type Client,
   type TextChannel,
 } from "discord.js";
@@ -195,12 +196,13 @@ async function deliverAnnouncement(
   if (!row.guildId || !row.channelId || !row.messageId) return;
   const channel = await client.channels.fetch(row.channelId).catch(() => null) as TextChannel | null;
   if (!channel?.isTextBased()) return;
-  const username = row.username || row.minecraftUuid;
+  const name = escapeMarkdown(row.nickname?.trim() || row.username || row.minecraftUuid);
   const content = kind === "line"
-    ? `🦀 **${username} completed their first line on Bingo #${row.cardNumber}!**`
-    : `🏆 **${username} completed their entire Bingo #${row.cardNumber} card!**`;
+    ? `🦀 **${name} completed their first line on Bingo #${row.cardNumber}!**`
+    : `🏆 **${name} completed their entire Bingo #${row.cardNumber} card!**`;
   await channel.send({
     content,
+    allowedMentions: { parse: [] },
     components: [jumpButton(row.guildId, row.channelId, row.messageId)],
     nonce: createHash("sha256")
       .update(`bingo-${kind}-${row.cardId}-${row.minecraftUuid}`)

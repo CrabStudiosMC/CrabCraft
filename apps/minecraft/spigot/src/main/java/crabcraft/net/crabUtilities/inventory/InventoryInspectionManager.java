@@ -2,6 +2,7 @@ package crabcraft.net.crabUtilities.inventory;
 
 import crabcraft.net.crabUtilities.CrabMessages;
 import crabcraft.net.crabUtilities.CrabUtilities;
+import crabcraft.net.crabUtilities.NicknameComponentResolver;
 import io.papermc.paper.adventure.PaperAdventure;
 import io.papermc.paper.connection.PlayerConfigurationConnection;
 import io.papermc.paper.connection.PlayerLoginConnection;
@@ -145,7 +146,9 @@ public final class InventoryInspectionManager implements Listener, CommandExecut
             int slots = enderChest ? 27 : 41;
             Component title = self
                     ? Component.translatable("container.enderchest").color(CrabMessages.ACCENT)
-                    : CrabMessages.label(enderChest ? "Ender chest" : "Inventory", target.name());
+                    : CrabMessages.label(enderChest ? "Ender chest" : "Inventory",
+                            NicknameComponentResolver.nicknameOrName(target.uuid(), target.name())
+                                    .colorIfAbsent(CrabMessages.TEXT));
             if (online != null) {
                 inventory = enderChest ? online.getEnderChest()
                         : new CraftInventory(new InspectionContainer(((CraftPlayer) online).getHandle().getInventory(), slots));

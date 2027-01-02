@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import PlayerStatsPage, { type Advancements, type Crown, type Details } from "@/components/PlayerStatsPage";
 import { getDiscordPermissions } from "@/lib/discord";
 import { leaderboardApiUrl } from "@/lib/leaderboardApi";
+import { playerDisplayName } from "@/lib/playerName";
 import {
   getAltOwner,
   getJoinedSeason,
@@ -42,11 +43,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const identifier = slug?.join("/") || "";
 
   const dbUser = await getUserByIdentifier(identifier).catch(() => null);
-  const name = dbUser?.minecraft_username || identifier;
+  const name = playerDisplayName(dbUser?.nickname, dbUser?.minecraft_username, identifier);
+  const resolved = dbUser != null && dbUser.minecraft_username !== identifier;
 
   const isUuid = identifier.includes("-") || identifier.length === 32;
   const canonical =
-    isUuid && name !== identifier
+    isUuid && resolved
       ? `https://www.crabcraft.net/stats/${identifier}`
       : undefined;
 
@@ -58,7 +60,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       title: `${name} - CrabCraft`,
       description: `View ${name}'s stats and awards on CrabCraft.`,
       images:
-        name !== identifier
+        resolved
           ? [`https://api.crabstudios.net/v1/renders/${identifier}/avatar?size=256`]
           : undefined,
     },

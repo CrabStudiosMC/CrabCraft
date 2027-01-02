@@ -1,5 +1,7 @@
 package crabcraft.net.crabUtilities.teleport;
 
+import crabcraft.net.crabUtilities.NicknameComponentResolver;
+import crabcraft.net.crabUtilities.chat.MentionProcessor;
 import crabcraft.net.crabUtilities.config.InvitationMessages;
 import crabcraft.net.crabUtilities.config.MessageTemplates;
 import crabcraft.net.crabUtilities.config.ModuleConfigManager;
@@ -21,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongSupplier;
@@ -69,6 +72,11 @@ public final class TeleportRequestCommand implements TabExecutor, Listener {
         return messages.get().render("teleport." + key, Placeholder.unparsed(field, value));
     }
 
+    private Component message(String key, Player player) {
+        return messages.get().render("teleport." + key,
+                Placeholder.component("player", NicknameComponentResolver.nicknameOrName(player)));
+    }
+
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!(sender instanceof Player player)) {
@@ -90,8 +98,9 @@ public final class TeleportRequestCommand implements TabExecutor, Listener {
                     player.sendMessage(message("usage", "usage", command.getUsage()));
                     return true;
                 }
+                Player from = args.length == 0 ? null : findPlayer(player, args[0]);
                 var matches = incoming(player)
-                        .filter(request -> args.length == 0 || request.sender().getName().equalsIgnoreCase(args[0]))
+                        .filter(request -> args.length == 0 || request.sender() == from)
                         .toList();
                 if (matches.isEmpty()) {
                     player.sendMessage(message("no-match"));
@@ -115,11 +124,20 @@ public final class TeleportRequestCommand implements TabExecutor, Listener {
         return true;
     }
 
-    private void request(Player sender, String name, boolean here) {
-        Player recipient = onlinePlayers.get().stream()
-                .filter(player -> player.getName().equalsIgnoreCase(name))
-                .filter(player -> visible(sender, player))
+    private List<? extends Player> visiblePlayers(Player viewer) {
+        return onlinePlayers.get().stream().filter(player -> visible(viewer, player)).toList();
+    }
+
+    private Player findPlayer(Player viewer, String name) {
+        var visible = visiblePlayers(viewer);
+        var target = MentionProcessor.aliasIndex(visible).target(name);
+        if (target == null) return null;
+        return visible.stream().filter(player -> player.getUniqueId().equals(target.uuid()))
                 .findFirst().orElse(null);
+    }
+
+    private void request(Player sender, String name, boolean here) {
+        Player recipient = findPlayer(sender, name);
         if (recipient == null) {
             sender.sendMessage(message("offline"));
             return;
@@ -139,9 +157,10 @@ public final class TeleportRequestCommand implements TabExecutor, Listener {
 
         Request request = new Request(sender, recipient, here, clock.getAsLong());
         pending.add(request);
-        sender.sendMessage(message("sent", "player", recipient.getName()));
+        sender.sendMessage(message("sent", recipient));
         recipient.sendMessage(InvitationMessages.render(messages.get(), here ? "tpahere" : "tpa",
-                sender.getName(), LIFETIME.toSeconds(), button(request, true), button(request, false)));
+                NicknameComponentResolver.nicknameOrName(sender), LIFETIME.toSeconds(),
+                button(request, true), button(request, false)));
     }
 
     // Bind each button to its original request, even if the same player asks again.
@@ -167,8 +186,8 @@ public final class TeleportRequestCommand implements TabExecutor, Listener {
             return;
         }
         if (!accept) {
-            sender.sendMessage(message("declined", "player", recipient.getName()));
-            recipient.sendMessage(message("declined-by-you", "player", sender.getName()));
+            sender.sendMessage(message("declined", recipient));
+            recipient.sendMessage(message("declined-by-you", sender));
         } else if (request.here()) {
             teleport(recipient, sender);
         } else {
@@ -183,8 +202,8 @@ public final class TeleportRequestCommand implements TabExecutor, Listener {
                 destination.sendMessage(message("failed"));
                 return;
             }
-            traveller.sendMessage(message("teleported", "player", destination.getName()));
-            destination.sendMessage(message("arrived", "player", traveller.getName()));
+            traveller.sendMessage(message("teleported", destination));
+            destination.sendMessage(message("arrived", traveller));
         });
     }
 
@@ -195,14 +214,17 @@ public final class TeleportRequestCommand implements TabExecutor, Listener {
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (!(sender instanceof Player player) || args.length != 1) return List.of();
+        var visible = visiblePlayers(player);
         Stream<? extends Player> candidates = switch (command.getName()) {
             case "tpa", "tpahere" -> player.hasPermission(PERMISSION)
-                    ? onlinePlayers.get().stream().filter(other -> other != player && visible(player, other))
+                    ? visible.stream().filter(other -> other != player)
                     : Stream.empty();
             case "tpaccept", "tpdeny" -> incoming(player).map(Request::sender);
             default -> Stream.empty();
         };
-        return candidates.map(Player::getName)
+        var names = MentionProcessor.aliasIndex(visible).completionNames();
+        return candidates.map(candidate -> names.get(candidate.getUniqueId()))
+                .filter(Objects::nonNull)
                 .filter(name -> name.regionMatches(true, 0, args[0], 0, args[0].length()))
                 .sorted(String.CASE_INSENSITIVE_ORDER).toList();
     }
