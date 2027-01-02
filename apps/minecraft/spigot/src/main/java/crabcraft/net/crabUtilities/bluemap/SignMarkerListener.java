@@ -75,7 +75,7 @@ final class SignMarkerListener implements Listener {
 
         if (!player.hasPermission(PERMISSION)) {
             player.sendMessage(CrabMessages.error(
-                    "You don't have permission to create map markers."));
+                    "You can't create map markers."));
             return;
         }
 
@@ -98,8 +98,7 @@ final class SignMarkerListener implements Listener {
                     "Map marker \"" + markerLabel + "\" added to BlueMap."));
         } else {
             player.sendMessage(CrabMessages.warning(
-                    "Map marker \"" + markerLabel
-                            + "\" saved — it will show once BlueMap has a map for this world."));
+                    "Marker \"" + markerLabel + "\" saved. It'll appear when BlueMap adds this world."));
         }
     }
 

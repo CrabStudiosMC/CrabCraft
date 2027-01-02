@@ -167,7 +167,7 @@ public final class ModelCommand implements CommandExecutor, TabCompleter, Listen
 
         player.sendMessage(CrabMessages.success("Merged ")
                 .append(cosmeticName)
-                .append(CrabMessages.muted(" → "))
+                .append(CrabMessages.success(" into "))
                 .append(targetName)
                 .append(CrabMessages.success(".")));
     }
@@ -254,20 +254,20 @@ public final class ModelCommand implements CommandExecutor, TabCompleter, Listen
             offId = offHand.isEmpty() ? null : nexoItems.idFromItem(offHand);
         } catch (LinkageError | RuntimeException exception) {
             plugin.getLogger().warning("Nexo could not inspect held items: " + exception.getMessage());
-            throw new MergeInputException("Couldn't inspect those custom items. Try again shortly.");
+            throw new MergeInputException("Couldn't check custom items. Try again soon.");
         }
 
         boolean mainIsNexo = mainId != null && !mainId.isBlank();
         boolean offIsNexo = offId != null && !offId.isBlank();
         if (mainIsNexo == offIsNexo) {
-            throw new MergeInputException("Hold one custom cosmetic and one helmet, one in each hand.");
+            throw new MergeInputException("Hold a custom cosmetic and helmet in separate hands.");
         }
 
         ItemStack cosmetic = mainIsNexo ? mainHand : offHand;
         ItemStack target = mainIsNexo ? offHand : mainHand;
         String cosmeticId = mainIsNexo ? mainId : offId;
         if (BuilderStickListener.ITEM_ID.equals(cosmeticId)) {
-            throw new MergeInputException("The Builder's Stick cannot be merged into a helmet.");
+            throw new MergeInputException("You can't merge a Builder's Stick.");
         }
         if (target.isEmpty()) {
             throw new MergeInputException("Hold a helmet in your other hand.");
@@ -279,10 +279,10 @@ public final class ModelCommand implements CommandExecutor, TabCompleter, Listen
             throw new MergeInputException("The other item must be head-slot equipment.");
         }
         if (!codec.hasApplicableModel(cosmetic)) {
-            throw new MergeInputException("That custom item has no usable resource-pack model.");
+            throw new MergeInputException("No usable resource-pack model for this item.");
         }
         if (!codec.hasCompatibleEquipmentModel(cosmetic)) {
-            throw new MergeInputException("That custom item uses a different equipment slot.");
+            throw new MergeInputException("This item uses a different equipment slot.");
         }
         return new HeldPair(target, !mainIsNexo, cosmetic, cosmeticId);
     }
@@ -455,7 +455,7 @@ public final class ModelCommand implements CommandExecutor, TabCompleter, Listen
         if (player.hasPermission(permission)) {
             return true;
         }
-        player.sendMessage(CrabMessages.error("You do not have permission to use that command."));
+        player.sendMessage(CrabMessages.NO_PERMISSION);
         return false;
     }
 
@@ -472,7 +472,7 @@ public final class ModelCommand implements CommandExecutor, TabCompleter, Listen
             sent = true;
         }
         if (!sent) {
-            player.sendMessage(CrabMessages.error("You do not have permission to use this command."));
+            player.sendMessage(CrabMessages.NO_PERMISSION);
         }
     }
 
@@ -528,9 +528,9 @@ public final class ModelCommand implements CommandExecutor, TabCompleter, Listen
         if (destination != null) {
             try {
                 placeReturnedItem(player.getInventory(), destination, cosmetic);
-                player.sendMessage(CrabMessages.warning("Recovered ")
+                player.sendMessage(CrabMessages.success("Recovered ")
                         .append(itemName(cosmetic))
-                        .append(CrabMessages.warning(" from your broken helmet.")));
+                        .append(CrabMessages.success(" from your broken helmet.")));
                 return;
             } catch (RuntimeException exception) {
                 plugin.getLogger().log(

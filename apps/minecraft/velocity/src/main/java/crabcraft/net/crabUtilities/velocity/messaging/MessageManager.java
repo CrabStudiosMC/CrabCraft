@@ -26,8 +26,6 @@ public class MessageManager {
     public static final String SOCIALSPY_PERMISSION = "crabutilities.socialspy";
     public static final String BYPASS_DND_PERMISSION = "crabutilities.msg.bypassdnd";
     private static final String CONSOLE_NAME = "Console";
-    private static final String NOT_ACCEPTING_MESSAGE =
-            "<#f77069>That player isn't accepting private messages right now.";
 
     private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
 
@@ -84,7 +82,7 @@ public class MessageManager {
         if (settingsService != null
                 && !settingsService.acceptsMessages(target.getUniqueId())
                 && !source.hasPermission(BYPASS_DND_PERMISSION)) {
-            deliver(source, MINI_MESSAGE.deserialize(NOT_ACCEPTING_MESSAGE));
+            deliver(source, plugin.getConfig().messages().render("private-messages.not-accepting"));
             return false;
         }
 
@@ -113,7 +111,7 @@ public class MessageManager {
         String plainSender = PlainTextComponentSerializer.plainText().serialize(senderComponent);
         String plainTarget = PlainTextComponentSerializer.plainText().serialize(targetComponent);
         String plainMessage = PlainTextComponentSerializer.plainText().serialize(message);
-        plugin.getLogger().info("[MSG] {} -> {}: {}", plainSender, plainTarget, plainMessage);
+        plugin.getLogger().info("[MSG] {} to {}: {}", plainSender, plainTarget, plainMessage);
         return true;
     }
 

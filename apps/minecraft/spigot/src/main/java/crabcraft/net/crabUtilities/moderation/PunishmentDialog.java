@@ -62,14 +62,14 @@ public final class PunishmentDialog implements PluginMessageListener {
         body.add(DialogBody.plainMessage(name(edit.player())
                 .append(CrabMessages.text("  ·  " + edit.type()))));
         var inputs = new ArrayList<DialogInput>();
-        inputs.add(DialogInput.text("reason", text("editor.reason", CrabMessages.HIGHLIGHT))
+        inputs.add(DialogInput.text("reason", text("editor.reason", CrabMessages.ACCENT))
                 .initial(edit.reason()).width(300).maxLength(PunishmentEdit.MAX_REASON)
                 .multiline(TextDialogInput.MultilineOptions.create(null, 54)).build());
         if (edit.remaining() != null) {
-            body.add(DialogBody.plainMessage(text("editor.remaining", CrabMessages.TEXT,
+            body.add(DialogBody.plainMessage(text("editor.remaining", CrabMessages.ACCENT,
                     unparsed("remaining", edit.remaining())), 300));
             body.add(DialogBody.plainMessage(text("editor.hint", CrabMessages.MUTED), 300));
-            inputs.add(DialogInput.text("duration", text("editor.duration", CrabMessages.HIGHLIGHT))
+            inputs.add(DialogInput.text("duration", text("editor.duration", CrabMessages.ACCENT))
                     .width(300).maxLength(PunishmentEdit.MAX_DURATION).build());
         }
 
@@ -86,7 +86,7 @@ public final class PunishmentDialog implements PluginMessageListener {
         });
 
         player.showDialog(Dialog.create(builder -> builder.empty()
-                .base(DialogBase.builder(text("editor.title", CrabMessages.HIGHLIGHT, id(edit.id())))
+                .base(DialogBase.builder(text("editor.title", CrabMessages.ACCENT, id(edit.id())))
                         .body(body).inputs(inputs).canCloseWithEscape(true).build())
                 .type(DialogType.confirmation(
                         save,
@@ -114,7 +114,7 @@ public final class PunishmentDialog implements PluginMessageListener {
         }
         Component hint = page.entries().isEmpty() ? text("history.empty", CrabMessages.MUTED)
                 : text("history.page", CrabMessages.MUTED, unparsed("page", Integer.toString(page.page() + 1)));
-        var base = DialogBase.builder(text("history.title", CrabMessages.HIGHLIGHT,
+        var base = DialogBase.builder(text("history.title", CrabMessages.ACCENT,
                         component("player", name(request.player()))))
                 .body(List.of(DialogBody.plainMessage(hint, 300))).canCloseWithEscape(true).build();
         player.showDialog(Dialog.create(builder -> builder.empty().base(base)
@@ -150,7 +150,7 @@ public final class PunishmentDialog implements PluginMessageListener {
         if (entry.canUndo()) {
             buttons.add(button(player, text("buttons.undo", CrabMessages.ERROR), 94, view -> confirmUndo(player, request, index)));
         }
-        var base = DialogBase.builder(text("history.details", CrabMessages.HIGHLIGHT,
+        var base = DialogBase.builder(text("history.details", CrabMessages.ACCENT,
                         unparsed("type", entry.type()), id(entry.id())))
                 .body(body).canCloseWithEscape(true).build();
         player.showDialog(Dialog.create(builder -> builder.empty().base(base)
@@ -159,11 +159,11 @@ public final class PunishmentDialog implements PluginMessageListener {
 
     private void confirmUndo(Player player, PunishmentEdit.Open request, int index) {
         var entry = request.history().entries().get(index);
-        var base = DialogBase.builder(text("undo.title", CrabMessages.HIGHLIGHT,
+        var base = DialogBase.builder(text("undo.title", CrabMessages.ACCENT,
                         unparsed("type", entry.type()), id(entry.id())))
                 .body(List.of(DialogBody.plainMessage(label("undo.player", name(request.player()))),
                         DialogBody.plainMessage(label("undo.original-reason", CrabMessages.text(entry.reason())), 300)))
-                .inputs(List.of(DialogInput.text("reason", text("undo.reason", CrabMessages.HIGHLIGHT))
+                .inputs(List.of(DialogInput.text("reason", text("undo.reason", CrabMessages.ACCENT))
                         .width(300).maxLength(PunishmentEdit.MAX_REASON).build()))
                 .canCloseWithEscape(true).build();
         var confirm = button(player, text("buttons.confirm", CrabMessages.ERROR), 120,

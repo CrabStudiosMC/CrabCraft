@@ -19,6 +19,7 @@ import crabcraft.net.crabUtilities.chat.bridge.PaperChatBridge;
 import crabcraft.net.crabUtilities.config.MessageTemplates;
 import crabcraft.net.crabUtilities.config.ModuleConfigManager;
 import crabcraft.net.crabUtilities.coordinates.CoordinateHelperCommand;
+import crabcraft.net.crabUtilities.coordinates.DeathCoordinatesListener;
 import crabcraft.net.crabUtilities.enderman.EndermanGriefListener;
 import crabcraft.net.crabUtilities.endportals.EndPortalBlockerListener;
 import crabcraft.net.crabUtilities.happyghast.HappyGhastSpeedManager;
@@ -108,7 +109,8 @@ public final class CrabUtilities extends JavaPlugin {
         moduleConfigManager.initialise();
 
         // Apply proxy-owned vanish before features that can expose players.
-        this.vanishManager = new PaperVanishManager(this, this::onVanishStatusChanged);
+        this.vanishManager = new PaperVanishManager(this, this::onVanishStatusChanged,
+                () -> messages().render("vanish.reminder"));
         vanishManager.start();
 
         this.moderationToolsManager = new ModerationToolsManager(this);
@@ -185,6 +187,7 @@ public final class CrabUtilities extends JavaPlugin {
         Bukkit.getPluginManager().registerEvents(new CauldronRecipeListener(this), this);
         Bukkit.getPluginManager().registerEvents(new EndermanGriefListener(this), this);
         Bukkit.getPluginManager().registerEvents(new ShulkerShellListener(this), this);
+        Bukkit.getPluginManager().registerEvents(new DeathCoordinatesListener(this::messages), this);
         Bukkit.getPluginManager().registerEvents(new PlayerHeadDropsListener(this), this);
         Bukkit.getPluginManager().registerEvents(new PersistentHeadsListener(this), this);
         Bukkit.getPluginManager().registerEvents(new ExperienceClumpListener(this), this);
@@ -225,7 +228,7 @@ public final class CrabUtilities extends JavaPlugin {
             getCommand(name).setTabCompleter(gameModeCommand);
         }
 
-        teleportRequests = new TeleportRequestCommand();
+        teleportRequests = new TeleportRequestCommand(this::messages);
         Bukkit.getPluginManager().registerEvents(teleportRequests, this);
         for (String name : List.of("tpa", "tpahere", "tpaccept", "tpdeny", "tpauto")) {
             getCommand(name).setExecutor(teleportRequests);
@@ -309,7 +312,7 @@ public final class CrabUtilities extends JavaPlugin {
         // grouped voice across backends via Redis.
         // Soft dependency — skipped silently if the SVC plugin isn't installed.
         getCommand("staffvc").setExecutor((sender, command, label, args) -> {
-            sender.sendMessage(CrabMessages.error("Staff voice chat is unavailable on this server."));
+            sender.sendMessage(CrabMessages.error("Staff voice chat is unavailable."));
             return true;
         });
         if (Bukkit.getPluginManager().getPlugin("voicechat") != null) {
@@ -399,7 +402,7 @@ public final class CrabUtilities extends JavaPlugin {
                 reloadVoicechatRuntime(messages);
             }
             case "core" -> reloadCoreRuntime(messages);
-            case "messages" -> messages.add("Chat, sleep and moderation messages reloaded.");
+            case "messages" -> messages.add("Messages reloaded.");
             case "events" -> reloadEventsRuntime(messages);
             case "integrations" -> reloadIntegrationsRuntime(messages);
             case "chat" -> reloadChatRuntime(messages);

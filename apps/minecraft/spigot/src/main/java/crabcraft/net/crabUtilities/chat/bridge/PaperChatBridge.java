@@ -1,12 +1,12 @@
 package crabcraft.net.crabUtilities.chat.bridge;
 
+import crabcraft.net.crabUtilities.CrabMessages;
 import crabcraft.net.crabUtilities.PaperVanishManager;
 import crabcraft.net.crabUtilities.chatbridge.ChatBridgeProtocol;
 import crabcraft.net.crabUtilities.config.MessageTemplates;
 import crabcraft.net.crabUtilities.moderation.ModerationMessages;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -138,8 +138,7 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
                         ChatBridgeProtocol.replyRequest(command.message()));
                 case STAFF -> {
                     if (!player.hasPermission(STAFF_PERMISSION)) {
-                        player.sendMessage(Component.text(
-                                "You do not have permission to use staff chat.", NamedTextColor.RED));
+                        player.sendMessage(CrabMessages.error("You don't have permission to use staff chat."));
                         return;
                     }
                     sendToProxy(player, ChatBridgeProtocol.staffRequest(
@@ -150,7 +149,7 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
                 }
             }
         } catch (IllegalArgumentException e) {
-            player.sendMessage(Component.text("That chat message is too large.", NamedTextColor.RED));
+            player.sendMessage(CrabMessages.error("That chat message is too large."));
         }
     }
 
@@ -202,8 +201,7 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
                 player.sendPluginMessage(plugin, ChatBridgeProtocol.CHANNEL, payload);
             } catch (IllegalArgumentException | IllegalStateException e) {
                 plugin.getLogger().warning("Chat bridge send failed: " + e.getMessage());
-                player.sendMessage(Component.text(
-                        "Network chat is temporarily unavailable.", NamedTextColor.RED));
+                player.sendMessage(CrabMessages.error("Network chat is temporarily unavailable."));
             }
         });
     }
@@ -224,7 +222,7 @@ public final class PaperChatBridge implements Listener, PluginMessageListener {
             case NONE -> "";
         };
         if (!usage.isEmpty()) {
-            player.sendMessage(Component.text(usage, NamedTextColor.RED));
+            player.sendMessage(CrabMessages.error(usage));
         }
     }
 }

@@ -184,7 +184,7 @@ permissions:
     default: op
   crabutilities.jade.handshake:
     description: Resend the Jade server handshake to your client.
-    default: true
+    default: op
   crabutilities.settings:
     description: Use the /settings menu to configure personal preferences.
     default: true

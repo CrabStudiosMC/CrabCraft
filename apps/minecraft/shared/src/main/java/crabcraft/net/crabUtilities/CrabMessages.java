@@ -9,19 +9,21 @@ import org.jetbrains.annotations.NotNull;
 /** Shared player-facing colours and message components for CrabUtilities. */
 public final class CrabMessages {
 
-    public static final String ACCENT_TAG = "<#FC835C>";
-    public static final String HIGHLIGHT_TAG = "<#FCD05C>";
-    public static final String SUCCESS_TAG = "<#77dd77>";
-    public static final String ERROR_TAG = "<#f77069>";
-    public static final String TEXT_TAG = "<#F4F1EA>";
-    public static final String MUTED_TAG = "<#b0b0b0>";
-
     public static final TextColor ACCENT = TextColor.color(0xFC835C);
     public static final TextColor HIGHLIGHT = TextColor.color(0xFCD05C);
     public static final TextColor SUCCESS = TextColor.color(0x77DD77);
     public static final TextColor ERROR = TextColor.color(0xF77069);
     public static final TextColor TEXT = TextColor.color(0xF4F1EA);
     public static final TextColor MUTED = TextColor.color(0xB0B0B0);
+
+    public static final String ACCENT_TAG = "<" + ACCENT.asHexString() + ">";
+    public static final String HIGHLIGHT_TAG = "<" + HIGHLIGHT.asHexString() + ">";
+    public static final String SUCCESS_TAG = "<" + SUCCESS.asHexString() + ">";
+    public static final String ERROR_TAG = "<" + ERROR.asHexString() + ">";
+    public static final String TEXT_TAG = "<" + TEXT.asHexString() + ">";
+    public static final String MUTED_TAG = "<" + MUTED.asHexString() + ">";
+
+    public static final Component NO_PERMISSION = error("You don't have permission.");
 
     private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
 

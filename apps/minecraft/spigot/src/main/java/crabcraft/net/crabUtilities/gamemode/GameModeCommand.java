@@ -48,7 +48,7 @@ public final class GameModeCommand implements CommandExecutor, TabCompleter {
         }
         if (!sender.hasPermission(permission(mode))) {
             sender.sendMessage(CrabMessages.error(
-                    "You don't have permission to use " + modeName(mode) + " mode."));
+                    "You can't use " + modeName(mode) + " mode."));
             return true;
         }
 
@@ -65,7 +65,7 @@ public final class GameModeCommand implements CommandExecutor, TabCompleter {
         } else if (sender instanceof Player player) {
             target = player;
         } else {
-            sender.sendMessage(CrabMessages.error("Specify an online player from the console."));
+            sender.sendMessage(CrabMessages.error("Specify an online player."));
             return true;
         }
 
@@ -73,7 +73,7 @@ public final class GameModeCommand implements CommandExecutor, TabCompleter {
                 && player.getUniqueId().equals(target.getUniqueId());
         if (!self && !sender.hasPermission(OTHERS_PERMISSION)) {
             sender.sendMessage(CrabMessages.error(
-                    "You don't have permission to change another player's game mode."));
+                    "You can't change another player's game mode."));
             return true;
         }
 

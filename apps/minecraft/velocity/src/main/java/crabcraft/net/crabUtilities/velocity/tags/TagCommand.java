@@ -6,12 +6,11 @@ import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
+import crabcraft.net.crabUtilities.CrabMessages;
 import crabcraft.net.crabUtilities.tags.TagBridgeProtocol.Status;
 import crabcraft.net.crabUtilities.tags.TagDefinition;
 import crabcraft.net.crabUtilities.tags.TagSnapshot;
 import crabcraft.net.crabUtilities.velocity.CrabUtilitiesVelocity;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -77,7 +76,9 @@ public final class TagCommand {
             } else {
                 String outcome = result.changed() ? (grant ? "Granted" : "Revoked")
                         : (grant ? "Already owned" : "Already absent");
-                source.sendMessage(Component.text(outcome + ": " + tagId + " for " + playerId.get() + ".", NamedTextColor.GREEN));
+                source.sendMessage(CrabMessages.success(outcome + ": ")
+                        .append(CrabMessages.highlight(tagId))
+                        .append(CrabMessages.success(" for " + playerId.get() + ".")));
             }
         }, () -> unavailable(source));
         return 1;
@@ -93,15 +94,19 @@ public final class TagCommand {
     }
 
     private static void showInspection(CommandSource source, TagSnapshot snapshot) {
-        source.sendMessage(Component.text("Tags for " + snapshot.playerId() + " (revision " + snapshot.revision()
-                + "), selected: " + (snapshot.selectedTagId() == null ? "None" : snapshot.selectedTagId()), NamedTextColor.GOLD));
+        source.sendMessage(CrabMessages.accent("Tags for " + snapshot.playerId())
+                .append(CrabMessages.muted(" (revision " + snapshot.revision() + ")"))
+                .append(CrabMessages.label(", selected", snapshot.selectedTagId() == null
+                        ? CrabMessages.muted("None") : CrabMessages.highlight(snapshot.selectedTagId()))));
         for (TagDefinition tag : snapshot.ownedTags().stream().limit(MAX_INSPECT_TAGS).toList()) {
-            source.sendMessage(Component.text("- " + tag.name() + " [" + tag.id() + "]"
-                    + (tag.enabled() ? "" : " (disabled)"), NamedTextColor.GRAY));
+            var line = CrabMessages.text("- " + tag.name()).append(CrabMessages.muted(" [" + tag.id() + "]"));
+            source.sendMessage(tag.enabled() ? line : line.append(CrabMessages.warning(" (disabled)")));
         }
-        if (snapshot.ownedTags().isEmpty()) source.sendMessage(Component.text("No unlocked tags.", NamedTextColor.GRAY));
-        if (snapshot.ownedTags().size() > MAX_INSPECT_TAGS) source.sendMessage(Component.text(
-                "Showing " + MAX_INSPECT_TAGS + " of " + snapshot.ownedTags().size() + " unlocked tags.", NamedTextColor.GRAY));
+        if (snapshot.ownedTags().isEmpty()) source.sendMessage(CrabMessages.muted("No unlocked tags."));
+        if (snapshot.ownedTags().size() > MAX_INSPECT_TAGS) {
+            source.sendMessage(CrabMessages.muted(
+                    "Showing " + MAX_INSPECT_TAGS + " of " + snapshot.ownedTags().size() + " unlocked tags."));
+        }
     }
 
     static Optional<UUID> resolve(ProxyServer server, String target) {
@@ -123,6 +128,6 @@ public final class TagCommand {
     }
 
     private static void error(CommandSource source, String message) {
-        source.sendMessage(Component.text(message, NamedTextColor.RED));
+        source.sendMessage(CrabMessages.error(message));
     }
 }

@@ -13,7 +13,6 @@ import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickCallback;
 import net.kyori.adventure.text.event.ClickEvent;
-import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -48,14 +47,14 @@ public final class TagsDialog implements Listener {
         TagCache.Entry entry = service.cache().get(playerId);
         TagDefinition saved = entry == null ? null : entry.snapshot().selectedTag();
         Component icon = saved != null && saved.enabled() ? entry.icons().get(saved.id()) : null;
-        Component label = Component.text("Tags", NamedTextColor.WHITE);
+        Component label = CrabMessages.text("Tags");
         return icon == null ? label : Component.empty().append(icon).append(Component.space()).append(label);
     }
 
     public void open(Player player) {
         service.runOnMain(() -> {
             if (service.isSelecting(player.getUniqueId())) {
-                player.sendMessage(CrabMessages.muted("Your tag is still saving, please wait a moment."));
+                player.sendMessage(CrabMessages.muted("Your tag is still saving."));
                 return;
             }
             // Keep Settings active until the reply so Done can still cancel navigation.
@@ -67,7 +66,7 @@ public final class TagsDialog implements Listener {
                 } else {
                     dismiss(player);
                     player.closeDialog();
-                    player.sendMessage(CrabMessages.error("Tags are temporarily unavailable. Please try /tags again."));
+                    player.sendMessage(CrabMessages.error("Tags unavailable. Try /tags again."));
                 }
             });
         });
@@ -86,7 +85,7 @@ public final class TagsDialog implements Listener {
         if (entry == null) {
             dismiss(player);
             player.closeDialog();
-            player.sendMessage(CrabMessages.error("Your tags need refreshing. Please open /tags again."));
+            player.sendMessage(CrabMessages.error("Reopen /tags to refresh your tags."));
             return;
         }
         TagSnapshot snapshot = entry.snapshot();
@@ -123,7 +122,7 @@ public final class TagsDialog implements Listener {
                 () -> show(player, page - 1)));
         if (page + 1 < pages) buttons.add(choice(player, generation, width, CrabMessages.text("Next page"), null,
                 () -> show(player, page + 1)));
-        buttons.add(ActionButton.create(Component.text("Back", NamedTextColor.WHITE),
+        buttons.add(ActionButton.create(CrabMessages.text("Back"),
                 CrabMessages.text("Back to settings"), 290, DialogAction.staticAction(ClickEvent.runCommand("/settings"))));
 
         List<DialogBody> body = new ArrayList<>();
@@ -141,7 +140,7 @@ public final class TagsDialog implements Listener {
     }
 
     private static Component tagLabel(String name, Component icon, boolean selected) {
-        Component label = selected ? CrabMessages.success(name) : Component.text(name, NamedTextColor.WHITE);
+        Component label = selected ? CrabMessages.success(name) : CrabMessages.text(name);
         return icon == null ? label : Component.empty().append(icon).append(Component.space()).append(label);
     }
 
@@ -152,7 +151,7 @@ public final class TagsDialog implements Listener {
             if (response.timedOut()) {
                 dismiss(player);
                 player.closeDialog();
-                player.sendMessage(CrabMessages.warning("Your tag change is unconfirmed. Reopen /tags to check before trying again."));
+                player.sendMessage(CrabMessages.warning("Change unconfirmed. Check /tags before retrying."));
                 return;
             }
             switch (response.status()) {
@@ -161,17 +160,17 @@ public final class TagsDialog implements Listener {
                     show(player, page);
                 }
                 case STALE_STATE -> {
-                    player.sendMessage(CrabMessages.warning("Your tags changed while this menu was open. Please choose again."));
+                    player.sendMessage(CrabMessages.warning("Your tags changed. Choose again."));
                     show(player, page);
                 }
                 case NOT_OWNED, DISABLED, UNKNOWN_TAG -> {
-                    player.sendMessage(CrabMessages.error("That tag is no longer available to select."));
+                    player.sendMessage(CrabMessages.error("That tag is no longer available."));
                     show(player, page);
                 }
                 case UNAVAILABLE -> {
                     dismiss(player);
                     player.closeDialog();
-                    player.sendMessage(CrabMessages.error("Your tag could not be saved. Please try /tags again."));
+                    player.sendMessage(CrabMessages.error("Couldn't save your tag. Try /tags again."));
                 }
             }
         });
@@ -182,7 +181,7 @@ public final class TagsDialog implements Listener {
     }
 
     public ActionButton done(Player player, long generation, int width) {
-        return ActionButton.create(Component.text("Done", NamedTextColor.WHITE), null, width,
+        return ActionButton.create(CrabMessages.text("Done"), null, width,
                 click(player, generation, () -> {
                     dismiss(player);
                     player.closeDialog();

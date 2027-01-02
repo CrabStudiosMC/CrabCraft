@@ -1,14 +1,13 @@
 package crabcraft.net.crabUtilities.update;
 
-import net.kyori.adventure.text.format.NamedTextColor;
+import crabcraft.net.crabUtilities.CrabMessages;
+import net.kyori.adventure.audience.Audience;
+import net.kyori.adventure.text.Component;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
-
-import static net.kyori.adventure.text.format.NamedTextColor.*;
 
 public abstract class UpdateCheck {
     public enum State { IDLE, CHECKING, DOWNLOADING, READY, UP_TO_DATE, ERROR }
@@ -42,14 +41,43 @@ public abstract class UpdateCheck {
         return (s / 86400) + "d ago";
     }
 
+    public final void sendStatus(Audience recipient, String title) {
+        State status = getState();
+        ReleaseInfo seen = getLastSeen();
+        String error = getLastError();
+        String label = status.name().toLowerCase();
+        Component stateLabel = switch (status) {
+            case ERROR -> CrabMessages.error(label);
+            case READY, UP_TO_DATE -> CrabMessages.success(label);
+            case CHECKING, DOWNLOADING -> CrabMessages.warning(label);
+            case IDLE -> CrabMessages.text(label);
+        };
+
+        recipient.sendMessage(CrabMessages.accent(title));
+        recipient.sendMessage(CrabMessages.label("Running", current));
+        recipient.sendMessage(CrabMessages.label("State", stateLabel));
+        recipient.sendMessage(CrabMessages.label("Last check", lastCheckAgo()));
+        if (seen != null) {
+            Component latest = CrabMessages.text(seen.tag());
+            if (seen.prerelease()) {
+                latest = latest.append(CrabMessages.warning(" (pre-release)"));
+            }
+            recipient.sendMessage(CrabMessages.label("Latest seen", latest));
+        }
+        if (error != null) {
+            recipient.sendMessage(CrabMessages.label("Last error", CrabMessages.error(error)));
+        }
+    }
+
     protected abstract String stage(ReleaseClient client, ReleaseInfo release) throws Exception;
 
     /** Run off the main thread. Only the platform knows where and how it can safely stage a JAR. */
     protected final void check(String repo, String token, boolean includePre, boolean download,
-                               BiConsumer<String, NamedTextColor> report) {
+                               Consumer<Component> reporter) {
+        Consumer<Component> report = reporter == null ? ignored -> {} : reporter;
         State previous = state.getAndUpdate(s -> s == State.DOWNLOADING ? s : State.CHECKING);
         if (previous == State.DOWNLOADING || previous == State.CHECKING) {
-            report.accept("Update " + previous.name().toLowerCase() + " already in progress.", YELLOW);
+            report.accept(CrabMessages.warning("Update " + previous.name().toLowerCase() + " already in progress."));
             return;
         }
 
@@ -63,20 +91,21 @@ public abstract class UpdateCheck {
             if (version == null) {
                 state.set(State.UP_TO_DATE);
                 log.accept("Auto-update: running a SNAPSHOT/non-semver build (" + current + "); skipping update check against " + tag);
-                report.accept("Running a development build (" + current + "); updates only applied to tagged builds.", GRAY);
+                report.accept(CrabMessages.muted("Running a development build (" + current
+                        + "); updates only applied to tagged builds."));
             } else if (release.version() == null) {
                 lastError = "Could not parse release tag: " + tag;
                 state.set(State.ERROR);
-                report.accept("Latest release tag '" + tag + "' is not a semver.", RED);
+                report.accept(CrabMessages.error("Latest release tag '" + tag + "' is not a semver."));
             } else if (release.prerelease() && !includePre) {
                 state.set(State.UP_TO_DATE);
-                report.accept("Latest release " + tag + " is a pre-release; skipping.", GRAY);
+                report.accept(CrabMessages.muted("Latest release " + tag + " is a pre-release; skipping."));
             } else if (release.version().compareTo(version) <= 0) {
                 state.set(State.UP_TO_DATE);
-                report.accept("Already up to date (" + current + ").", GREEN);
+                report.accept(CrabMessages.success("Already up to date (" + current + ")."));
                 log.accept("Auto-update: already up to date (" + current + ").");
             } else {
-                report.accept("Update available: " + tag + " (current: " + current + ").", YELLOW);
+                report.accept(CrabMessages.warning("Update available: " + tag + " (current: " + current + ")."));
                 log.accept("Auto-update: " + tag + " available (current: " + current + ")");
                 if (!download) {
                     state.set(State.IDLE);
@@ -86,19 +115,19 @@ public abstract class UpdateCheck {
                 String message = stage(client, release);
                 state.set(State.READY);
                 log.accept("Auto-update: " + message);
-                report.accept(message, GREEN);
+                report.accept(CrabMessages.success(message));
             }
         } catch (UpdateExceptions.NoReleaseException e) {
             lastError = null;
             state.set(State.UP_TO_DATE);
             log.accept("Auto-update: no releases published yet for this repo.");
-            report.accept("No releases published yet.", GRAY);
+            report.accept(CrabMessages.muted("No releases published yet."));
         } catch (Exception e) {
             boolean limited = e instanceof UpdateExceptions.RateLimitedException;
             lastError = limited ? e.getMessage() : e.getClass().getSimpleName() + ": " + e.getMessage();
             state.set(State.ERROR);
             warn.accept((limited ? "Auto-update: " : "Auto-update failed: ") + lastError);
-            report.accept(limited ? lastError : "Update failed: " + lastError, RED);
+            report.accept(CrabMessages.error(limited ? lastError : "Update failed: " + lastError));
         }
     }
 }

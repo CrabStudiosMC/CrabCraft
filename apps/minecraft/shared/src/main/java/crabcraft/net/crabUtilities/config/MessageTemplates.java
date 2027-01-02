@@ -20,6 +20,10 @@ public final class MessageTemplates {
         return Objects.requireNonNull(templates.get(key), () -> "Missing message " + key);
     }
 
+    public String getOrDefault(String key, String fallback) {
+        return templates.getOrDefault(key, fallback);
+    }
+
     /** Pass player input through literal or component resolvers, never as part of the template. */
     public Component render(String key, TagResolver... placeholders) {
         return MINI.deserialize(get(key), placeholders);

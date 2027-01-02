@@ -6,7 +6,7 @@ import io.papermc.paper.adventure.PaperAdventure;
 import io.papermc.paper.connection.PlayerConfigurationConnection;
 import io.papermc.paper.connection.PlayerLoginConnection;
 import io.papermc.paper.event.connection.PlayerConnectionValidateLoginEvent;
-import net.minecraft.network.chat.Component;
+import net.kyori.adventure.text.Component;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.inventory.ContainerInput;
 import org.bukkit.Bukkit;
@@ -102,7 +102,7 @@ public final class InventoryInspectionManager implements Listener, CommandExecut
         boolean enderChest = personalEnderChestCommand || command.getName().equals("endersee");
         String permission = enderChest ? "crabutilities.echest" : "crabutilities.invsee";
         if (!viewer.hasPermission(permission)) {
-            viewer.sendMessage(CrabMessages.error("You do not have permission to use this command."));
+            viewer.sendMessage(CrabMessages.NO_PERMISSION);
             return true;
         }
         if (args.length > 1 || (!personalEnderChestCommand && args.length == 0)) {
@@ -113,29 +113,29 @@ public final class InventoryInspectionManager implements Listener, CommandExecut
                 ? new RegisteredPlayerDirectory.Entry(viewer.getUniqueId(), viewer.getName())
                 : resolve(args[0]);
         if (target == null) {
-            viewer.sendMessage(CrabMessages.error("No registered or locally known player has that name."));
+            viewer.sendMessage(CrabMessages.error("Player not found."));
             return true;
         }
         boolean self = target.uuid().equals(viewer.getUniqueId());
         if (enderChest && !self && !viewer.hasPermission("crabutilities.echest.others")) {
-            viewer.sendMessage(CrabMessages.error("You do not have permission to open another player's ender chest."));
+            viewer.sendMessage(CrabMessages.error("You can't open another player's ender chest."));
             return true;
         }
         if (self && !enderChest) {
-            viewer.sendMessage(CrabMessages.error("Use your inventory key to open your own inventory."));
+            viewer.sendMessage(CrabMessages.error("Use your inventory key instead."));
             return true;
         }
         Key key = new Key(target.uuid(), enderChest);
         Session existing = sessions.values().stream()
                 .filter(session -> session.key.playerId.equals(target.uuid())).findFirst().orElse(null);
         if (!self && existing != null && existing.viewer != viewer) {
-            viewer.sendMessage(CrabMessages.error("That inventory is already being inspected."));
+            viewer.sendMessage(CrabMessages.error("Inventory already under inspection."));
             return true;
         }
         viewer.closeInventory();
         // An unsaved offline session keeps its lock until its write succeeds.
         if (!self && sessions.values().stream().anyMatch(session -> session.key.playerId.equals(target.uuid()))) {
-            viewer.sendMessage(CrabMessages.error("That inventory has unsaved changes. Try again once they have been saved."));
+            viewer.sendMessage(CrabMessages.error("Unsaved inventory edits. Try again soon."));
             return true;
         }
         try {
@@ -143,13 +143,15 @@ public final class InventoryInspectionManager implements Listener, CommandExecut
             OfflinePlayerInventoryStore.Snapshot snapshot = null;
             Inventory inventory;
             int slots = enderChest ? 27 : 41;
-            String title = (enderChest ? "Ender chest: " : "Inventory: ") + target.name();
+            Component title = self
+                    ? Component.translatable("container.enderchest").color(CrabMessages.ACCENT)
+                    : CrabMessages.label(enderChest ? "Ender chest" : "Inventory", target.name());
             if (online != null) {
                 inventory = enderChest ? online.getEnderChest()
                         : new CraftInventory(new InspectionContainer(((CraftPlayer) online).getHandle().getInventory(), slots));
             } else {
                 snapshot = store.load(target.uuid(), target.name(), enderChest);
-                inventory = Bukkit.createInventory(null, enderChest ? 27 : 45, CrabMessages.text(title));
+                inventory = Bukkit.createInventory(null, enderChest ? 27 : 45, title);
                 ItemStack[] contents = snapshot.contents();
                 for (int slot = 0; slot < slots; slot++) inventory.setItem(slot, contents[slot]);
             }
@@ -157,20 +159,20 @@ public final class InventoryInspectionManager implements Listener, CommandExecut
                 ItemStack padding = new ItemStack(Material.GRAY_STAINED_GLASS_PANE);
                 padding.editMeta(meta -> meta.displayName(CrabMessages.muted("Unused slot")));
                 for (int slot = slots; slot < inventory.getSize(); slot++) inventory.setItem(slot, padding);
-                viewer.sendMessage(CrabMessages.muted("Bottom row: boots, leggings, chestplate, helmet, offhand. Use normal clicks or dragging to edit."));
+                viewer.sendMessage(CrabMessages.label("Bottom row", "boots, leggings, chestplate, helmet, offhand.")
+                        .append(CrabMessages.muted(" Click or drag to edit.")));
             }
             Session session = new Session(key, viewer, inventory, slots, permission + ".modify", snapshot,
                     target.name(), label);
-            Component menuTitle = self ? Component.translatable("container.enderchest")
-                    : PaperAdventure.asVanilla(CrabMessages.text(title));
             var player = ((CraftPlayer) viewer).getHandle();
             if (player.openMenu(new SimpleMenuProvider(
-                    (id, ignored, opener) -> new InspectionMenu(session, opener, id), menuTitle)).isPresent()) {
+                    (id, ignored, opener) -> new InspectionMenu(session, opener, id),
+                    PaperAdventure.asVanilla(title))).isPresent()) {
                 if (!self) sessions.put(key, session);
                 viewers.put(viewer.getUniqueId(), session);
             }
         } catch (IOException e) {
-            viewer.sendMessage(CrabMessages.error("Could not open that player's saved inventory: " + e.getMessage()));
+            viewer.sendMessage(CrabMessages.error("Couldn't open inventory. " + e.getMessage()));
             logger.warning("Inventory inspection failed for " + target.uuid() + ": " + e.getMessage());
         }
         return true;
@@ -251,7 +253,7 @@ public final class InventoryInspectionManager implements Listener, CommandExecut
             close(session);
             if (sessions.containsKey(session.key)) {
                 event.kickMessage(CrabMessages.error(
-                        "Your inventory is being saved by a moderator. Please try again shortly."));
+                        "A moderator is saving your inventory. Try again soon."));
             }
         }
     }
@@ -296,7 +298,7 @@ public final class InventoryInspectionManager implements Listener, CommandExecut
             return recoverConflict(session);
         } catch (IOException e) {
             if (!session.writeFailed) {
-                session.viewer.sendMessage(CrabMessages.error("Could not save the inspected inventory. Changes are retained and saving will be retried."));
+                session.viewer.sendMessage(CrabMessages.error("Inventory save failed. Retrying with your edits."));
                 logger.severe("Cannot save inventory for " + session.key.playerId + ": " + e.getMessage());
                 session.writeFailed = true;
             }
@@ -313,13 +315,13 @@ public final class InventoryInspectionManager implements Listener, CommandExecut
             release(session);
             if (open) session.viewer.closeInventory();
             logAudit(session, "pending edits archived for recovery");
-            session.viewer.sendMessage(CrabMessages.error("The player's saved data changed. Inspection closed; pending edits were saved for recovery. Reopen to load the current data."));
+            session.viewer.sendMessage(CrabMessages.error("Player data changed. Edits saved for recovery. Reopen the inventory."));
             logger.warning("Inventory conflict for " + session.key.playerId
                     + ": current player data preserved; pending edits saved to " + recovery);
             return true;
         } catch (IOException e) {
             if (!session.writeFailed) {
-                session.viewer.sendMessage(CrabMessages.error("Could not save the conflicting inventory edits for recovery. Changes are retained and recovery saving will be retried."));
+                session.viewer.sendMessage(CrabMessages.error("Recovery save failed. Retrying with your pending edits."));
                 logger.severe("Cannot save inventory recovery for " + session.key.playerId + ": " + e.getMessage());
                 session.writeFailed = true;
             }

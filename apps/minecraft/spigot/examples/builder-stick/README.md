@@ -21,12 +21,14 @@ builder-stick:
 
 Hold it in your main hand in survival or creative. Left-click selects a property. Right-click changes the value. Sneak to reverse either cycle. Selection is per player and shared across materials with the same controls. Four clicks per server tick are processed, with no wait between ticks.
 
+The action bar shows the selected property and its current value, such as `Facing: North`. Edit `builder-stick.action-bar` in `messages.yml` to change the format, then run `/crabutilities reload messages`.
+
 | Target | Controls |
 | --- | --- |
 | Stairs | Facing, half and straight, inner or outer corners |
 | Single slabs | Top and bottom |
 | Fences, panes, iron bars and copper bars | Toggle each horizontal connection separately |
-| Walls | Set each side to none, low or tall and toggle the centre post with `up` |
+| Walls | Set each side to none, low or tall and toggle the centre post with `Post` |
 | Logs, wood, stems, hyphae, pillars, chains and decorative axis blocks | X, Y and Z |
 | Glazed terracotta, carved pumpkins and jack o’lanterns | Horizontal facing |
 

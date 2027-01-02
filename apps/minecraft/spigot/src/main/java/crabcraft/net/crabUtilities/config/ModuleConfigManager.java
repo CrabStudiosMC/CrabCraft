@@ -187,6 +187,23 @@ public final class ModuleConfigManager {
         }
     }
 
+    /** Use the same defaults when running without a live server configuration. */
+    public static MessageTemplates bundledMessages() {
+        return Bundled.MESSAGES;
+    }
+
+    private static final class Bundled {
+        private static final MessageTemplates MESSAGES = loadBundledMessages();
+    }
+
+    private static MessageTemplates loadBundledMessages() {
+        try {
+            return readMessages(new YamlConfiguration(), loadResource("messages.yml"));
+        } catch (IOException | InvalidConfigurationException e) {
+            throw new ModuleConfigException(configurationErrorMessage(e), e);
+        }
+    }
+
     private MessageTemplates loadMessages() {
         String resource = "messages.yml";
         Path path = dataFolder.resolve(resource);
@@ -323,10 +340,10 @@ public final class ModuleConfigManager {
         return config;
     }
 
-    private YamlConfiguration loadResource(String resource)
+    private static YamlConfiguration loadResource(String resource)
             throws IOException, InvalidConfigurationException {
         YamlConfiguration config = new YamlConfiguration();
-        try (var input = plugin.getResource(resource)) {
+        try (var input = ModuleConfigManager.class.getResourceAsStream("/" + resource)) {
             if (input == null) {
                 throw new IOException("Bundled configuration is missing: " + resource);
             }
@@ -410,7 +427,7 @@ public final class ModuleConfigManager {
         }
     }
 
-    private String configurationErrorMessage(Exception error) {
+    private static String configurationErrorMessage(Exception error) {
         return "Could not load CrabUtilities configuration: " + error.getMessage();
     }
 

@@ -53,7 +53,7 @@ public final class UpdateService extends UpdateCheck {
     public void runCheck(boolean download, Consumer<Component> reporter) {
         var config = plugin.getConfig();
         check(config.getUpdateGithubRepo(), config.getUpdateGithubToken(), config.isUpdateIncludePrereleases(),
-                download, reporter == null ? (message, color) -> {} : (message, color) -> reporter.accept(Component.text(message, color)));
+                download, reporter);
     }
 
     @Override

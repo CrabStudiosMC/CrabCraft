@@ -1,9 +1,7 @@
 package crabcraft.net.crabUtilities.bingo;
 
+import crabcraft.net.crabUtilities.CrabMessages;
 import crabcraft.net.crabUtilities.redis.RedisPools;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.TextDecoration;
-import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.entity.Player;
@@ -40,7 +38,6 @@ public final class BingoManager {
             """;
 
     private final JavaPlugin plugin;
-    private final MiniMessage miniMessage = MiniMessage.miniMessage();
     private final ArrayBlockingQueue<PendingCompletion> pending = new ArrayBlockingQueue<>(MAX_PENDING_COMPLETIONS);
     private final Set<String> excludedWorlds;
     private final String stream;
@@ -225,11 +222,8 @@ public final class BingoManager {
             if (player == null || !player.isOnline()) return;
             if (plugin instanceof crabcraft.net.crabUtilities.CrabUtilities crabUtilities
                     && !crabUtilities.isBingoMessagesEnabled(completion.playerId())) return;
-            Component message = miniMessage.deserialize(
-                    "<#b0b0b0>Completed</#b0b0b0> "
-                            + "<#FCD05C>" + completion.task().description() + "</#FCD05C>")
-                    .decoration(TextDecoration.ITALIC, false);
-            player.sendMessage(message);
+            player.sendMessage(CrabMessages.success("Completed ")
+                    .append(CrabMessages.highlight(completion.task().description())));
         });
     }
 

@@ -1,7 +1,6 @@
 package crabcraft.net.crabUtilities.moderation;
 
 import crabcraft.net.crabUtilities.CrabMessages;
-import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
@@ -19,13 +18,13 @@ public class SmiteCommand implements CommandExecutor, TabCompleter {
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String @NotNull [] args) {
         if (!sender.hasPermission("crabutilities.smite")) {
-            sender.sendMessage(Component.text("You do not have permission to use this command.", CrabMessages.ERROR));
+            sender.sendMessage(CrabMessages.NO_PERMISSION);
             return true;
         }
 
         if (args.length != 1) {
-//            sender.sendMessage(Component.text("Usage: /smite <player>", CrabMessages.ERROR));
-            return false;
+            sender.sendMessage(CrabMessages.error("Usage: /" + label + " <player>"));
+            return true;
         }
 
         String username = args[0];

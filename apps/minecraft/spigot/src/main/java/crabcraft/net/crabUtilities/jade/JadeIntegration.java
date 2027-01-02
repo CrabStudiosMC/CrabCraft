@@ -89,7 +89,7 @@ public final class JadeIntegration implements Listener, CommandExecutor {
         if (JadeProtocol.resendHandshake(((CraftPlayer) player).getHandle())) {
             player.sendMessage(CrabMessages.success("Jade handshake resent."));
         } else {
-            player.sendMessage(CrabMessages.error("Reconnect with a compatible Jade client to complete the handshake."));
+            player.sendMessage(CrabMessages.error("Reconnect with a compatible Jade client."));
         }
         return true;
     }

@@ -17,6 +17,7 @@ base {
 
 sourceSets.main.java {
     srcDir('../spigot/src/main/java')
+    srcDir('../shared/src/main/java')
     include 'crabcraft/net/bingotest/**'
     include 'crabcraft/net/crabUtilities/CrabMessages.java'
     include 'crabcraft/net/crabUtilities/bingo/BingoTask.java'

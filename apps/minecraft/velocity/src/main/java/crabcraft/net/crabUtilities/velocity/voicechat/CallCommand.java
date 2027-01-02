@@ -7,8 +7,6 @@ import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.proxy.Player;
 import crabcraft.net.crabUtilities.velocity.CrabUtilitiesVelocity;
 import crabcraft.net.crabUtilities.velocity.messaging.PlayerLookup;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
 
 /** Registers the network-wide player voice-call command. */
 public final class CallCommand {
@@ -21,15 +19,17 @@ public final class CallCommand {
                 .then(BrigadierCommand.requiredArgumentBuilder("target", StringArgumentType.string())
                         .suggests(PlayerLookup.playerSuggestions(plugin))
                         .executes(ctx -> {
-                            if (!(ctx.getSource() instanceof Player caller)) return playerOnly(ctx.getSource());
+                            if (!(ctx.getSource() instanceof Player caller)) {
+                                return error(plugin, ctx.getSource(), "players-only");
+                            }
                             var target = PlayerLookup.resolve(plugin, ctx.getArgument("target", String.class));
-                            if (target.isEmpty()) return error(caller, "Player not found or not online.");
+                            if (target.isEmpty()) return error(plugin, caller, "player-not-found");
                             var manager = plugin.getCallManager();
-                            if (manager == null) return unavailable(caller);
+                            if (manager == null) return error(plugin, caller, "unavailable");
                             manager.invite(caller, target.get());
                             return 1;
                         }))
-                .executes(ctx -> error(ctx.getSource(), "Usage: /call <player>"))
+                .executes(ctx -> error(plugin, ctx.getSource(), "usage"))
                 .build());
     }
 
@@ -42,24 +42,18 @@ public final class CallCommand {
         return BrigadierCommand.literalArgumentBuilder(name)
                 .then(BrigadierCommand.requiredArgumentBuilder("token", StringArgumentType.word())
                         .executes(ctx -> {
-                            if (!(ctx.getSource() instanceof Player player)) return playerOnly(ctx.getSource());
+                            if (!(ctx.getSource() instanceof Player player)) {
+                                return error(plugin, ctx.getSource(), "players-only");
+                            }
                             var manager = plugin.getCallManager();
-                            if (manager == null) return unavailable(player);
+                            if (manager == null) return error(plugin, player, "unavailable");
                             answer.respond(manager, player, ctx.getArgument("token", String.class));
                             return 1;
                         }));
     }
 
-    private static int playerOnly(CommandSource source) {
-        return error(source, "Only players can use /call.");
-    }
-
-    private static int unavailable(Player player) {
-        return error(player, "Voice calls are not available right now.");
-    }
-
-    private static int error(CommandSource source, String message) {
-        source.sendMessage(Component.text(message, NamedTextColor.RED));
+    private static int error(CrabUtilitiesVelocity plugin, CommandSource source, String key) {
+        source.sendMessage(plugin.getConfig().messages().render("voice-calls." + key));
         return 0;
     }
 }

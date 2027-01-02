@@ -2,6 +2,7 @@ package crabcraft.net.crabUtilities.update;
 
 import crabcraft.net.crabUtilities.CrabMessages;
 import crabcraft.net.crabUtilities.CrabUtilities;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitTask;
@@ -50,12 +51,11 @@ public final class UpdateService extends UpdateCheck {
         return directory;
     }
 
-    public void runCheck(boolean download, Consumer<String> reporter) {
+    public void runCheck(boolean download, Consumer<Component> reporter) {
         var config = plugin.getConfig();
         check(config.getString("auto-update.github-repo", "CrabCraftMC/CrabCraft"),
                 config.getString("auto-update.github-token", ""),
-                config.getBoolean("auto-update.include-prereleases", false), download,
-                reporter == null ? (message, color) -> {} : (message, color) -> reporter.accept(message));
+                config.getBoolean("auto-update.include-prereleases", false), download, reporter);
     }
 
     @Override

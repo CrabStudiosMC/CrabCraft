@@ -65,7 +65,7 @@ public class SettingsCommand implements CommandExecutor, TabCompleter {
         UUID uuid = player.getUniqueId();
         if (!settingsService.isLoaded(uuid)) {
             player.sendMessage(CrabMessages.muted(
-                    "Your settings are still loading, try again in a moment."));
+                    "Your settings are still loading."));
             return true;
         }
 

@@ -34,8 +34,7 @@ public class ReloadCommand implements CommandExecutor, TabCompleter {
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length >= 1 && args[0].equalsIgnoreCase("reload")) {
             if (!sender.hasPermission("crabutilities.reload")) {
-                sender.sendMessage(CrabMessages.error(
-                        "You don't have permission to reload CrabUtilities."));
+                sender.sendMessage(CrabMessages.NO_PERMISSION);
                 return true;
             }
             if (args.length > 2) {

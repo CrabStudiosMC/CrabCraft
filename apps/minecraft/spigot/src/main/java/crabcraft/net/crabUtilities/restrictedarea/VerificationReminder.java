@@ -1,9 +1,9 @@
 package crabcraft.net.crabUtilities.restrictedarea;
 
+import crabcraft.net.crabUtilities.CrabMessages;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
-import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 
 import java.util.HashMap;
@@ -15,11 +15,11 @@ import java.util.function.LongSupplier;
 public final class VerificationReminder {
 
     private static final long COOLDOWN_NANOS = 5_000_000_000L;
-    private static final Component MESSAGE = Component.text(
-            "You need to be verified to do that. Please join our Discord server and complete the short form to get verified: ",
-            NamedTextColor.RED).append(Component.text("discord.crabcraft.net")
-            .decorate(TextDecoration.UNDERLINED)
-            .clickEvent(ClickEvent.openUrl("https://discord.crabcraft.net")));
+    private static final Component MESSAGE = CrabMessages.error(
+            "To get verified, complete the short form at ")
+            .append(CrabMessages.highlight("discord.crabcraft.net")
+                    .decorate(TextDecoration.UNDERLINED)
+                    .clickEvent(ClickEvent.openUrl("https://discord.crabcraft.net")));
 
     private final Map<UUID, Long> lastSent = new HashMap<>();
     private final LongSupplier clock;

@@ -1,6 +1,7 @@
 package crabcraft.net.crabUtilities.builderstick;
 
-import crabcraft.net.crabUtilities.CrabMessages;
+import crabcraft.net.crabUtilities.CrabUtilities;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.block.Block;
@@ -17,7 +18,6 @@ import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
-import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -26,13 +26,13 @@ import java.util.logging.Level;
 
 public final class BuilderStickListener implements Listener {
     public static final String ITEM_ID = "builders_stick";
-    private final JavaPlugin plugin;
+    private final CrabUtilities plugin;
     private final Map<UUID, BuilderSession> sessions = new HashMap<>();
     private BuilderHistory history;
     private boolean enabled;
     private double chancePercent;
 
-    public BuilderStickListener(JavaPlugin plugin) {
+    public BuilderStickListener(CrabUtilities plugin) {
         this.plugin = plugin;
     }
 
@@ -98,7 +98,7 @@ public final class BuilderStickListener implements Listener {
         BlockData current = block.getBlockData();
         var keys = BuilderProperties.available(current);
         if (keys.isEmpty()) {
-            player.sendActionBar(CrabMessages.muted("No editable properties"));
+            player.sendActionBar(plugin.messages().render("builder-stick.no-properties"));
             return;
         }
         boolean selecting = action == Action.LEFT_CLICK_BLOCK;
@@ -106,16 +106,28 @@ public final class BuilderStickListener implements Listener {
         if (!selecting) {
             BlockData next = BuilderProperties.cycle(current, key, player.isSneaking());
             if (next == null || !apply(player, block, current, next)) {
-                player.sendActionBar(CrabMessages.error("Builder's Stick unavailable"));
+                player.sendActionBar(plugin.messages().render("builder-stick.unavailable"));
                 return;
             }
             current = next;
         }
-        player.sendActionBar(CrabMessages.highlight("Builder's Stick")
-                .append(CrabMessages.muted("  ·  "))
-                .append(CrabMessages.text(key))
-                .append(CrabMessages.muted("  →  "))
-                .append(CrabMessages.highlight(BuilderProperties.value(current, key))));
+        String property = switch (key) {
+            case "up" -> "Post";
+            case "type" -> "Slab";
+            default -> capitalise(key);
+        };
+        String rawValue = BuilderProperties.value(current, key);
+        String value = switch (rawValue) {
+            case "true" -> key.equals("up") ? "On" : "Connected";
+            case "false" -> key.equals("up") ? "Off" : "Disconnected";
+            default -> capitalise(rawValue);
+        };
+        player.sendActionBar(plugin.messages().render("builder-stick.action-bar",
+                Placeholder.unparsed("property", property), Placeholder.unparsed("value", value)));
+    }
+
+    private static String capitalise(String text) {
+        return Character.toUpperCase(text.charAt(0)) + text.substring(1);
     }
 
     private static boolean mayInteract(Player player, Block block) {
